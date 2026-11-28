@@ -11,7 +11,8 @@
 # they change, the pinned rows still pass: the reveal's !important pin
 # keeps the computed value). html-zoom expects a border width of the link:
 # zoom scales every used length, and the 10 named differences of a cell
-# come before html's own zoom row. File skip-link-style.tsv edits the row's copy
+# come before html's own zoom row. summary-rows names the table's row count
+# (2378), so a re-pin updates it. File skip-link-style.tsv edits the row's copy
 # of the table. Columns as in search-cases.tsv: name, file, find (exactly
 # one occurrence; - leaves the file as it is), replace, expect (PASS, or a
 # text the findings must hold), an optional patch list, then optional
@@ -94,3 +95,5 @@ pinned-line-stack	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225
 first-line-line-height	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}body>a::first-line{line-height:0}	not styled as pinned: a.visually-hidden::first-line line-height is
 pinned-text-decoration-bar	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}body>a{text-decoration:line-through 6px}	PASS
 first-line-text-decoration	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}body>a::first-line{text-decoration:line-through 6px}	not styled as pinned: a.visually-hidden::first-line text-decoration
+element-id	index.html	<a class=visually-hidden href=#main>	<a id=skip class=visually-hidden href=#main>	not styled as pinned: the focused element and its ancestors are 'a#skip[.]visually-hidden > body > html'
+summary-rows	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}body>a{font-family:serif}	skip-link style: 0 of 2 cells as pinned (2378 rows in 5 scopes, 22 allowed)

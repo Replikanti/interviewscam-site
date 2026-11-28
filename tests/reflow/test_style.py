@@ -453,6 +453,30 @@ class Problems(unittest.TestCase):
                 self.assertEqual(len(found), 1)
                 self.assertTrue(found[0].startswith("could not read the computed style"))
 
+    def test_scopes_in_order_exactly(self):
+        # QA sweep survivor qa-scope-order-unchecked: the scopes must be
+        # exactly SKIP_LINK_STYLE_SCOPES in order, never a superset or a
+        # reordering, since each name is read by position of the walk.
+        value = script_value(live_style())
+        for scopes in (value["scopes"][1:] + value["scopes"][:1],
+                       value["scopes"] + [["div", [["color", "rgb(0, 0, 0)"]]]]):
+            with self.subTest(names=[name for name, _ in scopes]):
+                found = sitecheck.style_problems(
+                    {"chain": value["chain"], "scopes": scopes}, None, pinned_table(), PRODUCT,
+                    PRODUCT, 320)
+                self.assertEqual(len(found), 1)
+                self.assertTrue(found[0].startswith("could not read the computed style"))
+
+    def test_duplicate_property_fails_closed(self):
+        # QA sweep survivor qa-observation-dup-property-ok: a property twice
+        # in one scope of an otherwise complete result is no observation.
+        value = script_value(live_style())
+        value["scopes"][3][1].append(["color", "rgb(1, 1, 1)"])
+        found = sitecheck.style_problems(value, None, pinned_table(), PRODUCT, PRODUCT, 320)
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("could not read the computed style"))
+        self.assertIsNone(sitecheck.style_observation(value))
+
     def test_chain_finding_has_no_property_list(self):
         value = script_value(live_style({EL: {"color": "red"}}),
                              chain=("a.visually-hidden", "div", "body", "html"))
