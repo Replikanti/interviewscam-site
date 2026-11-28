@@ -87,6 +87,15 @@ class Lists(unittest.TestCase):
         time = re.compile(r"animation|transition|timeline|scroll-behavior|will-change"
                           r"|content-visibility")
         self.assertEqual([n for n in sitecheck.SITE_PROPERTIES if time.search(n)], [])
+        # The pinned values (review run 1, finding 1): each a member of the
+        # list, declared exactly once in the sheet, in the top-level :root
+        # rule, with that value.
+        self.assertLessEqual(set(sitecheck.SITE_PROPERTY_VALUES), sitecheck.SITE_PROPERTIES)
+        for name, value in sitecheck.SITE_PROPERTY_VALUES.items():
+            with self.subTest(name=name):
+                found = [(r.parents, r.prelude, d.split(":", 1)[1]) for r in rules
+                         for d in r.declarations if d.split(":", 1)[0] == name]
+                self.assertEqual(found, [((), ":root", value)])
 
     def test_focus_lists_and_token_values(self):
         self.assertEqual(sorted(sitecheck.FOCUS_RULES), [":focus-visible", "main:focus"])
@@ -148,8 +157,9 @@ class Messages(unittest.TestCase):
                      "a:visited{transition:opacity 1s}[aria-busy]{margin:0}")
                  + sitecheck.css_focus_problems(
                      "h2:focus{display:none}main:focus{outline:none;margin:0}"
-                     "main{--focus-outline-width:30em}"))
-        self.assertEqual(len(found), 6, found)
+                     "main{--focus-outline-width:30em}")
+                 + sitecheck.css_element_state_problems(":root{color-scheme:light dark}"))
+        self.assertEqual(len(found), 7, found)
         for item in found:
             with self.subTest(item=item):
                 self.assertIn(ISSUE, item)

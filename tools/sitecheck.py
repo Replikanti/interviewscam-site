@@ -3021,6 +3021,19 @@ SITE_PROPERTIES = frozenset({
 # attribute a script sets, aria-busy (search.js, from a submit until its
 # answer), is a moment no check captures, so it is refused with the rest.
 SITE_ATTRIBUTE_SELECTORS = frozenset({"[hidden]", "[aria-current=page]"})
+# The properties of SITE_PROPERTIES whose value can bring back a state the
+# cells never load, each with the one value it may have, declared once in
+# the top-level :root rule, not !important (review run 1 of
+# Replikanti/interviewscam#73, finding 1). color-scheme: every cell runs
+# Chrome with the light preference, and `light dark` (or `dark`, `normal`,
+# `only dark`) on the root gives a visitor in dark mode the dark used
+# scheme, so a colour the sheet leaves to the browser (ButtonText on a
+# transparent button, a form control, ::selection) turns white on the white
+# card, while the <meta name=color-scheme> pin does not hold it: the
+# property on the root overrides the meta. The built sheet holds exactly one
+# such declaration, `:root{color-scheme:light}`. Values are compared as
+# css_value_text writes them with case kept, so `LIGHT` fails closed.
+SITE_PROPERTY_VALUES = {"color-scheme": "light"}
 ELEMENT_STATES_WHY = ("the browser checks load each page at one width per band, with the "
                       "script running and with scripting off, and focus only the skip link "
                       "and the search input and heading, so any other pseudo-class, "
@@ -3122,12 +3135,38 @@ def css_property_problems(rules):
     return problems
 
 
+def css_property_value_problems(rules):
+    """The declarations of a property of SITE_PROPERTY_VALUES that are not
+    the one allowed: in the top-level :root rule, not !important, with the
+    pinned value, and only once in the sheet."""
+    problems, seen = [], 0
+    for rule in rules:
+        for declaration in rule.declarations:
+            name = css_declaration_name(declaration)
+            if name not in SITE_PROPERTY_VALUES:
+                continue
+            seen += 1
+            value = declaration.partition(":")[2]
+            if (seen == 1 and not rule.parents and css_selector_text(rule.prelude) == ":root"
+                    and not IMPORTANT.search(css_unescape(value))
+                    and css_value_text(value, lower=False) == SITE_PROPERTY_VALUES[name]):
+                continue
+            problems.append(f"{show(declaration, 80)} in {show(rule.prelude, 80)}: {name} is "
+                            "pinned to one value in the top-level :root rule, declared once, "
+                            f"not !important (`{name}: {SITE_PROPERTY_VALUES[name]}`, "
+                            "SITE_PROPERTY_VALUES); another value or place can bring back a "
+                            "user preference the browser checks never load, such as a dark "
+                            "colour scheme (Replikanti/interviewscam#73)")
+    return problems
+
+
 def css_element_state_problems(css):
-    """The closed pseudo, attribute-selector and property lists
-    (Replikanti/interviewscam#73) on one stylesheet, comments removed."""
+    """The closed pseudo, attribute-selector and property lists and the
+    pinned property values (Replikanti/interviewscam#73) on one stylesheet,
+    comments removed."""
     rules = css_rules(css_strip_comments(css))
     return (css_pseudo_problems(rules) + css_attribute_problems(rules)
-            + css_property_problems(rules))
+            + css_property_problems(rules) + css_property_value_problems(rules))
 
 
 class CssRuleResult:
@@ -10082,7 +10121,8 @@ PINNED_ALLOWLISTS = LITERALS_PASSING_SETS + (
     # The element states (Replikanti/interviewscam#73): the closed pseudo,
     # property and attribute-selector lists and the token values the :focus
     # rules read (FOCUS_RULES holds tuples, so test_element_states.py pins it).
-    "SITE_PSEUDOS", "SITE_PROPERTIES", "SITE_ATTRIBUTE_SELECTORS", "FOCUS_VAR_VALUES")
+    "SITE_PSEUDOS", "SITE_PROPERTIES", "SITE_ATTRIBUTE_SELECTORS", "FOCUS_VAR_VALUES",
+    "SITE_PROPERTY_VALUES")
 # L5: the CSS properties and @counter-style descriptors whose strings the
 # browser draws as text.
 CSS_TEXT_PROPERTIES = {"content", "list-style", "list-style-type", "quotes",

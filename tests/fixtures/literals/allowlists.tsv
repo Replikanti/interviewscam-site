@@ -904,3 +904,4 @@ SITE_ATTRIBUTE_SELECTORS	[hidden]
 FOCUS_VAR_VALUES	--focus-outline-width	3px
 FOCUS_VAR_VALUES	--focus-outline-offset	2px
 FOCUS_VAR_VALUES	--color-primary	#2350c8
+SITE_PROPERTY_VALUES	color-scheme	light
