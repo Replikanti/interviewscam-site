@@ -155,6 +155,7 @@ hover-var-name-upper	public/css/site.min.bf20c09576316697a6574c3162c51cd14012138
 hover-var-name-mixed	public/css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.copy:hover{text-decoration-thickness:var(--underline-hover-thickness)}	.copy:hover{text-decoration-thickness:var(--Underline-hover-thickness)}	the declarations of this :hover rule
 hover-var-definition-case	public/css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	--underline-hover-thickness:2px	--Underline-Hover-Thickness:2px	is read by the :hover rules of the closed list
 pass-hover-value-case	public/css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.pill:hover{text-decoration:underline}	.pill:hover{text-decoration:UNDERLINE}	PASS
+pass-hover-token-unit-case	public/css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	--underline-hover-thickness:2px	--underline-hover-thickness:2PX	PASS
 pass-focus-value-case	public/css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	main:focus{outline:none}	main:focus{outline:NONE}	PASS
 pass-focus-value-space	public/css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	outline:var(--focus-outline-width)solid	outline:var( --focus-outline-width )solid	PASS
 pass-focus-value-comment	public/css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	main:focus{outline:none}	main:focus{outline:/**/none}	PASS
