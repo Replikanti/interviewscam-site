@@ -31,7 +31,7 @@ FIXTURES="$SELFTEST_ROOT/tests/fixtures"
 # reflow-isolation/case-pin. A PR that adds or removes a case there updates
 # its count in the same diff; removing a module or a case is then an edit
 # under tools/ (a safety-net change), not a quiet deletion.
-REFLOW_ISOLATION_CASES=(test_cells:14 test_css_states:6 test_element_states:10 test_hover_rules:58 test_isolation:100 test_legibility:18 test_search_stop:4 test_style:56)
+REFLOW_ISOLATION_CASES=(test_cells:14 test_css_states:6 test_element_states:11 test_hover_rules:58 test_isolation:100 test_legibility:18 test_search_stop:4 test_stacking:3 test_style:56)
 # The version the synthetic Lighthouse reports in tests/fixtures/lighthouse/
 # carry. Fixed, not the pin, so a Lighthouse upgrade does not touch them.
 LIGHTHOUSE_FIXTURE_VERSION=13.6.0
@@ -8937,8 +8937,9 @@ PINNED
   if selftest_wants site-element-state; then
     # site-element-state (Replikanti/interviewscam#73, ADR-0003 part 6
     # amendment): the closed lists of pseudo-classes and pseudo-elements,
-    # properties and attribute selectors of the built stylesheet and the
-    # closed list of :focus rules row by row from
+    # properties and attribute selectors of the built stylesheet, the
+    # closed list of :focus rules and the places of the properties that put
+    # a box out of normal flow (Replikanti/interviewscam#75) row by row from
     # tests/fixtures/site/element-state-cases.tsv on site/pass-built-pins
     # (site_cases_runner above, mode css: an edited stylesheet is renamed to
     # its new SHA-256 and relinked, the built pins off), locally and in CI.

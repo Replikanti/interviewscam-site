@@ -906,3 +906,16 @@ FOCUS_VAR_VALUES	--focus-outline-offset	2px
 FOCUS_VAR_VALUES	--color-primary	#2350c8
 SITE_PROPERTY_VALUES	color-scheme	light
 SITE_CSS_FOREIGN	[^\t\n\f\r -~]	32
+SITE_PROPERTY_PLACES	bottom	.search-icon	0
+SITE_PROPERTY_PLACES	content	.breadcrumb li+li::before	"/"
+SITE_PROPERTY_PLACES	left	.visually-hidden:focus,.visually-hidden:focus-visible	var(--space-x2)!important
+SITE_PROPERTY_PLACES	left	.search-icon	var(--space-x3)
+SITE_PROPERTY_PLACES	position	.visually-hidden	absolute!important
+SITE_PROPERTY_PLACES	position	.search-field	relative
+SITE_PROPERTY_PLACES	position	.search-icon	absolute
+SITE_PROPERTY_PLACES	rotate	.visually-hidden:focus,.visually-hidden:focus-visible	none!important
+SITE_PROPERTY_PLACES	scale	.visually-hidden:focus,.visually-hidden:focus-visible	none!important
+SITE_PROPERTY_PLACES	top	.visually-hidden:focus,.visually-hidden:focus-visible	var(--space-x2)!important
+SITE_PROPERTY_PLACES	top	.search-icon	0
+SITE_PROPERTY_PLACES	transform	.visually-hidden:focus,.visually-hidden:focus-visible	none!important
+SITE_PROPERTY_PLACES	z-index	.visually-hidden:focus,.visually-hidden:focus-visible	1!important
