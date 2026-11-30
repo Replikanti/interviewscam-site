@@ -1,1 +1,1 @@
-rule 7: the link 'hxxp://interviewscam[.]com/methodology/' names the site's own host in another form
+rule 7: the link 'hxxp://interviewscam[.]com/methodology/' is in no closed link form
