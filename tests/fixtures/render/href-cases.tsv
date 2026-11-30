@@ -140,6 +140,7 @@ path-backslash	public/about/index.html	<p>A fixture page without records.</p>	<p
 path-backslash-host	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/\interviewscam.com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
 path-upper	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/About/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
 path-underscore	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a_b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-tilde	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a~b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
 path-colon	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a:b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
 path-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
 path-trailing-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/ ">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
