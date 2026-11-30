@@ -39,9 +39,12 @@ TODAY = ("a:hover{" + THICK + "}.pill:hover{text-decoration:underline}"
 
 def without_states(found):
     """The findings other than the CSS state rules of
-    Replikanti/interviewscam#61 (an at-rule, a function or a viewport unit,
-    which the cases below hold too, by design)."""
-    return [item for item in found if "Replikanti/interviewscam#61" not in item]
+    Replikanti/interviewscam#61 (an at-rule, a function or a viewport unit)
+    and the element-state rules of Replikanti/interviewscam#73 (a pseudo, a
+    property or an attribute selector outside their closed lists), which the
+    cases below hold too, by design."""
+    return [item for item in found if "Replikanti/interviewscam#61" not in item
+            and "Replikanti/interviewscam#73" not in item]
 
 
 # The review's example (run 1, finding 1): a header that covers the page

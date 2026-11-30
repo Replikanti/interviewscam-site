@@ -28,7 +28,10 @@ internal error, so a crash never reads as a finding or as a pass.
       web manifest, no inline style, script or event handler, one canonical
       link to the page itself, no mailto: link, only token colours, no SMIL
       animation, and .visually-hidden and !important only where ADR-0003
-      part 6 allows them (counted across all built CSS). Site rule (o)
+      part 6 allows them (counted across all built CSS); in the built CSS
+      only the closed lists of pseudo-classes, properties and attribute
+      selectors (no animation or transition) and the pinned :hover and
+      :focus rules. Site rule (o)
       holds the link preview metadata and its card images (ADR-0009);
       --preview-pixels (the fixture build only) also reads every card's
       pixels: ground outside the content box, primary in the bar.
@@ -2462,13 +2465,32 @@ def css_selector_text(prelude):
     return re.sub(r"\s+", " ", css_unescape(prelude)).strip()
 
 
+# What a browser compares with its case inside a value: a string, an unquoted
+# url, and a custom property name (`--ident`, ASCII ident code points and any
+# code point at or above U+0080); an unterminated string or url runs to the
+# end. Everything else folds in ASCII only, as CSS folds. A region kept by
+# mistake (an escaped quote is decoded first) only keeps more case, so the
+# comparison with a pinned value can only refuse more.
+VALUE_CASE_KEPT = re.compile(
+    r"""("[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[uU][rR][lL]\([^)]*\)?|--[-\w\u0080-\U0010ffff]*)""")
+
+
+def css_value_fold(value):
+    """value with its keywords, function names, units and hex digits in ASCII
+    lower case and the regions of VALUE_CASE_KEPT byte-exact, so
+    `var(--FOCUS-OUTLINE-WIDTH)` is not `var(--focus-outline-width)`
+    (Replikanti/interviewscam#73)."""
+    return "".join(part if i % 2 else re.sub("[A-Z]+", lambda m: m.group(0).lower(), part)
+                   for i, part in enumerate(VALUE_CASE_KEPT.split(value)))
+
+
 def css_value_text(value, lower=True):
-    """A declaration value as compared: unescaped, !important removed,
-    lowercased (unless lower is False: the pinned .visually-hidden
-    declarations keep case, because a custom property name is
-    case-sensitive), whitespace collapsed and trimmed inside parentheses."""
+    """A declaration value as compared: unescaped, !important removed, case
+    folded by css_value_fold (unless lower is False: the pinned
+    .visually-hidden declarations keep every case), whitespace collapsed and
+    trimmed inside parentheses."""
     value = IMPORTANT.sub("", css_unescape(value)).strip()
-    value = re.sub(r"\s+", " ", value.lower() if lower else value)
+    value = re.sub(r"\s+", " ", css_value_fold(value) if lower else value)
     return re.sub(r"\(\s*", "(", re.sub(r"\s*\)", ")", value))
 
 
@@ -2566,10 +2588,13 @@ def hover_var_problems(rules):
                                 "element but the root its own initial value (ADR-0005 part 6, "
                                 "Replikanti/interviewscam#55)")
         for declaration in rule.declarations:
-            prop, value = css_declaration(declaration)
+            # The name as written: another case is another property, so a
+            # declaration under it is refused, not taken for the token's.
+            name, value = css_declaration_name(declaration), declaration.partition(":")[2]
+            prop = name.lower()
             if prop not in HOVER_VARS:
                 continue
-            if (not rule.parents and selector == ":root"
+            if (name == prop and not rule.parents and selector == ":root"
                     and not IMPORTANT.search(css_unescape(value))
                     and css_value_text(value) == HOVER_VARS[prop]):
                 continue
@@ -2589,6 +2614,117 @@ def css_hover_problems(css):
     (css_rules alone would turn the comment into a space and miss it)."""
     rules = css_rules(css_strip_comments(css))
     return hover_rule_problems(rules) + hover_var_problems(rules)
+
+
+# ADR-0003 part 6, amendment of Replikanti/interviewscam#73: the closed list
+# of the site's :focus rules, selector -> its declarations (property, value
+# as css_value_text writes it), as the built stylesheet holds them today (2
+# rules, measured on the pinned Hugo's output), plus the .visually-hidden
+# reveal, which VH_REVEAL_DECLARATIONS pins. The browser checks focus only
+# the skip link (case (7), one Tab press) and, in reflow-search, the search
+# input and a result heading, so a rule keyed on :focus that hides text
+# while another element has focus (`:focus-visible~main{display:none}`, or
+# `main:focus{display:none}` after the skip link is used) would pass all of
+# them with only listed pseudos and properties. Like HOVER_RULES: a new
+# :focus rule, one nested in a block, or one with other declarations is a
+# finding, so it is added here with its own reason and a review.
+FOCUS_RULES = {
+    ":focus-visible": (("outline", "var(--focus-outline-width)solid var(--color-primary)"),
+                       ("outline-offset", "var(--focus-outline-offset)")),
+    "main:focus": (("outline", "none"),),
+}
+# The custom properties the rules of FOCUS_RULES read through var(), each
+# with the one value it may have, as tokens.css emits it from
+# data/tokens.toml: focus outline_width = 3 and outline_offset = 2 (in px),
+# color primary = "#2350C8" (lowercased, as css_value_text compares). A
+# wider token (outline_width = 300) would draw a 300 px band around any
+# focused element, which no browser check measures. A variable a rule of
+# the list reads without an entry here fails at import, as for HOVER_VARS.
+FOCUS_VAR_VALUES = {
+    "--focus-outline-width": "3px",
+    "--focus-outline-offset": "2px",
+    "--color-primary": "#2350c8",
+}
+FOCUS_VARS = {name: FOCUS_VAR_VALUES[name]
+              for declarations in FOCUS_RULES.values()
+              for _, value in declarations
+              for name in HOVER_VAR.findall(value)}
+FOCUS_WHY = ("the browser checks focus only the skip link and the search input and "
+             "heading, so a rule keyed on :focus can hide text whenever another element "
+             "has focus (ADR-0003 part 6, Replikanti/interviewscam#73)")
+
+
+def focus_rule_problems(rules):
+    """The :focus rules among css_rules' rules that are not exactly those of
+    FOCUS_RULES or the .visually-hidden reveal. A rule is a :focus rule when
+    its selector, or the prelude of any block around it, holds :focus (case
+    folded, escapes resolved, so :focus-visible, :focus-within, :FOCUS and
+    :\\66 ocus count), wherever the pseudo-class sits. Fails closed: it is
+    allowed only at the top level, as the reveal (its declarations are the
+    .visually-hidden pins' to judge) or as the same selector as a key of
+    FOCUS_RULES with the same declarations, none !important."""
+    problems = []
+    for rule in rules:
+        selector = css_selector_text(rule.prelude)
+        around = [css_selector_text(p) for p in rule.parents]
+        if not any(":focus" in text.lower() for text in [selector] + around):
+            continue
+        if not rule.parents and all(p.strip() in VH_REVEAL for p in selector.split(",")):
+            continue
+        pinned = FOCUS_RULES.get(selector)
+        if rule.parents or pinned is None:
+            problems.append(f"{show(selector, 120)}: a :focus rule outside the closed list of "
+                            f"the site's {len(FOCUS_RULES)} ({', '.join(FOCUS_RULES)}) and the "
+                            ".visually-hidden reveal, or nested in another block; " + FOCUS_WHY)
+            continue
+        found, important = [], False
+        for declaration in rule.declarations:
+            prop, value = css_declaration(declaration)
+            important = important or bool(IMPORTANT.search(css_unescape(value)))
+            found.append((prop, css_value_text(value)))
+        if important or sorted(found) != sorted(pinned):
+            problems.append(f"{show(selector, 120)}: the declarations of this :focus rule are "
+                            f"{show('; '.join(rule.declarations), 200)}, the closed list pins "
+                            f"{show('; '.join(f'{p}: {v}' for p, v in pinned), 200)} (none "
+                            "!important); " + FOCUS_WHY)
+    return problems
+
+
+def focus_var_problems(rules):
+    """The declarations of the custom properties of FOCUS_VARS that are not
+    the one allowed: a declaration in the top-level :root rule, not
+    !important, with the pinned value. A registration needs no branch here:
+    the custom property rule (Replikanti/interviewscam#34) refuses every
+    @property."""
+    problems = []
+    for rule in rules:
+        selector = css_selector_text(rule.prelude)
+        for declaration in rule.declarations:
+            # The name as written: another case is another property, so a
+            # declaration under it is refused, not taken for the token's.
+            name, value = css_declaration_name(declaration), declaration.partition(":")[2]
+            prop = name.lower()
+            if prop not in FOCUS_VARS:
+                continue
+            if (name == prop and not rule.parents and selector == ":root"
+                    and not IMPORTANT.search(css_unescape(value))
+                    and css_value_text(value) == FOCUS_VARS[prop]):
+                continue
+            problems.append(f"{show(selector, 120)}: {prop} is read by the :focus rules of the "
+                            "closed list, so its only declaration is `"
+                            f"{prop}: {FOCUS_VARS[prop]}` in the top-level :root rule, not "
+                            f"{show(declaration, 120)}: any other value or rule can turn a "
+                            "pinned focus outline into a band over the page that no browser "
+                            "check measures (ADR-0003 part 6, Replikanti/interviewscam#73)")
+    return problems
+
+
+def css_focus_problems(css):
+    """The findings of the closed list of :focus rules (FOCUS_RULES) and of
+    the custom properties they read (FOCUS_VARS) on one stylesheet, read with
+    the comments removed, as css_hover_problems reads it."""
+    rules = css_rules(css_strip_comments(css))
+    return focus_rule_problems(rules) + focus_var_problems(rules)
 
 
 # ADR-0003 part 6, amendment of Replikanti/interviewscam#34: custom
@@ -2706,6 +2842,38 @@ def css_desync_problems(css):
                             "Replikanti/interviewscam#55)")
             break
     return problems
+
+
+# Replikanti/interviewscam#73 (QA round): CSS whitespace is five characters
+# (U+0009, U+000A, U+000C, U+000D, U+0020), and Python's str.strip() and \s
+# also take U+000B, U+001C to U+001F, U+0085, U+00A0 and every Unicode space,
+# while str.lower() folds U+212A to k. So `main:focus{outline<U+00A0>:none}`
+# was the pinned rule to the checker and an unknown property to a browser.
+# The class is closed by one rule instead of one strip at a time: outside
+# comments and strings (an unquoted url( token is no string) the built
+# stylesheet holds only printable ASCII and those five characters, so every
+# fold, strip and split of the rules below meets CSS whitespace and ASCII
+# letters alone. U+0000 (U+FFFD to a browser), a byte order mark (dropped by
+# a browser), the other controls and U+007F fail too. Measured: the built
+# sheet and every built pass fixture sheet hold none. An escape spells any
+# code point in ASCII; rule (f) refuses every backslash outside a string.
+SITE_CSS_FOREIGN = re.compile(r"[^\t\n\f\r -~]")
+
+
+def css_charset_problems(css):
+    """One finding when the sheet holds a character outside the CSS set
+    (SITE_CSS_FOREIGN) anywhere but in a comment or a string."""
+    text = CSS_COMMENT_OR_STRING.sub(
+        lambda m: m.group(0) if m.group(1) and not m.group("q") else " ", css)
+    foreign = SITE_CSS_FOREIGN.findall(text)
+    if not foreign:
+        return []
+    names = ", ".join(f"U+{ord(ch):04X}" for ch in list(dict.fromkeys(foreign))[:10])
+    return [f"the built stylesheet holds {len(foreign)} time(s) a character outside the CSS set "
+            f"(printable ASCII, tab, LF, FF, CR) outside comments and strings ({names}): a "
+            "browser reads it as part of a name or as a stray token, where the checker's "
+            "strips, splits and folds could take it for whitespace or a letter "
+            "(Replikanti/interviewscam#73)"]
 
 
 # The CSS states the browser checks never load (Replikanti/interviewscam#61,
@@ -2867,6 +3035,197 @@ def css_state_problems(css):
             + css_value_problems(css_rules(css_strip_comments(css))))
 
 
+# The element states the browser checks never load (Replikanti/interviewscam#73,
+# ADR-0003 part 6 amendment). Rules (a) to (d) above close the states of the
+# viewport and of scripting; these close the states of the element itself
+# and of time, each by a closed list of what the built stylesheet uses
+# today, measured on the pinned Hugo's output (ADR-0003 Numbers): 15 uses of
+# 8 pseudo-classes and pseudo-elements, 427 declarations of 65 properties
+# (plus 57 custom properties, left to the token block rule of #34), and 3
+# uses of 2 attribute selectors. Anything else is refused whatever its name,
+# so :visited, :target, :active, :focus-within, the validity states,
+# :popover-open, :has(), :not(), ::target-text, ::selection and a later
+# Chrome's states fail, and so does every animation, transition, timeline,
+# smooth-scroll and view-transition property: with rule (a) refusing
+# @keyframes, @starting-style and @view-transition and rule (c) refusing
+# steps() and cubic-bezier(), author CSS has no time source left. Exact
+# strings, case kept, as the minifier writes them, so :FOCUS, the legacy
+# :before, MARGIN and [aria-current="page"] fail closed. The :focus rules
+# themselves are pinned by FOCUS_RULES. Adding a member is a tools/ change
+# in the same PR as the stylesheet change; a state pseudo also needs a cell
+# that loads it or a closed rule list like HOVER_RULES and FOCUS_RULES.
+SITE_PSEUDOS = frozenset({
+    "::after", "::before", ":first-child", ":focus", ":focus-visible", ":hover",
+    ":last-child", ":root"})
+SITE_PROPERTIES = frozenset({
+    "align-items", "background", "border", "border-bottom", "border-radius", "border-top",
+    "bottom", "box-shadow", "box-sizing", "clip-path",
+    "color", "color-scheme", "column-gap", "content", "cursor", "display",
+    "flex", "flex-basis", "flex-direction", "flex-wrap", "font", "font-family", "font-size",
+    "font-weight",
+    "gap", "height", "justify-content", "left", "letter-spacing", "line-height", "list-style",
+    "margin", "margin-bottom", "margin-left", "margin-right", "margin-top", "max-width",
+    "min-height", "min-width",
+    "outline", "outline-offset", "overflow", "overflow-wrap",
+    "padding", "padding-bottom", "padding-left", "padding-right", "padding-top",
+    "pointer-events", "position", "resize", "rotate", "scale",
+    "text-decoration", "text-decoration-line", "text-decoration-thickness", "text-shadow",
+    "text-underline-offset",
+    "top", "transform", "white-space", "width", "word-spacing", "writing-mode", "z-index"})
+# [hidden] has both values loaded (S0 and S2 for the Copy buttons, the
+# reflow-search rows for the result sections), and aria-current is written
+# by the header and breadcrumb templates, never by a script. The one other
+# attribute a script sets, aria-busy (search.js, from a submit until its
+# answer), is a moment no check captures, so it is refused with the rest.
+SITE_ATTRIBUTE_SELECTORS = frozenset({"[hidden]", "[aria-current=page]"})
+# The properties of SITE_PROPERTIES whose value can bring back a state the
+# cells never load, each with the one value it may have, declared once in
+# the top-level :root rule, not !important (review run 1 of
+# Replikanti/interviewscam#73, finding 1). color-scheme: every cell runs
+# Chrome with the light preference, and `light dark` (or `dark`, `normal`,
+# `only dark`) on the root gives a visitor in dark mode the dark used
+# scheme, so a colour the sheet leaves to the browser (ButtonText on a
+# transparent button, a form control, ::selection) turns white on the white
+# card, while the <meta name=color-scheme> pin does not hold it: the
+# property on the root overrides the meta. The built sheet holds exactly one
+# such declaration, `:root{color-scheme:light}`. Values are compared as
+# css_value_text writes them with case kept, so `LIGHT` fails closed.
+SITE_PROPERTY_VALUES = {"color-scheme": "light"}
+ELEMENT_STATES_WHY = ("the browser checks load each page at one width per band, with the "
+                      "script running and with scripting off, and focus only the skip link "
+                      "and the search input and heading, so any other pseudo-class, "
+                      "pseudo-element, attribute or time property is a state they never "
+                      "load (Replikanti/interviewscam#73)")
+
+
+def css_selector_scan(prelude):
+    """A selector or at-rule prelude as the element-state rules read it: its
+    strings masked on the raw text, then its escapes decoded (comments are
+    already gone). Masking first is load-bearing: decoding first turns
+    `a[x=\\22]:visited,b[y=\\22]` into a fake string that hides :visited,
+    which a browser applies. Decoding never removes a colon or a bracket, so
+    an escaped one becomes a real one and fails closed."""
+    return css_unescape(CSS_STRING_LITERAL.sub('""', prelude))
+
+
+def css_scanned_preludes(rules):
+    """(prelude, scanned text) of every rule but the blocks of
+    SITE_MEDIA_PRELUDES, whose colon is a media feature; every other @
+    prelude is rule (a)'s and is read too."""
+    return [(rule.prelude, css_selector_scan(rule.prelude)) for rule in rules
+            if rule.prelude not in SITE_MEDIA_PRELUDES]
+
+
+def css_pseudo_tokens(text):
+    """Every pseudo token of a scanned prelude: a maximal run of colons,
+    then a maximal run of ident code points, then ( when it follows. Every
+    colon starts one, so the arguments of :has(), :not(), :is() and
+    :where() are read too."""
+    tokens, i, n = [], 0, len(text)
+    while i < n:
+        if text[i] != ":":
+            i += 1
+            continue
+        j = i
+        while j < n and text[j] == ":":
+            j += 1
+        while j < n and css_ident_char(text[j]):
+            j += 1
+        if j < n and text[j] == "(":
+            j += 1
+        tokens.append(text[i:j])
+        i = j
+    return tokens
+
+
+def css_attribute_tokens(text):
+    """Every attribute token of a scanned prelude: from [ to the next ], or
+    to the end."""
+    tokens, i = [], text.find("[")
+    while i >= 0:
+        end = text.find("]", i)
+        end = len(text) if end < 0 else end + 1
+        tokens.append(text[i:end])
+        i = text.find("[", end)
+    return tokens
+
+
+def css_pseudo_problems(rules):
+    problems = []
+    for prelude, text in css_scanned_preludes(rules):
+        for token in css_pseudo_tokens(text):
+            if token not in SITE_PSEUDOS:
+                problems.append(f"{show(token, 40)} in {show(prelude, 80)}: a pseudo-class or "
+                                "pseudo-element outside the closed list (SITE_PSEUDOS: "
+                                + ", ".join(sorted(SITE_PSEUDOS)) + "); " + ELEMENT_STATES_WHY)
+    return problems
+
+
+def css_attribute_problems(rules):
+    problems = []
+    for prelude, text in css_scanned_preludes(rules):
+        for token in css_attribute_tokens(text):
+            if token not in SITE_ATTRIBUTE_SELECTORS:
+                problems.append(f"{show(token, 40)} in {show(prelude, 80)}: an attribute "
+                                "selector outside the closed list (SITE_ATTRIBUTE_SELECTORS: "
+                                + ", ".join(sorted(SITE_ATTRIBUTE_SELECTORS)) + "); "
+                                + ELEMENT_STATES_WHY)
+    return problems
+
+
+def css_property_problems(rules):
+    """Every declaration of every rule, nested and inside the allowed @media
+    blocks included; custom properties are the token block rule's
+    (Replikanti/interviewscam#34). A declaration without a colon has the
+    name "" and fails."""
+    problems = []
+    for rule in rules:
+        for declaration in rule.declarations:
+            name = css_declaration_name(declaration)
+            if name.startswith("--") or name in SITE_PROPERTIES:
+                continue
+            problems.append(f"{show(name, 40)} in {show(rule.prelude, 80)}: a property outside "
+                            f"the closed list of the built stylesheet's {len(SITE_PROPERTIES)} "
+                            "(SITE_PROPERTIES); an animation, a transition, a timeline or any "
+                            "later property is a state in time or a state the cells never "
+                            "load; " + ELEMENT_STATES_WHY)
+    return problems
+
+
+def css_property_value_problems(rules):
+    """The declarations of a property of SITE_PROPERTY_VALUES that are not
+    the one allowed: in the top-level :root rule, not !important, with the
+    pinned value, and only once in the sheet."""
+    problems, seen = [], 0
+    for rule in rules:
+        for declaration in rule.declarations:
+            name = css_declaration_name(declaration)
+            if name not in SITE_PROPERTY_VALUES:
+                continue
+            seen += 1
+            value = declaration.partition(":")[2]
+            if (seen == 1 and not rule.parents and css_selector_text(rule.prelude) == ":root"
+                    and not IMPORTANT.search(css_unescape(value))
+                    and css_value_text(value, lower=False) == SITE_PROPERTY_VALUES[name]):
+                continue
+            problems.append(f"{show(declaration, 80)} in {show(rule.prelude, 80)}: {name} is "
+                            "pinned to one value in the top-level :root rule, declared once, "
+                            f"not !important (`{name}: {SITE_PROPERTY_VALUES[name]}`, "
+                            "SITE_PROPERTY_VALUES); another value or place can bring back a "
+                            "user preference the browser checks never load, such as a dark "
+                            "colour scheme (Replikanti/interviewscam#73)")
+    return problems
+
+
+def css_element_state_problems(css):
+    """The closed pseudo, attribute-selector and property lists and the
+    pinned property values (Replikanti/interviewscam#73) on one stylesheet,
+    comments removed."""
+    rules = css_rules(css_strip_comments(css))
+    return (css_pseudo_problems(rules) + css_attribute_problems(rules)
+            + css_property_problems(rules) + css_property_value_problems(rules))
+
+
 class CssRuleResult:
     def __init__(self):
         self.problems = []
@@ -2882,8 +3241,11 @@ def css_rule_problems(css):
     result = CssRuleResult()
     problems = result.problems
     problems.extend(css_desync_problems(css))
+    problems.extend(css_charset_problems(css))
     problems.extend(css_state_problems(css))
+    problems.extend(css_element_state_problems(css))
     problems.extend(css_hover_problems(css))
+    problems.extend(css_focus_problems(css))
     custom, result.custom_properties = css_custom_property_problems(
         css_rules(css_strip_comments(css)))
     problems.extend(custom)
@@ -9813,7 +10175,12 @@ PINNED_ALLOWLISTS = LITERALS_PASSING_SETS + (
     "SITE_MEDIA_PRELUDES", "SITE_VALUE_FUNCTIONS", "SITE_VIEWPORT_UNITS",
     # The pinned skip-link style (Replikanti/interviewscam#63): the scope and
     # property pairs compared by a rule, not with a pinned value.
-    "SKIP_LINK_STYLE_ALLOWED")
+    "SKIP_LINK_STYLE_ALLOWED",
+    # The element states (Replikanti/interviewscam#73): the closed pseudo,
+    # property and attribute-selector lists and the token values the :focus
+    # rules read (FOCUS_RULES holds tuples, so test_element_states.py pins it).
+    "SITE_PSEUDOS", "SITE_PROPERTIES", "SITE_ATTRIBUTE_SELECTORS", "FOCUS_VAR_VALUES",
+    "SITE_PROPERTY_VALUES", "SITE_CSS_FOREIGN")
 # L5: the CSS properties and @counter-style descriptors whose strings the
 # browser draws as text.
 CSS_TEXT_PROPERTIES = {"content", "list-style", "list-style-type", "quotes",

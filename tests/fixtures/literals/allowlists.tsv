@@ -826,3 +826,83 @@ SKIP_LINK_STYLE_ALLOWED	html/transform-origin	origin
 SKIP_LINK_STYLE_ALLOWED	html/perspective-origin	origin
 SKIP_LINK_STYLE_ALLOWED	a.visually-hidden/inset-inline-end	length
 SKIP_LINK_STYLE_ALLOWED	a.visually-hidden/inset-block-end	length
+SITE_PSEUDOS	::after
+SITE_PSEUDOS	::before
+SITE_PSEUDOS	:first-child
+SITE_PSEUDOS	:focus
+SITE_PSEUDOS	:focus-visible
+SITE_PSEUDOS	:hover
+SITE_PSEUDOS	:last-child
+SITE_PSEUDOS	:root
+SITE_PROPERTIES	align-items
+SITE_PROPERTIES	background
+SITE_PROPERTIES	border
+SITE_PROPERTIES	border-bottom
+SITE_PROPERTIES	border-radius
+SITE_PROPERTIES	border-top
+SITE_PROPERTIES	bottom
+SITE_PROPERTIES	box-shadow
+SITE_PROPERTIES	box-sizing
+SITE_PROPERTIES	clip-path
+SITE_PROPERTIES	color
+SITE_PROPERTIES	color-scheme
+SITE_PROPERTIES	column-gap
+SITE_PROPERTIES	content
+SITE_PROPERTIES	cursor
+SITE_PROPERTIES	display
+SITE_PROPERTIES	flex
+SITE_PROPERTIES	flex-basis
+SITE_PROPERTIES	flex-direction
+SITE_PROPERTIES	flex-wrap
+SITE_PROPERTIES	font
+SITE_PROPERTIES	font-family
+SITE_PROPERTIES	font-size
+SITE_PROPERTIES	font-weight
+SITE_PROPERTIES	gap
+SITE_PROPERTIES	height
+SITE_PROPERTIES	justify-content
+SITE_PROPERTIES	left
+SITE_PROPERTIES	letter-spacing
+SITE_PROPERTIES	line-height
+SITE_PROPERTIES	list-style
+SITE_PROPERTIES	margin
+SITE_PROPERTIES	margin-bottom
+SITE_PROPERTIES	margin-left
+SITE_PROPERTIES	margin-right
+SITE_PROPERTIES	margin-top
+SITE_PROPERTIES	max-width
+SITE_PROPERTIES	min-height
+SITE_PROPERTIES	min-width
+SITE_PROPERTIES	outline
+SITE_PROPERTIES	outline-offset
+SITE_PROPERTIES	overflow
+SITE_PROPERTIES	overflow-wrap
+SITE_PROPERTIES	padding
+SITE_PROPERTIES	padding-bottom
+SITE_PROPERTIES	padding-left
+SITE_PROPERTIES	padding-right
+SITE_PROPERTIES	padding-top
+SITE_PROPERTIES	pointer-events
+SITE_PROPERTIES	position
+SITE_PROPERTIES	resize
+SITE_PROPERTIES	rotate
+SITE_PROPERTIES	scale
+SITE_PROPERTIES	text-decoration
+SITE_PROPERTIES	text-decoration-line
+SITE_PROPERTIES	text-decoration-thickness
+SITE_PROPERTIES	text-shadow
+SITE_PROPERTIES	text-underline-offset
+SITE_PROPERTIES	top
+SITE_PROPERTIES	transform
+SITE_PROPERTIES	white-space
+SITE_PROPERTIES	width
+SITE_PROPERTIES	word-spacing
+SITE_PROPERTIES	writing-mode
+SITE_PROPERTIES	z-index
+SITE_ATTRIBUTE_SELECTORS	[aria-current=page]
+SITE_ATTRIBUTE_SELECTORS	[hidden]
+FOCUS_VAR_VALUES	--focus-outline-width	3px
+FOCUS_VAR_VALUES	--focus-outline-offset	2px
+FOCUS_VAR_VALUES	--color-primary	#2350c8
+SITE_PROPERTY_VALUES	color-scheme	light
+SITE_CSS_FOREIGN	[^\t\n\f\r -~]	32
