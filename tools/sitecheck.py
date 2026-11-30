@@ -279,6 +279,10 @@ SCHEME_IN_TOKEN = re.compile(
 URL_HOST_END = re.compile(r"[/?#\\]")
 # The site's own host, the only live host record text may carry (R11).
 OWN_HOST = urllib.parse.urlsplit(SITE_ORIGIN).hostname
+# The default host of the organisation's GitHub Pages sites, the CNAME target
+# of www (SPEC section 9): Pages is assumed to redirect it to OWN_HOST once
+# the custom domain is set, so a link to it is no external link (link_target).
+PAGES_HOST = "replikanti.github.io"
 
 
 def token_pieces(text):
@@ -4173,7 +4177,7 @@ INTERNAL_FILES = frozenset({"/feed.json"})
 #   own      = "#" slug / path [ "#" slug ] / a member of INTERNAL_FILES
 #   path     = "/" *( slug "/" )                          ; slug = SLUG
 #   external = "https://" host [ ( "/" / "?" / "#" ) *LINK_URL_CHARS ]
-#   host     = LINK_HOST, not OWN_HOST and not under it
+#   host     = LINK_HOST, not OWN_HOST or PAGES_HOST and not under either
 # Closed, because only in these forms do this check, every Python version
 # and the browser read the same target; a browser also reads %2E, U+3002, a
 # fullwidth letter, dot segments, tabs and slashless schemes, and the
@@ -5859,6 +5863,8 @@ def link_target(href, page_path):
             return None, f"has the host {show(host)}, no plain host name"
         if host == OWN_HOST or host.endswith("." + OWN_HOST):
             return None, "names the site's own host; write a root-relative path"
+        if host == PAGES_HOST or host.endswith("." + PAGES_HOST):
+            return None, "names the site's GitHub Pages host; write a root-relative path"
         return None, None
     if href in INTERNAL_FILES:
         return href, None

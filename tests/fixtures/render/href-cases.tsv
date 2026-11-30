@@ -6,8 +6,9 @@
 # or with U+3002, raw and as Goldmark percent-encodes it, on Home and on a
 # section page, outside and in a list item), form- (no closed form), char-
 # (a character outside LINK_URL_CHARS), host- (no plain host name), own- and
-# intake- (the site's own host), frag-, path-, seg- and file- (an own path or
-# fragment), target-<tag>-<attr> (one per pair of NAV_TARGET_ATTRS),
+# intake- (the site's own host, own-pages- its GitHub Pages host), frag-,
+# path-, seg- and file- (an own path or fragment), target-<tag>-<attr> (one
+# per pair of NAV_TARGET_ATTRS),
 # lookup- (with one lookup-host-<host> per member of LOOKUP_SERVICE_HOSTS),
 # pass- and reader- (what the rules 3, 6 and 10 read). render-href/coverage
 # takes both member sets from the code. COUNT=2 and COUNT=3 rows count the
@@ -106,6 +107,13 @@ own-fragment	public/about/index.html	<p>A fixture page without records.</p>	<p>S
 own-www	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://www.interviewscam.com/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
 own-intake	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://intake.interviewscam.com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
 own-intake-action-link	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://intake.interviewscam.com/submit">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-pages-bare	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-report	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io/interviewscam/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-report-home	public/index.html	<section aria-labelledby="latest">	<p>See <a href="https://replikanti.github.io/interviewscam/reports/example-abused-company/">x</a>.</p><section aria-labelledby="latest">	COUNT=1 names the site's GitHub Pages host
+own-pages-code-repo	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io/interviewscam-site/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-file	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io/interviewscam/files/setup.exe">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-query	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io?x=1">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-subdomain	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://www.replikanti.github.io/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
 frag-empty	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
 frag-upper	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#Main">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
 frag-percent	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#main%20">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
@@ -202,6 +210,11 @@ lookup-in-path	public/about/index.html	<p>A fixture page without records.</p>	<p
 pass-intake-action	public/about/index.html	<p>A fixture page without records.</p>	<form action="https://intake.interviewscam.com/submit"></form><p>A fixture page without records.</p>	PASS
 pass-own-host-suffix	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://notinterviewscam.com/">x</a>.</p><p>A fixture page without records.</p>	PASS
 pass-own-host-as-label	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com.example/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-host-suffix	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://notreplikanti.github.io/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-host-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://not-replikanti.github.io/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-host-as-label	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io.example/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-other-account	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.github.io/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-in-path	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/replikanti.github.io/">x</a>.</p><p>A fixture page without records.</p>	PASS
 reader-rule10-home	public/index.html	<a href="/campaigns/example-campaign-family/">	<a href="https://interviewscam.com/campaigns/example-campaign-family/">	COUNT=2 rule 10: Home does not link the campaign
 reader-rule6-campaign-line	public/reports/example-abused-company/index.html	<a href="/campaigns/example-campaign-family/">	<a href="/campaigns/example-campaign-family/?x">	COUNT=2 rule 6: the campaign line does not link
 reader-rule3-fragment	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/reports/example-abused-company/#x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 rule 3: the link to /reports/example-abused-company/ sits in no list item
