@@ -456,10 +456,13 @@ class Problems(unittest.TestCase):
     def test_scopes_in_order_exactly(self):
         # QA sweep survivor qa-scope-order-unchecked: the scopes must be
         # exactly SKIP_LINK_STYLE_SCOPES in order, never a superset or a
-        # reordering, since each name is read by position of the walk.
+        # reordering, since each name is read by position of the walk. A
+        # scope name that occurs twice is no observation either: its last
+        # entry would hide the first one's values (review run 2).
         value = script_value(live_style())
         for scopes in (value["scopes"][1:] + value["scopes"][:1],
-                       value["scopes"] + [["div", [["color", "rgb(0, 0, 0)"]]]]):
+                       value["scopes"] + [["div", [["color", "rgb(0, 0, 0)"]]]],
+                       value["scopes"][:4] + [["html", [["opacity", "0"]]]] + value["scopes"][4:]):
             with self.subTest(names=[name for name, _ in scopes]):
                 found = sitecheck.style_problems(
                     {"chain": value["chain"], "scopes": scopes}, None, pinned_table(), PRODUCT,
