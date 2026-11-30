@@ -5,7 +5,8 @@
 # legibility (Replikanti/interviewscam#34) on the real built stylesheet. Columns: name, file
 # (search.js is the script, any other a path in the tree), find (exactly one
 # occurrence; - leaves the file as it is, * deletes it), replace, expect
-# (PASS, or a text the findings must hold), and an optional NAME=number list of module
+# (PASS, a text the findings must hold, or ONLY and a text every finding must hold, at
+# least one of them: Replikanti/interviewscam#76), and an optional NAME=number list of module
 # constants patched through importlib, then optional file, find and replace
 # triples applied in order. \n in find and replace is a newline.
 pass-real-script	search.js	-	-	PASS

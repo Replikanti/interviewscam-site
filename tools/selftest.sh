@@ -844,8 +844,13 @@ PY
 # REFLOW_TIMEOUT, the fetch row SEARCH_FETCH_BUDGET). Then the real
 # cmd_reflow runs with case (8) on: expect PASS needs exit 0, an expect
 # `EXIT2 <text>` exit 2 with <text> in the output and no traceback (a usage
-# error, such as a cell of case (7) whose state did not apply), any other
-# expect exit 1 with that text in the output. The rows run four at a time,
+# error, such as a cell of case (7) whose state did not apply), an expect
+# `ONLY <text>` (Replikanti/interviewscam#76) exit 1 with at least one
+# finding (a line that starts with "FAIL: ") and <text> in every finding
+# (an empty <text> is a malformed row), any other expect exit 1 with that
+# text in the output. A failing row prints its output, or of more than 12
+# lines the findings per tag, the findings of the rarer tags and the last
+# 12 lines (failure_lines). The rows run four at a time,
 # each in a forked process with its own Chrome, and print in table order
 # (the job's time: a row takes 10 to 15 s). The last line,
 # reflow-search/table, counts the rows. With SELFTEST_STOP_AT_FIRST_FAIL=1
@@ -901,6 +906,41 @@ REFLOW_SEARCH_JOBS = 4
 rows = [line.split("\t") for line in Path(table).read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#")]
 real = Path(script).read_text(encoding="utf-8")
+
+
+# How much of a failing row's output prints (Replikanti/interviewscam#76):
+# an output of at most REFLOW_FAIL_TAIL lines whole; a longer one as the
+# findings per tag, the findings the tail does not hold whose tag is not
+# the most frequent one (at most REFLOW_FAIL_RARE), and the last
+# REFLOW_FAIL_TAIL lines. 12 is the tail the runner always printed. 40 is
+# the next ten above the 35 unusual findings a row can have: 24 of a page
+# that is too wide (px-letter-spacing: 4 lists of 6) plus 11, one blocked
+# finding per slice.
+REFLOW_FAIL_TAIL = 12
+REFLOW_FAIL_RARE = 40
+
+
+def failure_lines(shown):
+    """The lines of a failing row's output that the self-test prints."""
+    if len(shown) <= REFLOW_FAIL_TAIL:
+        return shown
+    tail = len(shown) - REFLOW_FAIL_TAIL
+    tags, counts = {}, {}
+    for number, line in enumerate(shown):
+        if line.startswith("FAIL: "):
+            match = re.search(r": \(([0-9a-z]+)\) ", line)
+            tags[number] = match.group(1) if match else "-"
+            counts[tags[number]] = counts.get(tags[number], 0) + 1
+    if not counts:
+        return shown[tail:]
+    # max: of equally frequent tags the first one seen.
+    common = max(counts, key=counts.get)
+    rare = [shown[number] for number, tag in tags.items() if tag != common and number < tail]
+    out = ["findings: " + ", ".join(f"({tag}) {n}" for tag, n in counts.items())]
+    out += rare[:REFLOW_FAIL_RARE]
+    if len(rare) > REFLOW_FAIL_RARE:
+        out.append(f"and {len(rare) - REFLOW_FAIL_RARE} more")
+    return out + shown[tail:]
 
 
 def run_row(row):
@@ -1002,19 +1042,27 @@ def run_row(row):
         output = buffer.getvalue()
     # EXIT2 <text> (Replikanti/interviewscam#61 fix round 1): a usage error,
     # exit 2, whose message holds <text> (a cell whose proof fails).
-    exit2 = expect.startswith("EXIT2 ")
-    text_expect = expect.removeprefix("EXIT2 ")
+    # ONLY <text> (Replikanti/interviewscam#76): exit 1, at least one line
+    # that starts with "FAIL: ", and <text> in every such line, so a row
+    # that meets a finding it did not ask for fails by name.
+    exit2, only = expect.startswith("EXIT2 "), expect.startswith("ONLY ")
+    text_expect = expect[6:] if exit2 else expect[5:] if only else expect
+    shown = output.splitlines()
+    found = [line for line in shown if line.startswith("FAIL: ")]
     if expect == "PASS" and rc == 0:
         print(f"ok   {label}/{name} (passed as expected)")
     elif exit2 and rc == 2 and text_expect in output and "Traceback" not in output:
         print(f"ok   {label}/{name} (exit 2 as expected: {text_expect})")
-    elif not exit2 and expect != "PASS" and rc == 1 and expect in output:
+    elif only and rc == 1 and found and all(text_expect in line for line in found):
+        print(f"ok   {label}/{name} (failed as expected, with no other finding: {text_expect})")
+    elif not exit2 and not only and expect != "PASS" and rc == 1 and expect in output:
         print(f"ok   {label}/{name} (failed as expected: {expect})")
     else:
         want = ("exit 0" if expect == "PASS" else
-                ("exit 2 and " if exit2 else "exit 1 and ") + repr(text_expect))
+                ("exit 2 and " if exit2 else "exit 1 and only " if only else "exit 1 and ")
+                + repr(text_expect))
         print(f"FAIL {label}/{name}: expected {want}; got exit {rc}; output:")
-        for line in output.splitlines()[-12:]:
+        for line in failure_lines(shown):
             print(f"     | {line}")
     return lines
 
@@ -1022,7 +1070,7 @@ def run_row(row):
 names, bad, good = set(), 0, []
 for row in rows:
     if len(row) < 5 or (len(row) > 6 and (len(row) - 6) % 3) or not row[0] \
-            or row[0] in names:
+            or row[0] in names or (row[4].startswith("ONLY ") and not row[4][5:].strip()):
         print(f"FAIL {label}/table: malformed or duplicate row {row!r}")
         bad += 1
         continue
@@ -1102,6 +1150,11 @@ PY
 # watchdog that never fires is told apart from one that fires; the
 # worker must be gone within 5 s, far below the stub's 60 s, so a kill of
 # the leader alone is caught.
+# The expects and the failure print of Replikanti/interviewscam#76:
+# reflow-only-expect and reflow-only-empty-text hold the `ONLY <text>`
+# semantics, and reflow-fail-output-short, -long and -cap what a failing row
+# prints of its output (failure_lines), with findings of chosen tags from
+# the stub outcome `many <tag>*<n> ...`.
 # The runner arguments of Replikanti/interviewscam#61: the label of
 # reflow_search_runner names its rows and table line, its mode cells hands
 # cmd_reflow no_reveal_cells False and no_search True and the default mode
@@ -1184,6 +1237,30 @@ def answer(root):
         return 1
     if word == "failtext":
         print("FAIL: FAIL x")
+        return 1
+    if word in ("two", "both", "zero", "usagefind"):
+        print("FAIL: stub: (occlusion) the wanted text")
+        if word == "zero":
+            return 0
+        if word == "usagefind":
+            raise UsageError("stub usage: after a finding")
+        print("FAIL: stub: (1) another finding" if word == "two" else
+              "FAIL: stub: (paint) the wanted text too")
+        print("stub checked: the wanted text")
+        print("2 finding(s)")
+        return 1
+    if word.startswith("many "):
+        # `many <tag>*<n> ...`: n findings of each tag in turn, numbered
+        # through; the tag `-` is a finding without one and `note` a line
+        # that is no finding. The location holds a parenthesis of its own.
+        number = 0
+        for part in word.split()[1:]:
+            tag, _, times = part.partition("*")
+            for _ in range(int(times)):
+                number += 1
+                print(f"note {number}" if tag == "note" else
+                      f"FAIL: stub (case (8), search): {'' if tag == '-' else f'({tag}) '}"
+                      f"finding {number}")
         return 1
     if word == "leave":
         sleeper = subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL,
@@ -1542,6 +1619,107 @@ PY
   grep -qF "FAIL x-cells/r3: expected exit 2 and 'stub finding'; got exit 1" <<<"$cr_got" \
     || cr_bad+=" r3 did not fail;"
   cr_row reflow-exit2-expect "$cr_bad${cr_bad:+ output: $(tr '\n' '|' <<<"$cr_got")}"
+
+  # reflow-only-expect (Replikanti/interviewscam#76): `ONLY <text>` needs
+  # exit 1, at least one line that starts with "FAIL: " and the text in
+  # every such line; the same two findings pass a plain expect, and one
+  # that starts with ONLY without the space is a plain expect.
+  printf '%s\toutcome.txt\tpass\t%s\t%s\n' \
+    r1 fail 'ONLY stub finding' r2 both 'ONLY the wanted text' \
+    r3 two 'ONLY the wanted text' r4 two 'the wanted text' \
+    r5 zero 'ONLY the wanted text' r6 usagefind 'ONLY the wanted text' \
+    r7 usage 'ONLY the cell did not apply' r8 'many note*1' 'ONLY note' \
+    r9 two 'ONLY stub checked' r10 fail 'ONLYstub finding' \
+    r11 pass 'ONLY stub checked' r12 two 'ONLY nowhere' \
+    r13 usage 'EXIT2 ONLY the cell' >"$cr_tmp/only.tsv"
+  cr_got="$(cr_reflow "$cr_tmp/only.tsv" -unset | grep '^ok   \|^FAIL ')"
+  cr_want="$(cat <<'TXT'
+ok   reflow-search/r1 (failed as expected, with no other finding: stub finding)
+ok   reflow-search/r2 (failed as expected, with no other finding: the wanted text)
+FAIL reflow-search/r3: expected exit 1 and only 'the wanted text'; got exit 1; output:
+ok   reflow-search/r4 (failed as expected: the wanted text)
+FAIL reflow-search/r5: expected exit 1 and only 'the wanted text'; got exit 0; output:
+FAIL reflow-search/r6: expected exit 1 and only 'the wanted text'; got exit 2; output:
+FAIL reflow-search/r7: expected exit 1 and only 'the cell did not apply'; got exit 2; output:
+FAIL reflow-search/r8: expected exit 1 and only 'note'; got exit 1; output:
+FAIL reflow-search/r9: expected exit 1 and only 'stub checked'; got exit 1; output:
+FAIL reflow-search/r10: expected exit 1 and 'ONLYstub finding'; got exit 1; output:
+FAIL reflow-search/r11: expected exit 1 and only 'stub checked'; got exit 0; output:
+FAIL reflow-search/r12: expected exit 1 and only 'nowhere'; got exit 1; output:
+FAIL reflow-search/r13: expected exit 2 and 'ONLY the cell'; got exit 2; output:
+ok   reflow-search/table (13 rows)
+TXT
+)"
+  cr_row reflow-only-expect "$(cr_diff "$cr_got" "$cr_want")"
+  # reflow-only-empty-text: `ONLY ` without a text, or with blanks alone,
+  # is a malformed row, as a duplicate name is.
+  printf '%s\toutcome.txt\tpass\tfail\t%s\n' r1 'ONLY ' r2 'ONLY   ' r3 'ONLY' \
+    >"$cr_tmp/only-empty.tsv"
+  cr_got="$(cr_reflow "$cr_tmp/only-empty.tsv" -unset | grep '^ok   \|^FAIL ')"
+  cr_want="$(cat <<'TXT'
+FAIL reflow-search/table: malformed or duplicate row ['r1', 'outcome.txt', 'pass', 'fail', 'ONLY ']
+FAIL reflow-search/table: malformed or duplicate row ['r2', 'outcome.txt', 'pass', 'fail', 'ONLY   ']
+FAIL reflow-search/r3: expected exit 1 and 'ONLY'; got exit 1; output:
+FAIL reflow-search/table: 3 rows, 2 malformed
+TXT
+)"
+  cr_row reflow-only-empty-text "$(cr_diff "$cr_got" "$cr_want")"
+  # cr_lines <tag> <from> <to>: the detail lines of those stub findings.
+  cr_lines() {
+    local cr_n
+    for ((cr_n = $2; cr_n <= $3; cr_n++)); do
+      case "$1" in
+        -) printf '     | FAIL: stub (case (8), search): finding %s\n' "$cr_n" ;;
+        note) printf '     | note %s\n' "$cr_n" ;;
+        *) printf '     | FAIL: stub (case (8), search): (%s) finding %s\n' "$1" "$cr_n" ;;
+      esac
+    done
+  }
+  # cr_output <many word> <want>: the detail lines of a FAIL row of it.
+  cr_output() {
+    printf 'r1\toutcome.txt\tpass\tmany %s\tPASS\n' "$1" >"$cr_tmp/many.tsv"
+    cr_got="$(cr_reflow "$cr_tmp/many.tsv" -unset)"
+    cr_bad+="$(cr_diff "$cr_got" "$(printf '%s\n%s\n%s' \
+      'FAIL reflow-search/r1: expected exit 0; got exit 1; output:' "$2" \
+      'ok   reflow-search/table (1 rows)')")"
+  }
+  # reflow-fail-output-short (Replikanti/interviewscam#76): an output of at
+  # most 12 lines prints whole, without a tally.
+  cr_bad=""
+  cr_output '8e*10 2*1 note*1' "$(cr_lines 8e 1 10; cr_lines 2 11 11; cr_lines note 12 12)"
+  cr_output '2*1' "$(cr_lines 2 1 1)"
+  cr_row reflow-fail-output-short "$cr_bad"
+  # reflow-fail-output-long: from 13 lines on the tally in the order of the
+  # first appearance, the findings of the rarer tags that the last 12 lines
+  # do not hold, and the last 12 lines; the location's (8) is no tag, two
+  # tags equally frequent count the first one as the common one, findings
+  # of one tag alone give no rare line, and an output without findings is
+  # its tail alone.
+  cr_bad=""
+  cr_output '8e*1 2*1 8e*9 note*2' "$(echo '     | findings: (8e) 10, (2) 1'
+    cr_lines 2 2 2; cr_lines 8e 3 11; cr_lines note 12 13 )"
+  cr_output '8e*11 note*2' "$(echo '     | findings: (8e) 11'
+    cr_lines 8e 2 11; cr_lines note 12 13)"
+  cr_output '2*1 occlusion*1 8e*30 note*2' "$(echo '     | findings: (2) 1, (occlusion) 1, (8e) 30'
+    cr_lines 2 1 1; cr_lines occlusion 2 2; cr_lines 8e 23 32; cr_lines note 33 34)"
+  cr_output '2*1 8e*30 occlusion*1 note*2' "$(echo '     | findings: (2) 1, (8e) 30, (occlusion) 1'
+    cr_lines 2 1 1; cr_lines 8e 23 31; cr_lines occlusion 32 32; cr_lines note 33 34)"
+  cr_output '2*10 3*10' "$(echo '     | findings: (2) 10, (3) 10'
+    cr_lines 2 9 10; cr_lines 3 11 20)"
+  cr_output '3*10 2*10 note*10' "$(echo '     | findings: (3) 10, (2) 10'
+    cr_lines 2 11 18; cr_lines 2 19 20; cr_lines note 21 30)"
+  cr_output '-*1 8e*20' "$(echo '     | findings: (-) 1, (8e) 20'
+    cr_lines - 1 1; cr_lines 8e 10 21)"
+  cr_output 'note*20' "$(cr_lines note 9 20)"
+  cr_row reflow-fail-output-long "$cr_bad"
+  # reflow-fail-output-cap: 40 rare findings print, and the 41st and later
+  # ones are counted.
+  cr_bad=""
+  cr_output '2*41 8e*60' "$(echo '     | findings: (2) 41, (8e) 60'
+    cr_lines 2 1 40; echo '     | and 1 more'; cr_lines 8e 90 101)"
+  cr_output '2*40 8e*60' "$(echo '     | findings: (2) 40, (8e) 60'
+    cr_lines 2 1 40; cr_lines 8e 89 100)"
+  cr_row reflow-fail-output-cap "$cr_bad"
 
   # The watchdog passes the command's status on: a runner that fails
   # without hanging (no table: a traceback, exit 1) and one whose process
