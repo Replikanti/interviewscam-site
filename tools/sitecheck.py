@@ -2465,13 +2465,32 @@ def css_selector_text(prelude):
     return re.sub(r"\s+", " ", css_unescape(prelude)).strip()
 
 
+# What a browser compares with its case inside a value: a string, an unquoted
+# url, and a custom property name (`--ident`, ASCII ident code points and any
+# code point at or above U+0080); an unterminated string or url runs to the
+# end. Everything else folds in ASCII only, as CSS folds. A region kept by
+# mistake (an escaped quote is decoded first) only keeps more case, so the
+# comparison with a pinned value can only refuse more.
+VALUE_CASE_KEPT = re.compile(
+    r"""("[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[uU][rR][lL]\([^)]*\)?|--[-\w\u0080-\U0010ffff]*)""")
+
+
+def css_value_fold(value):
+    """value with its keywords, function names, units and hex digits in ASCII
+    lower case and the regions of VALUE_CASE_KEPT byte-exact, so
+    `var(--FOCUS-OUTLINE-WIDTH)` is not `var(--focus-outline-width)`
+    (Replikanti/interviewscam#73)."""
+    return "".join(part if i % 2 else re.sub("[A-Z]+", lambda m: m.group(0).lower(), part)
+                   for i, part in enumerate(VALUE_CASE_KEPT.split(value)))
+
+
 def css_value_text(value, lower=True):
-    """A declaration value as compared: unescaped, !important removed,
-    lowercased (unless lower is False: the pinned .visually-hidden
-    declarations keep case, because a custom property name is
-    case-sensitive), whitespace collapsed and trimmed inside parentheses."""
+    """A declaration value as compared: unescaped, !important removed, case
+    folded by css_value_fold (unless lower is False: the pinned
+    .visually-hidden declarations keep every case), whitespace collapsed and
+    trimmed inside parentheses."""
     value = IMPORTANT.sub("", css_unescape(value)).strip()
-    value = re.sub(r"\s+", " ", value.lower() if lower else value)
+    value = re.sub(r"\s+", " ", css_value_fold(value) if lower else value)
     return re.sub(r"\(\s*", "(", re.sub(r"\s*\)", ")", value))
 
 
@@ -2569,10 +2588,13 @@ def hover_var_problems(rules):
                                 "element but the root its own initial value (ADR-0005 part 6, "
                                 "Replikanti/interviewscam#55)")
         for declaration in rule.declarations:
-            prop, value = css_declaration(declaration)
+            # The name as written: another case is another property, so a
+            # declaration under it is refused, not taken for the token's.
+            name, value = css_declaration_name(declaration), declaration.partition(":")[2]
+            prop = name.lower()
             if prop not in HOVER_VARS:
                 continue
-            if (not rule.parents and selector == ":root"
+            if (name == prop and not rule.parents and selector == ":root"
                     and not IMPORTANT.search(css_unescape(value))
                     and css_value_text(value) == HOVER_VARS[prop]):
                 continue
@@ -2678,10 +2700,13 @@ def focus_var_problems(rules):
     for rule in rules:
         selector = css_selector_text(rule.prelude)
         for declaration in rule.declarations:
-            prop, value = css_declaration(declaration)
+            # The name as written: another case is another property, so a
+            # declaration under it is refused, not taken for the token's.
+            name, value = css_declaration_name(declaration), declaration.partition(":")[2]
+            prop = name.lower()
             if prop not in FOCUS_VARS:
                 continue
-            if (not rule.parents and selector == ":root"
+            if (name == prop and not rule.parents and selector == ":root"
                     and not IMPORTANT.search(css_unescape(value))
                     and css_value_text(value) == FOCUS_VARS[prop]):
                 continue

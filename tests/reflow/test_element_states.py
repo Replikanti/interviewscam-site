@@ -142,6 +142,24 @@ class PassSide(unittest.TestCase):
         self.assertEqual(len(element_findings(".x\\:visited{margin:0}", PSEUDO)), 1)
         self.assertEqual(len(element_findings(".x\\[aria-busy\\]{margin:0}", ATTRIBUTE)), 1)
 
+    def test_value_fold(self):
+        # css_value_text folds keywords, units and hex digits, and keeps
+        # what a browser compares with its case: a custom property name, a
+        # string and an unquoted url (QA round). ASCII only, as CSS folds.
+        for value, want in (
+                ("NONE", "none"), ("3PX Solid #2350C8", "3px solid #2350c8"),
+                ("VAR( --Focus-X )SOLID", "var(--Focus-X)solid"),
+                ("Var(--A, Var(--B))", "var(--A, var(--B))"),
+                ("var(--\u00c9A)RED", "var(--\u00c9A)red"),
+                ('"A\u00c9b" NONE', '"A\u00c9b" none'), ("'Ab\"C' NONE", "'Ab\"C' none"),
+                ('"Ab NONE', '"Ab NONE'),
+                ("URL(/A.Png) NONE", "URL(/A.Png) none"), ("URL(/A.Png", "URL(/A.Png"),
+                ("\u212a \u0130 NONE", "\u212a \u0130 none")):
+            with self.subTest(value=value):
+                self.assertEqual(sitecheck.css_value_text(value), want)
+                self.assertEqual(sitecheck.css_value_text(value, lower=False),
+                                 value.replace("( ", "(").replace(" )", ")"))
+
     def test_never_raises(self):
         for css in ("", "a:", "a[", "a[x", ":", "::", "\\", "a{:}", "a{b}", "}{", "a{b:c"):
             with self.subTest(css=css):
