@@ -2844,6 +2844,38 @@ def css_desync_problems(css):
     return problems
 
 
+# Replikanti/interviewscam#73 (QA round): CSS whitespace is five characters
+# (U+0009, U+000A, U+000C, U+000D, U+0020), and Python's str.strip() and \s
+# also take U+000B, U+001C to U+001F, U+0085, U+00A0 and every Unicode space,
+# while str.lower() folds U+212A to k. So `main:focus{outline<U+00A0>:none}`
+# was the pinned rule to the checker and an unknown property to a browser.
+# The class is closed by one rule instead of one strip at a time: outside
+# comments and strings (an unquoted url( token is no string) the built
+# stylesheet holds only printable ASCII and those five characters, so every
+# fold, strip and split of the rules below meets CSS whitespace and ASCII
+# letters alone. U+0000 (U+FFFD to a browser), a byte order mark (dropped by
+# a browser), the other controls and U+007F fail too. Measured: the built
+# sheet and every built pass fixture sheet hold none. An escape spells any
+# code point in ASCII; rule (f) refuses every backslash outside a string.
+SITE_CSS_FOREIGN = re.compile(r"[^\t\n\f\r -~]")
+
+
+def css_charset_problems(css):
+    """One finding when the sheet holds a character outside the CSS set
+    (SITE_CSS_FOREIGN) anywhere but in a comment or a string."""
+    text = CSS_COMMENT_OR_STRING.sub(
+        lambda m: m.group(0) if m.group(1) and not m.group("q") else " ", css)
+    foreign = SITE_CSS_FOREIGN.findall(text)
+    if not foreign:
+        return []
+    names = ", ".join(f"U+{ord(ch):04X}" for ch in list(dict.fromkeys(foreign))[:10])
+    return [f"the built stylesheet holds {len(foreign)} time(s) a character outside the CSS set "
+            f"(printable ASCII, tab, LF, FF, CR) outside comments and strings ({names}): a "
+            "browser reads it as part of a name or as a stray token, where the checker's "
+            "strips, splits and folds could take it for whitespace or a letter "
+            "(Replikanti/interviewscam#73)"]
+
+
 # The CSS states the browser checks never load (Replikanti/interviewscam#61,
 # ADR-0003 part 6 amendment of 2026-11-27). The browser checks load each
 # page at one width per band of the sheet's breakpoints (REFLOW_REVEAL_CELLS,
@@ -3209,6 +3241,7 @@ def css_rule_problems(css):
     result = CssRuleResult()
     problems = result.problems
     problems.extend(css_desync_problems(css))
+    problems.extend(css_charset_problems(css))
     problems.extend(css_state_problems(css))
     problems.extend(css_element_state_problems(css))
     problems.extend(css_hover_problems(css))
@@ -10147,7 +10180,7 @@ PINNED_ALLOWLISTS = LITERALS_PASSING_SETS + (
     # property and attribute-selector lists and the token values the :focus
     # rules read (FOCUS_RULES holds tuples, so test_element_states.py pins it).
     "SITE_PSEUDOS", "SITE_PROPERTIES", "SITE_ATTRIBUTE_SELECTORS", "FOCUS_VAR_VALUES",
-    "SITE_PROPERTY_VALUES")
+    "SITE_PROPERTY_VALUES", "SITE_CSS_FOREIGN")
 # L5: the CSS properties and @counter-style descriptors whose strings the
 # browser draws as text.
 CSS_TEXT_PROPERTIES = {"content", "list-style", "list-style-type", "quotes",

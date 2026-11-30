@@ -160,6 +160,35 @@ class PassSide(unittest.TestCase):
                 self.assertEqual(sitecheck.css_value_text(value, lower=False),
                                  value.replace("( ", "(").replace(" )", ")"))
 
+    def test_charset(self):
+        # Every code point up to U+02FF and the spaces, joiners and folds
+        # beyond: only printable ASCII and the five CSS whitespace characters
+        # pass outside comments and strings, wherever they sit.
+        allowed = {0x09, 0x0A, 0x0C, 0x0D} | set(range(0x20, 0x7F))
+        beyond = (0x1680, 0x2000, 0x2003, 0x200B, 0x2028, 0x2029, 0x202F, 0x205F, 0x212A,
+                  0x3000, 0xFEFF, 0xFFFD, 0x10FFFF)
+        for point in [*range(0x300), *beyond]:
+            ch = chr(point)
+            for css in (ch + "a{b:c}", "a" + ch + "{b:c}", "a{b" + ch + ":c}", "a{b:c}" + ch):
+                if ch in "\"'\\":
+                    continue
+                with self.subTest(point=hex(point), css=css):
+                    found = sitecheck.css_charset_problems(css)
+                    self.assertEqual(len(found), 0 if point in allowed else 1, found)
+                    if found:
+                        self.assertIn(f"U+{point:04X}", found[0])
+        for css in ('a{b:"\u00a0"}', "a{b:'\u00a0\\'\u00a0'}", "/*\u00a0*/a{b:c}", "a{b:c}/*\u00a0",
+                    'a{b:url("\u00a0")}'):
+            with self.subTest(css=css):
+                self.assertEqual(sitecheck.css_charset_problems(css), [])
+        for css in ("a{b:url(\u00a0)}", "a{b:url(/*\u00a0*/)}", 'a{b:"\u00a0', '"x"\u00a0"y"'):
+            with self.subTest(css=css):
+                self.assertEqual(len(sitecheck.css_charset_problems(css)), 1)
+        found = sitecheck.css_charset_problems("".join(map(chr, range(0xA0, 0xB0))) + "\u00a0")
+        self.assertIn("17 time(s)", found[0])
+        self.assertIn("U+00A9)", found[0])
+        self.assertIn(ISSUE, found[0])
+
     def test_never_raises(self):
         for css in ("", "a:", "a[", "a[x", ":", "::", "\\", "a{:}", "a{b}", "}{", "a{b:c"):
             with self.subTest(css=css):
