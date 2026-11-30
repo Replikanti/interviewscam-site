@@ -847,8 +847,9 @@ PY
 # error, such as a cell of case (7) whose state did not apply), an expect
 # `ONLY <text>` (Replikanti/interviewscam#76) exit 1 with at least one
 # finding (a line that starts with "FAIL: ") and <text> in every finding
-# (an empty <text> is a malformed row), any other expect exit 1 with that
-# text in the output. A failing row prints its output, or of more than 12
+# (an empty <text> is a malformed row; the text is looked for in the whole
+# printed line, so it must be specific enough to name one finding), any
+# other expect exit 1 with that text in the output. A failing row prints its output, or of more than 12
 # lines the findings per tag, the findings of the rarer tags and the last
 # 12 lines (failure_lines). The rows run four at a time,
 # each in a forked process with its own Chrome, and print in table order
@@ -913,9 +914,12 @@ real = Path(script).read_text(encoding="utf-8")
 # findings per tag, the findings the tail does not hold whose tag is not
 # the most frequent one (at most REFLOW_FAIL_RARE), and the last
 # REFLOW_FAIL_TAIL lines. 12 is the tail the runner always printed. 40 is
-# the next ten above the 35 unusual findings a row can have: 24 of a page
-# that is too wide (px-letter-spacing: 4 lists of 6) plus 11, one blocked
-# finding per slice.
+# the next ten above the 38 rarer findings of the worst list measured
+# states add up to: 24 of a page that is too wide (px-letter-spacing: 4
+# lists of 6), one stripes or pixel finding for each of 11 slices, and 3
+# :hover findings of the search-partial slice (28 of them on a passing run
+# of that row before Replikanti/interviewscam#76). More is counted, not
+# lost (`and <k> more`).
 REFLOW_FAIL_TAIL = 12
 REFLOW_FAIL_RARE = 40
 
@@ -1044,7 +1048,10 @@ def run_row(row):
     # exit 2, whose message holds <text> (a cell whose proof fails).
     # ONLY <text> (Replikanti/interviewscam#76): exit 1, at least one line
     # that starts with "FAIL: ", and <text> in every such line, so a row
-    # that meets a finding it did not ask for fails by name.
+    # that meets a finding it did not ask for fails by name. The text is
+    # looked for in the whole printed line, the location included, so it
+    # must be specific: a text that every finding holds (": ", "public/")
+    # would accept any finding.
     exit2, only = expect.startswith("EXIT2 "), expect.startswith("ONLY ")
     text_expect = expect[6:] if exit2 else expect[5:] if only else expect
     shown = output.splitlines()
