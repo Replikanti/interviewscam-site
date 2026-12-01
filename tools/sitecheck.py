@@ -279,6 +279,10 @@ SCHEME_IN_TOKEN = re.compile(
 URL_HOST_END = re.compile(r"[/?#\\]")
 # The site's own host, the only live host record text may carry (R11).
 OWN_HOST = urllib.parse.urlsplit(SITE_ORIGIN).hostname
+# The default host of the organisation's GitHub Pages sites, the CNAME target
+# of www (SPEC section 9): Pages is assumed to redirect it to OWN_HOST once
+# the custom domain is set, so a link to it is no external link (link_target).
+PAGES_HOST = "replikanti.github.io"
 
 
 def token_pieces(text):
@@ -4220,13 +4224,50 @@ FILE_SCHEMES = ("data", "blob", "javascript", "vbscript", "file")
 LOOKUP_SERVICE_HOSTS = ("abuse.ch", "virustotal.com")
 LOOKUP_PAGE = re.compile(r"https://bazaar\.abuse\.ch/sample/[0-9a-f]{64}/"
                          r"|https://www\.virustotal\.com/gui/file/[0-9a-f]{64}")
-# Rule 7 on every page: an internal link (relative or to the site's own
-# host) points to a page path, which ends in "/", or to one of these
-# non-page files: the data feed, which /data-feed/ links (M3 PR 8).
-# 404.html is served, never linked.
+# Rule 7 on every page: a link on this site points to a page path, which
+# ends in "/", or to one of these non-page files, written with no fragment:
+# the data feed, which /data-feed/ links (M3 PR 8). 404.html is served,
+# never linked.
 INTERNAL_FILES = frozenset({"/feed.json"})
-# The one written form of an absolute link to the site's own host.
-OWN_URL = re.compile(r"https://interviewscam\.com(?:[/?#]|$)")
+# Rule 7 on every page: the closed forms of a navigation target
+# (Replikanti/interviewscam#50, ADR-0004 part 9), read on the attribute value
+# with no trimming and no decoding (link_target):
+#   link     = own / external / INTAKE_ACTION exactly, on <form action> only
+#   own      = "#" slug / path [ "#" slug ] / a member of INTERNAL_FILES
+#   path     = "/" *( slug "/" )                          ; slug = SLUG
+#   external = "https://" host [ ( "/" / "?" / "#" ) *LINK_URL_CHARS ]
+#   host     = LINK_HOST, not OWN_HOST or PAGES_HOST and not under either
+# Closed, because only in these forms do this check, every Python version
+# and the browser read the same target; a browser also reads %2E, U+3002, a
+# fullwidth letter, dot segments, tabs and slashless schemes, and the
+# standard library cannot follow it there (no UTS #46). These five are what
+# the pinned Hugo (0.169.0) writes: #slug, a page path, a page path with
+# #slug, /feed.json, an external https URL, plus the intake action (155
+# navigations in public/, 507 in public-fixtures/, no other form). A
+# template that writes a new form changes this grammar, its rows in
+# tests/fixtures/render/href-cases.tsv and the ADR table.
+LINK_SCHEME = "https://"
+# Two labels or more, lowercase ASCII, so that host parsing is the identity.
+# The last label starts with a letter, so no host is read as an IPv4
+# address; no label ends in "-", because the punycode of a pure ASCII label
+# always does and some IDNA code reads xn--interviewscam- as interviewscam.
+LINK_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?")
+# U+0021 to U+007E without the backslash, which a browser reads as a slash.
+LINK_URL_CHARS = frozenset(map(chr, range(0x21, 0x7F))) - {"\\"}
+# "." is in no page path (a segment is a SLUG); it is here only so that
+# /files/setup.exe gets the message that it points to a file (D8).
+LINK_PATH_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-./")
+LINK_FORMS = ("a link is one of #id, a page path such as /reports/, a page path with #id, "
+              "/feed.json or https:// with a plain host name that is not the site's own "
+              "(D8, ADR-0004 part 9)")
+# The navigations a click or a submit makes (nav_targets), tag by tag.
+NAV_TARGET_ATTRS = {
+    "a": ("href", "xlink:href"),
+    "area": ("href", "xlink:href"),
+    "form": ("action",),
+    "button": ("formaction",),
+    "input": ("formaction",),
+}
 # Rule 3: a link to a report page, and the list-item contract around it.
 REPORT_LINK = re.compile(r"/reports/([^/]+)(?:/|$)")
 RECORD_DATE = "record-date"
@@ -5866,39 +5907,57 @@ def browser_url(url):
     return re.sub(r"[\t\n\r]", "", url).strip(C0_AND_SPACE)
 
 
+def link_target(href, page_path):
+    """(own path, problem) of a navigation target, read against the closed
+    link forms (LINK_SCHEME above) with nothing trimmed, decoded or resolved:
+    the path on this site and None, None and None for an external link, or
+    None and why the target is refused."""
+    if href.startswith(LINK_SCHEME):
+        rest = href[len(LINK_SCHEME):]
+        bad = next((c for c in rest if c not in LINK_URL_CHARS), None)
+        if bad is not None:
+            return None, f"holds {show(bad)} (U+{ord(bad):04X}) in its address"
+        host = URL_HOST_END.split(rest, maxsplit=1)[0]
+        if not LINK_HOST.fullmatch(host):
+            return None, f"has the host {show(host)}, no plain host name"
+        if host == OWN_HOST or host.endswith("." + OWN_HOST):
+            return None, "names the site's own host; write a root-relative path"
+        if host == PAGES_HOST or host.endswith("." + PAGES_HOST):
+            return None, "names the site's GitHub Pages host; write a root-relative path"
+        return None, None
+    if href in INTERNAL_FILES:
+        return href, None
+    path, mark, fragment = href.partition("#")
+    if mark and not SLUG.fullmatch(fragment):
+        return None, f"has the fragment {show(fragment)}"
+    if not path and mark:
+        return page_path, None
+    if not path.startswith("/"):
+        return None, "is in no closed link form"
+    bad = next((c for c in path if c not in LINK_PATH_CHARS), None)
+    if bad is not None:
+        return None, f"holds {show(bad)} (U+{ord(bad):04X}) in its path"
+    *segments, last = path[1:].split("/")
+    wrong = next((s for s in segments if not SLUG.fullmatch(s)), None)
+    if wrong is not None:
+        return None, f"holds the path segment {show(wrong)}"
+    if last:
+        return None, f"points to the file {show(path)}, not to a page"
+    return path, None
+
+
 def site_path(href, page_path):
-    """The percent-decoded path on the site's own host that an href points
-    to, read as a browser reads it (backslashes as slashes; any case,
-    trailing dot, http or https, port or userinfo), the bare origin as "/";
-    None for another host or scheme. Whether the href is written in the
-    canonical form is internal_link_problems' finding."""
-    url = browser_url(href).replace("\\", "/")
-    try:
-        parts = urllib.parse.urlsplit(urllib.parse.urljoin(SITE_ORIGIN + page_path, url))
-        host = (parts.hostname or "").rstrip(".")
-    except ValueError:
-        return None
-    if parts.scheme.lower() not in ("http", "https") or host != OWN_HOST:
-        return None
-    return urllib.parse.unquote(parts.path) or "/"
+    """The own path of a link in a closed form, else None. A refused href is
+    no link to any rule: it has its rule 7 finding (link_form_problems)."""
+    return link_target(href, page_path)[0]
 
 
 def nav_targets(page):
-    """(element, URL) of every navigation a click or a submit makes: <a> and
-    <area> href (and SVG xlink:href), <form action>, <button formaction>
-    and <input formaction>."""
-    targets = []
-    for el in page.root.walk():
-        if el.tag in ("a", "area"):
-            names = ("href", "xlink:href")
-        elif el.tag == "form":
-            names = ("action",)
-        elif el.tag in ("button", "input"):
-            names = ("formaction",)
-        else:
-            continue
-        targets += [(el, el.attrs[name]) for name in names if name in el.attrs]
-    return targets
+    """(element, URL) of every navigation a click or a submit makes
+    (NAV_TARGET_ATTRS): <a> and <area> href (and SVG xlink:href),
+    <form action>, <button formaction> and <input formaction>."""
+    return [(el, el.attrs[name]) for el in page.root.walk()
+            for name in NAV_TARGET_ATTRS.get(el.tag, ()) if name in el.attrs]
 
 
 def str_or_none(value):
@@ -7683,7 +7742,9 @@ def hidden_name_problems(texts, hidden):
 
 def url_problems(page):
     """Rule 7 on every page: no URL that carries or opens a file in place,
-    and a link to a lookup service only to one of its lookup pages."""
+    and a link to a lookup service only to one of its lookup pages, its host
+    read as a browser reads it or wider (url_host,
+    Replikanti/interviewscam#72)."""
     problems = []
     for el in page.root.walk():
         for name in URL_ATTRS:
@@ -7695,11 +7756,9 @@ def url_problems(page):
                 problems.append(f"rule 7: <{el.tag} {name}> is a {scheme}: URL; the "
                                 "site never carries or opens a file (D8)")
                 continue
-            try:
-                host = urllib.parse.urlsplit(url.replace("\\", "/")).hostname or ""
-            except ValueError:
-                continue  # not a URL a browser follows to another host
-            host = host.rstrip(".")
+            if not leaves_origin(url):
+                continue  # url_host reads a relative abuse.ch/x as a host
+            host = url_host(url)
             if any(host == h or host.endswith("." + h) for h in LOOKUP_SERVICE_HOSTS) \
                     and not LOOKUP_PAGE.fullmatch(url):
                 problems.append(f"rule 7: <{el.tag} {name}> {show(url)} is on a lookup "
@@ -7710,31 +7769,18 @@ def url_problems(page):
     return problems
 
 
-def internal_link_problems(page, page_path):
-    """Rule 7 on every page, for every navigation to the site's own host
-    (nav_targets): an absolute one is written exactly
-    https://interviewscam.com plus a path; no backslash in its path; and
-    it points to a page (a path ending in "/") or to a file in
-    INTERNAL_FILES, never to another file such as /files/setup.exe. A link
-    to the page itself (the skip link of 404.html) is no file link."""
+def link_form_problems(page, page_path):
+    """Rule 7 on every page: every navigation (nav_targets) is written in one
+    of the closed link forms (link_target). The one exception is
+    INTAKE_ACTION on a <form action>; which pages may hold it is site rule
+    (a) and render rule 18."""
     problems = []
     for el, href in nav_targets(page):
-        path = site_path(href, page_path)
-        if path is None:
+        if el.tag == "form" and href == INTAKE_ACTION:
             continue
-        raw = browser_url(href)
-        if (HAS_SCHEME.match(raw) or re.match(r"[/\\]{2}", raw)) and not OWN_URL.match(raw):
-            problems.append(f"rule 7: the link {show(href)} names the site's own host in "
-                            f"another form; an absolute link to it is written exactly "
-                            f"{SITE_ORIGIN} plus a path (no other scheme, case, port, "
-                            "userinfo or trailing dot)")
-        if "\\" in re.split(r"[?#]", raw, maxsplit=1)[0]:
-            problems.append(f"rule 7: the internal link {show(href)} has a backslash in "
-                            "its path; a browser reads it as a slash, so write the slash")
-        if path != page_path and not path.endswith("/") and path not in INTERNAL_FILES:
-            problems.append(f"rule 7: the internal link {show(href)} points to the file "
-                            f"{show(path)}, not to a page; a link on this site opens a "
-                            "page, never a file (D8)")
+        problem = link_target(href, page_path)[1]
+        if problem is not None:
+            problems.append(f"rule 7: the link {show(href)} {problem}; {LINK_FORMS}")
     return problems
 
 
@@ -9296,7 +9342,7 @@ def cmd_render(args):
             if suffix in HTML_SUFFIXES:
                 problems += visibility_problems(page, placements)
             problems += url_problems(page)
-            problems += internal_link_problems(page, page_path)
+            problems += link_form_problems(page, page_path)
             problems += copy_button_problems(page, by_page.get(rel), contact)
             problems += persona_label_problems(page, personas,
                                                own_record(by_page, rel, page))

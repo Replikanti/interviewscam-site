@@ -1,1 +1,1 @@
-rule 7: the link 'hxxps://interviewscam[.]com:443/methodology/' names the site's own host in another form
+rule 7: the link 'hxxps://interviewscam[.]com:443/methodology/' has the host 'interviewscam[.]com:443', no plain host name
