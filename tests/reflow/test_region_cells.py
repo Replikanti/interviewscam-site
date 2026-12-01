@@ -425,13 +425,13 @@ class Decoder(unittest.TestCase):
         self.assertEqual(got[4][1], bytes([1, 1, 1, 1, 1, 1]))
 
     def test_paeth_ties(self):
-        # Rows of grey pixels: (left, up, corner, the guess). pa = pb with pc
-        # larger gives left; pb = pc below pa gives up; pa = pc gives left.
-        for left, up, corner, guess in ((10, 10, 8, 10), (20, 10, 15, 20), (10, 20, 15, 10),
-                                        (10, 14, 12, 10), (5, 3, 9, 3), (9, 8, 3, 9),
-                                        (0, 9, 6, 0), (6, 2, 4, 6), (8, 4, 2, 8)):
-            pa, pb, pc = abs(up - corner), abs(left - corner), abs(left + up - 2 * corner)
-            want = left if pa <= pb and pa <= pc else up if pb <= pc else corner
+        # Grey pixels (left, above, above left) and the guess: pa = pb only
+        # with equal left and above (the same value either way) or with
+        # pc = 0 (the corner); pa = pc below pb gives left, pb = pc below pa
+        # gives above.
+        for left, up, corner, want in ((10, 10, 8, 10), (20, 10, 15, 15), (10, 20, 15, 15),
+                                       (0, 9, 6, 0), (11, 8, 10, 8), (9, 8, 3, 9), (5, 3, 9, 3),
+                                       (6, 2, 4, 4), (7, 7, 7, 7)):
             rows = [(0, bytes([corner] * 3 + [up] * 3)),
                     (4, bytes([(left - corner) & 255] * 3 + [0] * 3))]
             with self.subTest(left=left, up=up, corner=corner):
