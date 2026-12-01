@@ -3095,6 +3095,66 @@ SITE_ATTRIBUTE_SELECTORS = frozenset({"[hidden]", "[aria-current=page]"})
 # such declaration, `:root{color-scheme:light}`. Values are compared as
 # css_value_text writes them with case kept, so `LIGHT` fails closed.
 SITE_PROPERTY_VALUES = {"color-scheme": "light"}
+# The places of the 10 properties that put a box somewhere else than normal
+# flow does or stack it (Replikanti/interviewscam#75, ADR-0003 part 6
+# amendment): every declaration of them in the built stylesheet today, (property, selector,
+# value as the minifier writes it), and no other. The browser checks load
+# finitely many viewport sizes, and a box placed by percentages or by a
+# length past the last cell covers text only between them. z-index: the
+# revealed skip link has `z-index: 1` in the root stacking context (body
+# makes none, tests/reflow/test_stacking.py), so only a positive z-index can
+# paint above it, a tie included (the later box wins). bottom: the one
+# percentage that can still resize the link's own box (SKIP_LINK_STYLE_ALLOWED
+# compares it as a length). position, top, left, transform, rotate, scale and
+# content: a box that a declaration of them positions, transforms or
+# generates can cover page content at a size no cell loads, whatever sizes it
+# (height, min-height, padding, border, outline or shadow). clip-path: it makes a stacking context,
+# so an in-flow box paints over later content (review run 1, finding 1).
+# The guarantee is per selector, not per element or box: a new element that
+# takes a listed class (search-icon, search-field) is positioned by the
+# listed rule, and any box a listed selector matches may be given another
+# size, margin or background by rules of other properties, which no selector
+# list can hold, because another selector can match the same box
+# (Replikanti/interviewscam#74). Exact text, no fold and
+# no strip, so a place spelled another way fails closed; the selector is
+# compared decoded (css_selector_text), so `.search-field` is that class and
+# not an escaped look-alike only because site rule (f) refuses every
+# backslash outside a string: loosening (f) reopens this rule. A new place is
+# a tools/ change that argues why the boxes its selector matches today can
+# cover neither the link nor page content.
+SITE_PROPERTY_PLACES = frozenset({
+    ("bottom", ".search-icon", "0"),
+    ("clip-path", ".visually-hidden", "inset(50%)!important"),
+    ("clip-path", ".visually-hidden:focus,.visually-hidden:focus-visible", "none!important"),
+    ("content", ".breadcrumb li+li::before", '"/"'),
+    ("left", ".search-icon", "var(--space-x3)"),
+    ("left", ".visually-hidden:focus,.visually-hidden:focus-visible",
+     "var(--space-x2)!important"),
+    ("position", ".search-field", "relative"),
+    ("position", ".search-icon", "absolute"),
+    ("position", ".visually-hidden", "absolute!important"),
+    ("rotate", ".visually-hidden:focus,.visually-hidden:focus-visible", "none!important"),
+    ("scale", ".visually-hidden:focus,.visually-hidden:focus-visible", "none!important"),
+    ("top", ".search-icon", "0"),
+    ("top", ".visually-hidden:focus,.visually-hidden:focus-visible",
+     "var(--space-x2)!important"),
+    ("transform", ".visually-hidden:focus,.visually-hidden:focus-visible", "none!important"),
+    ("z-index", ".visually-hidden:focus,.visually-hidden:focus-visible", "1!important")})
+SITE_PLACED_PROPERTIES = frozenset(prop for prop, _, _ in SITE_PROPERTY_PLACES)
+# The properties of SITE_PROPERTIES that can generate a box no selector names
+# and no placed property makes (Replikanti/interviewscam#75 review run 1,
+# finding 2), each with every value the built stylesheet has today, on any
+# selector: `display: list-item`, in each of its spellings, makes a ::marker,
+# which `list-style` draws and a font size blows up to any size. A closed
+# list, not a search for `list-item`, because `display: var(--x)` spells it
+# too. Exact text as the minifier writes it, as in SITE_PROPERTY_PLACES. The
+# longhands (list-style-type, -image, -position) are outside SITE_PROPERTIES.
+# The markers a real li has by default stay (Replikanti/interviewscam#74).
+SITE_LISTED_VALUES = {
+    "display": frozenset({"block", "block!important", "flex", "inline-block", "inline-flex",
+                          "none!important"}),
+    "list-style": frozenset({"none"}),
+}
 ELEMENT_STATES_WHY = ("the browser checks load each page at one width per band, with the "
                       "script running and with scripting off, and focus only the skip link "
                       "and the search input and heading, so any other pseudo-class, "
@@ -3221,13 +3281,60 @@ def css_property_value_problems(rules):
     return problems
 
 
+def css_property_place_problems(rules):
+    """The declarations of a property of SITE_PLACED_PROPERTIES that are not
+    one of SITE_PROPERTY_PLACES: in a top-level rule, with that selector and
+    that value text, every one of them, whatever the value
+    (Replikanti/interviewscam#75)."""
+    problems = []
+    for rule in rules:
+        for declaration in rule.declarations:
+            name = css_declaration_name(declaration)
+            if name not in SITE_PLACED_PROPERTIES:
+                continue
+            place = (name, css_selector_text(rule.prelude), declaration.partition(":")[2])
+            if not rule.parents and place in SITE_PROPERTY_PLACES:
+                continue
+            places = ", ".join(f"{selector}{{{prop}:{value}}}" for prop, selector, value
+                               in sorted(SITE_PROPERTY_PLACES) if prop == name)
+            problems.append(f"{show(declaration, 80)} in {show(rule.prelude, 80)}: {name} is "
+                            f"allowed only where SITE_PROPERTY_PLACES lists it ({places}); any "
+                            "other box that is stacked, positioned, transformed or generated "
+                            "can cover the skip link or page content at a viewport size no "
+                            "browser check loads (Replikanti/interviewscam#75)")
+    return problems
+
+
+def css_listed_value_problems(rules):
+    """The declarations of a property of SITE_LISTED_VALUES, in any rule,
+    with another value text than the ones listed
+    (Replikanti/interviewscam#75)."""
+    problems = []
+    for rule in rules:
+        for declaration in rule.declarations:
+            name = css_declaration_name(declaration)
+            if (name not in SITE_LISTED_VALUES
+                    or declaration.partition(":")[2] in SITE_LISTED_VALUES[name]):
+                continue
+            problems.append(f"{show(declaration, 80)} in {show(rule.prelude, 80)}: {name} holds "
+                            "only a value SITE_LISTED_VALUES lists "
+                            f"({name}: {', '.join(sorted(SITE_LISTED_VALUES[name]))}); another "
+                            "one can generate a box no selector names, such as the marker of "
+                            "`display: list-item`, that covers page content at a viewport size "
+                            "no browser check loads (Replikanti/interviewscam#75)")
+    return problems
+
+
 def css_element_state_problems(css):
     """The closed pseudo, attribute-selector and property lists and the
-    pinned property values (Replikanti/interviewscam#73) on one stylesheet,
-    comments removed."""
+    pinned property values (Replikanti/interviewscam#73), the places of the
+    placed properties (css_property_place_problems) and the listed values of
+    display and list-style (css_listed_value_problems,
+    Replikanti/interviewscam#75) on one stylesheet, comments removed."""
     rules = css_rules(css_strip_comments(css))
     return (css_pseudo_problems(rules) + css_attribute_problems(rules)
-            + css_property_problems(rules) + css_property_value_problems(rules))
+            + css_property_problems(rules) + css_property_value_problems(rules)
+            + css_property_place_problems(rules) + css_listed_value_problems(rules))
 
 
 class CssRuleResult:
@@ -10226,7 +10333,11 @@ PINNED_ALLOWLISTS = LITERALS_PASSING_SETS + (
     # property and attribute-selector lists and the token values the :focus
     # rules read (FOCUS_RULES holds tuples, so test_element_states.py pins it).
     "SITE_PSEUDOS", "SITE_PROPERTIES", "SITE_ATTRIBUTE_SELECTORS", "FOCUS_VAR_VALUES",
-    "SITE_PROPERTY_VALUES", "SITE_CSS_FOREIGN")
+    "SITE_PROPERTY_VALUES", "SITE_CSS_FOREIGN",
+    # The places of the properties that put a box out of normal flow or
+    # stack it, and the values of display and list-style
+    # (Replikanti/interviewscam#75).
+    "SITE_PROPERTY_PLACES", "SITE_LISTED_VALUES")
 # L5: the CSS properties and @counter-style descriptors whose strings the
 # browser draws as text.
 CSS_TEXT_PROPERTIES = {"content", "list-style", "list-style-type", "quotes",
@@ -15616,7 +15727,11 @@ SKIP_LINK_STYLE_DIGITS = 6
 #   inset-block-end, which Chrome reports with the same value) follow the
 #   size and the cell; the size of body and html follows the page's length.
 #   Case (7)'s box checks, the paint check and the ink count read the box by
-#   its outcome.
+#   its outcome. At the sizes no cell loads the link's pairs are held by the
+#   stylesheet rules (Replikanti/interviewscam#75): width and height by the
+#   reveal's own declarations (VH_REVEAL_DECLARATIONS), inline-size,
+#   block-size, right, every inset-* and the two origins by SITE_PROPERTIES,
+#   which holds none of them, and bottom by SITE_PROPERTY_PLACES.
 # - viewport: the cell's width within SKIP_LINK_STYLE_TOLERANCE. body and
 #   html are as wide as the viewport, which the cells set (D7).
 # - origin: the centre of the same scope's resolved box, `Xpx Ypx` (with
