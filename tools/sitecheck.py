@@ -17095,13 +17095,40 @@ REFLOW_STATES = ("with the script running", "with the script blocked",
                  "with scripting off")
 
 
-def reflow_value(tools, session, expression, where):
-    """The value of a page expression (Runtime.evaluate, returnByValue)."""
+def page_script_error(tools, session, details):
+    """What a page script's exceptionDetails say, for the message of a run
+    that ends on it (Replikanti/interviewscam#48): the text, the first line
+    of the error's description, the position (CDP counts from 0) and the
+    page it ran on, read with one more evaluate. The page's own words go
+    through show()."""
+    out = str(details.get("text"))
+    description = (details.get("exception") or {}).get("description")
+    if isinstance(description, str) and description:
+        out += f": {show(description.splitlines()[0], 200)}"
+    line, column = details.get("lineNumber"), details.get("columnNumber")
+    if isinstance(line, int) and isinstance(column, int):
+        out += f" at line {line + 1}, column {column + 1}"
+    else:
+        out += " at line ?"
+    try:
+        reply = tools.send("Runtime.evaluate", {
+            "expression": "location.pathname + ' ' + document.readyState",
+            "returnByValue": True}, session=session)
+    except UsageError:
+        return out + " (page ?)"
+    if "exceptionDetails" in reply:
+        return out + " (page ?)"
+    return out + f" (page {show(reply.get('result', {}).get('value'))})"
+
+
+def reflow_value(tools, session, expression, where, what="a page script"):
+    """The value of a page expression (Runtime.evaluate, returnByValue).
+    what: how a failing expression is named in the message."""
     reply = tools.send("Runtime.evaluate", {"expression": expression,
                                             "returnByValue": True}, session=session)
     if "exceptionDetails" in reply:
-        raise UsageError(f"reflow: the focus script failed on {where}: "
-                         f"{reply['exceptionDetails'].get('text')}")
+        raise UsageError(f"reflow: {what} failed on {where}: "
+                         + page_script_error(tools, session, reply["exceptionDetails"]))
     return reply.get("result", {}).get("value") or {}
 
 
@@ -18203,10 +18230,11 @@ SEARCH_SETUP_SCRIPT = "(function () {\n" + REFLOW_TREE_JS + r"""
     clone.removeAttribute("hidden");
     out[id] = tree(clone);
   });
-  return {form: !!form, sections: out};
+  return {form: !!form, sections: out, ready: document.readyState, path: location.pathname};
 })()
 """
-# Clears the input and focuses it (the first focus starts the fetch).
+# Clears the input and focuses it (the first focus starts the fetch), and
+# how far the page was (Replikanti/interviewscam#48).
 SEARCH_FOCUS_SCRIPT = r"""
 (function () {
   var q = document.getElementById("q");
@@ -18214,7 +18242,8 @@ SEARCH_FOCUS_SCRIPT = r"""
   window.__iscReveals = [];
   q.value = "";
   q.focus();
-  return document.activeElement === q;
+  return {focused: document.activeElement === q, hasFocus: document.hasFocus(),
+          ready: document.readyState};
 })()
 """
 # The submit button's centre, after it is scrolled into view, and whether
@@ -18948,6 +18977,14 @@ def search_case(tools, session, findings, public, origin, load):
                 requests.append(url if isinstance(url, str) else repr(url))
 
     fresh = {"home": False}
+    # The last setup and focus replies, for the findings below.
+    seen_home = {"setup": {}, "focus": {}}
+
+    def home_facts():
+        setup, focus = seen_home["setup"], seen_home["focus"]
+        return (f" (Home was {show(setup.get('ready'))} at setup, form "
+                f"{'seen' if setup.get('form') else 'not seen'}; {show(focus.get('ready'))} at "
+                f"the focus, document.hasFocus() {'true' if focus.get('hasFocus') else 'false'})")
 
     def feed_requested(since):
         return any(urllib.parse.urlsplit(u).path == "/" + SEARCH_FEED_REL
@@ -18966,8 +19003,10 @@ def search_case(tools, session, findings, public, origin, load):
                          "focus or submit; the search fetches on the first focus of #q or the "
                          "first submit, never on load (ADR-0005 part 4)")
         fresh["home"] = True
-        return reflow_value(tools, session, SEARCH_SETUP_SCRIPT % {
-            "marker": marker, "ids": json.dumps(ids)}, where)
+        setup = reflow_value(tools, session, SEARCH_SETUP_SCRIPT % {
+            "marker": marker, "ids": json.dumps(ids)}, where, "SEARCH_SETUP_SCRIPT")
+        seen_home["setup"] = setup
+        return setup
 
     def state():
         """The page state, or None while no context answers (navigating)."""
@@ -18990,7 +19029,8 @@ def search_case(tools, session, findings, public, origin, load):
     reflowed, partial_height, n_hits = set(), None, 0
     try:
         if load(origin + "/" + SEARCH_A_Z_REL.rsplit("index.html", 1)[0]) is None:
-            a_z_trees = (reflow_value(tools, session, SEARCH_A_Z_SCRIPT, where)
+            a_z_trees = (reflow_value(tools, session, SEARCH_A_Z_SCRIPT, where,
+                                      "SEARCH_A_Z_SCRIPT")
                          or {}).get("entries")
         setup = open_home()
         if not setup.get("form"):
@@ -19004,7 +19044,9 @@ def search_case(tools, session, findings, public, origin, load):
             counts[expected] += 1
             harvest()
             since = len(requests)
-            if not reflow_value(tools, session, SEARCH_FOCUS_SCRIPT, where):
+            seen_home["focus"] = reflow_value(tools, session, SEARCH_FOCUS_SCRIPT, where,
+                                              "SEARCH_FOCUS_SCRIPT")
+            if not seen_home["focus"].get("focused"):
                 findings.add(where, f"(8) query {label}: the input #q does not take focus")
                 continue
             if fresh["home"]:
@@ -19013,20 +19055,22 @@ def search_case(tools, session, findings, public, origin, load):
                 fresh["home"] = False
                 deadline = time.monotonic() + REFLOW_TIMEOUT
                 while not feed_requested(since) and time.monotonic() < deadline:
-                    reflow_value(tools, session, "(function () { return {}; })()", where)
+                    reflow_value(tools, session, "(function () { return {}; })()", where,
+                                 "the feed poll")
                     harvest()
                     time.sleep(0.02)
                 if not feed_requested(since):
                     findings.add(where, f"(8) the first focus of #q requested no "
                                  f"/{SEARCH_FEED_REL} within {REFLOW_TIMEOUT:g} s; the fetch "
                                  "starts on the first focus, so it runs while the visitor "
-                                 "types (ADR-0005 part 4)")
+                                 "types (ADR-0005 part 4)" + home_facts())
             if query:
                 tools.send("Input.insertText", {"text": query}, session=session)
             for event in [e for e in tools.events if e.get("method") in SEARCH_NAVIGATION_EVENTS
                           or e.get("method") == "Page.loadEventFired"]:
                 tools.events.remove(event)
-            tap = reflow_value(tools, session, SEARCH_BUTTON_SCRIPT, where)
+            tap = reflow_value(tools, session, SEARCH_BUTTON_SCRIPT, where,
+                               "SEARCH_BUTTON_SCRIPT")
             if not tap.get("hit"):
                 findings.add(where, f"(8) query {label}: the centre of the submit button "
                              "hits another element; a tap does not reach it")
@@ -19070,7 +19114,7 @@ def search_case(tools, session, findings, public, origin, load):
                 findings.add(where, f"(8) query {label}: no answer within {REFLOW_TIMEOUT:g} s "
                              f"({'no page answered' if seen is None else 'aria-busy stays on #' + SEARCH_RESULTS if seen.get('busy') else 'the submit never reached the form'}); "
                              "the answer must settle after one submit (ADR-0005 part 4); "
-                             "the later queries are not run")
+                             "the later queries are not run" + home_facts())
                 break
             if expected == "handover":
                 if not navigated or seen.get("path") != A_Z_PATH:
@@ -19193,10 +19237,11 @@ def search_case(tools, session, findings, public, origin, load):
         first = next((q for q in queries if search_expect(index, q)[0] == "exact"), None)
         if first is not None:
             open_home()
-            reflow_value(tools, session, SEARCH_FOCUS_SCRIPT, where)
+            reflow_value(tools, session, SEARCH_FOCUS_SCRIPT, where, "SEARCH_FOCUS_SCRIPT")
             fresh["home"] = False
             reflow_value(tools, session, SEARCH_DOUBLE_SCRIPT % {
-                "first": json.dumps(first), "second": json.dumps(SEARCH_NO_MATCH)}, where)
+                "first": json.dumps(first), "second": json.dumps(SEARCH_NO_MATCH)}, where,
+                         "SEARCH_DOUBLE_SCRIPT")
             deadline = time.monotonic() + REFLOW_TIMEOUT
             while True:
                 seen = state()
