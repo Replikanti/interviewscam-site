@@ -80,7 +80,7 @@ class FakeTools:
         if tag == "a-z":
             return {"entries": []}
         if tag == "setup":
-            return {"form": True, "sections": {}}
+            return {"form": True, "sections": {}, "ready": "complete", "path": "/"}
         if tag == "focus":
             if self.path == "/" and self.fresh:
                 self.fresh = False
