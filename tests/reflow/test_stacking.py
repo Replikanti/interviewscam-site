@@ -72,10 +72,11 @@ class Stacking(unittest.TestCase):
         self.assertEqual({name: table.get(("body", name)) for name in NO_CONTEXT}, NO_CONTEXT)
 
     def test_every_context_property_is_held(self):
-        # Each of the 22 is held on every element of the page, not only on
-        # body, or a box of it can stack over later content (review run 1,
-        # finding 1: clip-path was in SITE_PROPERTIES and not placed). Held
-        # by what: outside SITE_PROPERTIES (E2 refuses it), or placed.
+        # Each of the 22 is held in every rule of the sheet, not only where
+        # it reaches body, or a rule of it can stack a box over later content
+        # (review run 1, finding 1: clip-path was in SITE_PROPERTIES and not
+        # placed). Held by what: outside SITE_PROPERTIES (E2 refuses it), or
+        # placed (the selectors of SITE_PROPERTY_PLACES alone).
         held = {"refused": set(), "placed": set(), "open": set()}
         for name in NO_CONTEXT:
             if name not in sitecheck.SITE_PROPERTIES:

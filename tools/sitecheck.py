@@ -3096,8 +3096,8 @@ SITE_ATTRIBUTE_SELECTORS = frozenset({"[hidden]", "[aria-current=page]"})
 # css_value_text writes them with case kept, so `LIGHT` fails closed.
 SITE_PROPERTY_VALUES = {"color-scheme": "light"}
 # The places of the 10 properties that put a box somewhere else than normal
-# flow does or stack it (Replikanti/interviewscam#75, ADR-0003 part 6 amendment): every
-# declaration of them in the built stylesheet today, (property, selector,
+# flow does or stack it (Replikanti/interviewscam#75, ADR-0003 part 6
+# amendment): every declaration of them in the built stylesheet today, (property, selector,
 # value as the minifier writes it), and no other. The browser checks load
 # finitely many viewport sizes, and a box placed by percentages or by a
 # length past the last cell covers text only between them. z-index: the
@@ -3106,22 +3106,22 @@ SITE_PROPERTY_VALUES = {"color-scheme": "light"}
 # paint above it, a tie included (the later box wins). bottom: the one
 # percentage that can still resize the link's own box (SKIP_LINK_STYLE_ALLOWED
 # compares it as a length). position, top, left, transform, rotate, scale and
-# content: a new positioned, transformed or generated box can cover page
-# content at a size no cell loads, whatever sizes it (height, min-height,
-# padding, border, outline or shadow). clip-path: it makes a stacking context,
-# so an in-flow box paints over later content (review run 1, finding 1); it is
-# the last of the 22 properties of test_stacking.py that SITE_PROPERTIES
-# holds. The table pins declarations, not boxes: the boxes of these places
-# (.search-field, .search-icon, the breadcrumb separator and the skip link)
-# may be given another size, margin or background by rules of other
-# properties, which no selector list can hold, because another selector can
-# match the same box (Replikanti/interviewscam#74). Exact text, no fold and
+# content: a box that a declaration of them positions, transforms or
+# generates can cover page content at a size no cell loads, whatever sizes it
+# (height, min-height, padding, border, outline or shadow). clip-path: it makes a stacking context,
+# so an in-flow box paints over later content (review run 1, finding 1).
+# The guarantee is per selector, not per element or box: a new element that
+# takes a listed class (search-icon, search-field) is positioned by the
+# listed rule, and any box a listed selector matches may be given another
+# size, margin or background by rules of other properties, which no selector
+# list can hold, because another selector can match the same box
+# (Replikanti/interviewscam#74). Exact text, no fold and
 # no strip, so a place spelled another way fails closed; the selector is
 # compared decoded (css_selector_text), so `.search-field` is that class and
 # not an escaped look-alike only because site rule (f) refuses every
 # backslash outside a string: loosening (f) reopens this rule. A new place is
-# a tools/ change that argues why its box can cover neither the link nor page
-# content.
+# a tools/ change that argues why the boxes its selector matches today can
+# cover neither the link nor page content.
 SITE_PROPERTY_PLACES = frozenset({
     ("bottom", ".search-icon", "0"),
     ("clip-path", ".visually-hidden", "inset(50%)!important"),
