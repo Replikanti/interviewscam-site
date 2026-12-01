@@ -118,6 +118,7 @@ import html.entities
 import html.parser
 import http.server
 import ipaddress
+import itertools
 import json
 import math
 import os
@@ -17320,6 +17321,96 @@ def png_rows(data):
     return width, height, channels, rows
 
 
+def png_rows_bulk(data):
+    """png_rows with whole-row steps (Replikanti/interviewscam#74): the same
+    checks, the same refusals and the same pixels, the rows as a tuple of
+    immutable bytes, so a cached image cannot be changed by a caller. Filter
+    0 is copied, 1 is a running sum per channel, 2 one addition of the two
+    rows as integers that keeps every carry inside its byte, 3 and 4 a byte
+    loop. One difference, on the strict side: a last row that is cut short
+    is always refused (png_rows reads one whose filter is 0 when at most a
+    pixel of it is missing). tests/reflow/test_region_cells.py holds it
+    against png_rows. Both decoders stay until Replikanti/interviewscam#79
+    is closed: case (7) reads its captures with png_rows, whose time is part
+    of what that issue measures."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise UsageError("reflow: a screenshot is not a PNG")
+    pos, idat, head = 8, [], None
+    while pos + 8 <= len(data):
+        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + size]
+        pos += 12 + size
+        if kind == b"IHDR":
+            head = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat.append(body)
+        elif kind == b"IEND":
+            break
+    if head is None or head[2] != 8 or head[3] not in (2, 6) or head[6]:
+        raise UsageError(f"reflow: a screenshot PNG is not 8-bit RGB or RGBA, "
+                         f"non-interlaced ({head})")
+    width, height, channels = head[0], head[1], 4 if head[3] == 6 else 3
+    raw, stride, rows = zlib.decompress(b"".join(idat)), width * channels, []
+    low = int.from_bytes(b"\x7f" * stride)
+    high = int.from_bytes(b"\x80" * stride)
+    prev = bytes(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, line = raw[start], raw[start + 1:start + 1 + stride]
+        if kind > 4 and stride:
+            raise UsageError(f"reflow: a screenshot PNG has filter {kind}")
+        if len(line) != stride:
+            raise IndexError("a screenshot PNG holds less data than its size needs")
+        if kind == 1:
+            out = bytearray(stride)
+            for c in range(channels):
+                out[c::channels] = bytes(v & 255 for v in itertools.accumulate(line[c::channels]))
+            line = bytes(out)
+        elif kind == 2:
+            a, b = int.from_bytes(line), int.from_bytes(prev)
+            line = (((a & low) + (b & low)) ^ ((a ^ b) & high)).to_bytes(stride)
+        elif kind == 3:
+            out = bytearray(channels)
+            for i, v in enumerate(line):
+                out.append((v + (out[i] + prev[i]) // 2) & 255)
+            line = bytes(out[channels:])
+        elif kind == 4:
+            # out and up run a pixel of zeros ahead of the row, so index i
+            # is the byte to the left and above to the left.
+            out, up = bytearray(channels), bytes(channels) + prev
+            for i, v in enumerate(line):
+                left, above, corner = out[i], prev[i], up[i]
+                pa, pb = above - corner, left - corner
+                pc = abs(pa + pb)
+                pa, pb = abs(pa), abs(pb)
+                out.append((v + (left if pa <= pb and pa <= pc
+                                 else above if pb <= pc else corner)) & 255)
+            line = bytes(out[channels:])
+        rows.append(line)
+        prev = line
+    return width, height, channels, tuple(rows)
+
+
+# The decoder of the region captures (reflow_hits), by the bytes of the
+# image: a slice decodes 8 captures, and between the blank capture on black
+# of one slice and the next one's at most 7 other images are read, so 8 is
+# the smallest size at which the equal blank captures of neighbouring slices
+# decode once (ADR-0003 Numbers).
+region_png_rows = functools.lru_cache(maxsize=8)(png_rows_bulk)
+
+
+def region_difference(first, second):
+    """png_difference on the region captures' decoder. The images are always
+    decoded, also when their texts are equal, so two identical malformed
+    captures are refused as one is."""
+    a = region_png_rows(base64.b64decode(first))
+    b = region_png_rows(base64.b64decode(second))
+    if a[:3] != b[:3]:
+        return 255
+    return max((max(abs(x - y) for x, y in zip(ra, rb)) for ra, rb in zip(a[3], b[3])
+                if ra != rb), default=0)
+
+
 def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
     """None when two screenshots (base64 PNG) are the same image, else the
     count of differing pixels and their bounding box (the pinned regions'
@@ -17332,8 +17423,8 @@ def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
     px-tolerance-at and px-tolerance-above pin the bound itself with solid
     colours 8 and 9 off the ground (Replikanti/interviewscam#39). reflow_hits
     calls it only on a slice whose hidden capture isolation_problems proved."""
-    a = png_rows(base64.b64decode(first))
-    b = png_rows(base64.b64decode(second))
+    a = region_png_rows(base64.b64decode(first))
+    b = region_png_rows(base64.b64decode(second))
     if a[:3] != b[:3]:
         return f"the images differ in size, {a[0]} x {a[1]} and {b[0]} x {b[1]}"
     width, channels = a[0], a[2]
@@ -17461,10 +17552,23 @@ REFLOW_REVEAL_STATES = (0, 2)
 # the case (7) run of the first load, the others are fresh loads.
 REFLOW_REVEAL_CELLS = tuple((width, state) for width in REFLOW_REVEAL_WIDTHS
                             for state in REFLOW_REVEAL_STATES)
+# The cells of the region checks (Replikanti/interviewscam#74, ADR-0003 part
+# 6 amendment of 2026-12-01), (width, height, state), the base cell first:
+# case (7)'s cells, plus a wide viewport in both states, because a cover
+# that grows with the content column shows in none of the three narrow
+# widths. REFLOW_WIDE lies above every breakpoint and above container_max
+# (data/tokens.toml), so it loads the widest layout the stylesheet has; its
+# height is the usual one of that width and not load-bearing (the region
+# captures are taken per slice of the viewport).
+REFLOW_WIDE = (1280, 800)
+REFLOW_REGION_CELLS = tuple(
+    (width, REFLOW_HEIGHT, state) for width, state in REFLOW_REVEAL_CELLS) + tuple(
+    (*REFLOW_WIDE, state) for state in REFLOW_REVEAL_STATES)
 # The proof that a cell's state applied: the viewport and, per prelude,
-# whether its media query matches.
+# whether its media query matches; and the width of the page, which the
+# region cells read first (region_width_problem; the reveal cells do not).
 REFLOW_CELL_SCRIPT = r"""
-(() => ({w: innerWidth, h: innerHeight,
+(() => ({w: innerWidth, h: innerHeight, page: document.documentElement.scrollWidth,
          media: %(queries)s.map((q) => matchMedia(q).matches)}))()
 """ % {"queries": json.dumps([p.removeprefix("@media") for p in SITE_MEDIA_PRELUDES])}
 
@@ -17491,6 +17595,39 @@ def english_list(items):
     """a, b and c."""
     items = [str(item) for item in items]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def region_width_problem(width, seen):
+    """None when the page of a region cell is at most width CSS px wide, else
+    the finding: the captures of a page that scrolls sideways resample its
+    regions (Replikanti/interviewscam#76), so the cell is not checked. Read
+    before cell_state_problem, because under mobile emulation such a page
+    widens innerWidth, and the proof would end the run with exit 2 instead
+    of naming the page."""
+    page = seen.get("page")
+    number = isinstance(page, (int, float)) and not isinstance(page, bool)
+    if number and page <= width:
+        return None
+    return (f"(1) the page is {page if number else show(page)} CSS px wide at a {width} px "
+            "viewport, so captures of its regions are not comparable "
+            "(Replikanti/interviewscam#76); the region checks did not run in this cell")
+
+
+REFLOW_REGION_CELLS_NOT_RUN = "region cells: not run (--no-region-cells)"
+
+
+def region_cells_summary(measured, cells, regions, honeypots):
+    """The summary segment of the region cells, the base cell left out."""
+    widths = {}
+    for width, height, _ in REFLOW_REGION_CELLS:
+        at = widths.setdefault(height, [])
+        if width not in at:
+            at.append(width)
+    sizes = " and ".join(f"{english_list(at)} x {height}" for height, at in widths.items())
+    states = dict.fromkeys(state for _, _, state in REFLOW_REGION_CELLS)
+    return (f"region cells: {measured} of {cells} measured ({sizes} CSS px, "
+            f"{english_list(REFLOW_STATES[s] for s in states)}): regions {regions}, "
+            f"honeypots without a box {honeypots}")
 
 
 REFLOW_CELLS_NOT_RUN = "reveal cells: not run (--no-reveal-cells)"
@@ -17768,7 +17905,7 @@ def pixel_canvas(shot, colour, tolerance=REFLOW_PAINT_TOLERANCE):
     alone (Replikanti/interviewscam#39 fix rounds 1 and 2). That finds a
     visible part's own paint; a filter or blend of what lies below it is
     read on the stripes by pixel_pattern (Replikanti/interviewscam#58)."""
-    width, _height, channels, rows = png_rows(base64.b64decode(shot))
+    width, _height, channels, rows = region_png_rows(base64.b64decode(shot))
     want = bytes.fromhex(colour.lstrip("#"))
     plain = (want + b"\xff" * (channels - 3)) * width
     count, xs, ys, most = 0, [], [], 0
@@ -17801,7 +17938,7 @@ def pixel_pattern(shot, colours=REFLOW_BLANK_PATTERN, tolerance=REFLOW_PAINT_TOL
     found (Replikanti/interviewscam#58). A row that passes costs no Python
     loop per pixel: each column class x mod n and channel is one strided
     slice, mapped by bytes.translate to 0 (within tolerance) or 1."""
-    width, _height, channels, rows = png_rows(base64.b64decode(shot))
+    width, _height, channels, rows = region_png_rows(base64.b64decode(shot))
     want = [bytes.fromhex(c.lstrip("#")) for c in colours]
     n, step = len(want), len(want) * channels
     tables = {v: bytes(0 if abs(b - v) <= tolerance else 1 for b in range(256))
@@ -18483,8 +18620,9 @@ SEARCH_A_Z_SCRIPT = "(function () {\n" + REFLOW_TREE_JS + r"""
 """
 
 # The hit test and the paint check of the pinned regions (the amendment's
-# items 3 and 7; PR 3's Known limit 6): in S0, on every page, each pinned
-# region that is shown (the Home search form; outside #search-results every
+# items 3 and 7; PR 3's Known limit 6): on every page, each pinned region (a
+# region without a box is a finding of its own, "(shown)",
+# Replikanti/interviewscam#74; the Home search form; outside #search-results every
 # .index-list, every .no-report block and the What to do now panel; in case
 # (8) each revealed result section with its panel and blocks) is a region
 # kind. For every link, button and input in it, scrolled into view, the
@@ -18508,10 +18646,16 @@ REFLOW_HIT_SCRIPT = r"""
     return s;
   }
   var results = document.getElementById("search-results");
-  var regions = [];
+  // absent (Replikanti/interviewscam#74): a pinned region without a box in
+  // this cell. reflow_hits reports it; the regions and their indexes hold
+  // the shown ones only.
+  var regions = [], absent = [];
   function add(kind, el) {
-    if (!el || el.getClientRects().length === 0) return;
-    regions.push([kind, el]);
+    if (!el) return;
+    if (el.getClientRects().length === 0)
+      absent.push({kind: kind, label: label(el), absent: true});
+    else
+      regions.push([kind, el]);
   }
   if (revealed) {
     add(kinds[4], document.getElementById(revealed));
@@ -18609,7 +18753,7 @@ REFLOW_HIT_SCRIPT = r"""
               misses: misses, over: over, pseudo: i === 0 ? pseudo : [], top: r.top + scrollY, height: r.height, left: r.left,
               width: r.width, content: controls > 0 || region.textContent.trim() !== ""});
   });
-  return out;
+  return out.concat(absent);
 })()
 """
 # Paint check helper: scroll so that y (document coordinates) is the top
@@ -18845,11 +18989,19 @@ REFLOW_HIT_KINDS = ("the search form", "/a-z/ entries (.index-list)", "a .no-rep
 
 
 def reflow_hits(tools, session, findings, where, revealed=None):
-    """The hit test and the paint check of the shown pinned regions (see
+    """The hit test and the paint check of the pinned regions (see
     REFLOW_HIT_SCRIPT); revealed: the id of a revealed result section, which
-    is then the only region. Returns the number of regions checked."""
-    regions = reflow_value(tools, session, REFLOW_HIT_SCRIPT % {
+    is then the only region. A region without a box is a "(shown)" finding.
+    Returns the number of regions checked, those without a box left out."""
+    seen = reflow_value(tools, session, REFLOW_HIT_SCRIPT % {
         "kinds": json.dumps(REFLOW_HIT_KINDS), "revealed": json.dumps(revealed)}, where) or []
+    regions = [region for region in seen if not region.get("absent")]
+    for region in seen:
+        if region.get("absent"):
+            findings.add(where, f"(shown) {region['kind']} ({show(region['label'], 80)}) has no "
+                         "box in this cell (display none on it or an ancestor, or display "
+                         "contents), so nothing of it can be seen, tapped or captured; a "
+                         "pinned region shows in every cell")
     for region in regions:
         what = f"{region['kind']} ({show(region['label'], 80)})"
         for layer in region.get("over", [])[:REFLOW_NAMED]:
@@ -19031,10 +19183,10 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                                "compared; the region must hold still")
                 saved = state.get("saved") if mode == "hide" else saved
             if problem is None:
-                if png_difference(shots[0], shots[2]) > REFLOW_PAINT_TOLERANCE:
+                if region_difference(shots[0], shots[2]) > REFLOW_PAINT_TOLERANCE:
                     problem = (f"(paint) {what} changes by itself between two screenshots "
                                "with the same style, so its paint cannot be compared")
-                elif (paint := png_difference(shots[0], shots[1])) <= REFLOW_PAINT_TOLERANCE:
+                elif (paint := region_difference(shots[0], shots[1])) <= REFLOW_PAINT_TOLERANCE:
                     problem = (f"(paint) {what} paints no visible pixel in its box from "
                                f"y {y - top:.0f} px (the slice looks the same at opacity 0, "
                                f"largest difference {paint} of 255, tolerance "
@@ -19053,6 +19205,91 @@ def reflow_emulate(tools, session, width, height):
                {"width": width, "height": height, "screenWidth": width,
                 "screenHeight": height, "deviceScaleFactor": 1, "mobile": True},
                session=session)
+
+
+# One search result section shown as search.js shows it (the box and that
+# section lose their hidden attribute, as in REFLOW_REVEAL_SCRIPT), or, with
+# shown null, every one hidden again (Replikanti/interviewscam#74).
+REFLOW_SECTION_SCRIPT = r"""
+(function () {
+  var shown = %(shown)s;
+  var results = document.getElementById(%(results)s);
+  %(ids)s.forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.hidden = id !== shown;
+  });
+  if (results) results.hidden = shown === null;
+  window.scrollTo(0, 0);
+  return {};
+})()
+"""
+
+
+def reflow_section_script(shown):
+    """REFLOW_SECTION_SCRIPT for one section id, or None to hide them all."""
+    return REFLOW_SECTION_SCRIPT % {
+        "shown": json.dumps(shown), "results": json.dumps(SEARCH_RESULTS),
+        "ids": json.dumps([sid for sid, _ in SEARCH_SECTIONS])}
+
+
+def revealed_section_hits(tools, session, findings, where):
+    """reflow_hits on each search result section, revealed in turn
+    (Replikanti/interviewscam#74; case (8) captures them at 412 CSS px
+    only). Returns the number of regions checked."""
+    count = 0
+    for sid, _ in SEARCH_SECTIONS:
+        cell = f"{where}, #{sid} revealed"
+        reflow_value(tools, session, reflow_section_script(sid), cell)
+        count += reflow_hits(tools, session, findings, cell, revealed=sid)
+    reflow_value(tools, session, reflow_section_script(None), where)
+    return count
+
+
+def region_checks(tools, session, findings, copy_state, cell, state, honeypots, sections):
+    """What runs in one region cell: case (6) (copy_state), case (10) (the
+    page's file holds honeypots of its inputs) and the pinned regions; with
+    the script running also each revealed search section, on a page that has
+    them (sections). Returns (regions checked, honeypots without a box)."""
+    copy_state(cell, REFLOW_STATES[state], state == 0)
+    unboxed = reflow_honeypots(tools, session, findings, cell, REFLOW_STATES[state], honeypots)
+    regions = reflow_hits(tools, session, findings, cell)
+    if state == 0 and sections:
+        regions += revealed_section_hits(tools, session, findings, cell)
+    return regions, unboxed
+
+
+def region_cells(tools, session, findings, load, url, where, checks):
+    """The region checks in every cell but the base one (Replikanti/
+    interviewscam#74): each a fresh load with its viewport and script state
+    set before the navigation, as the reveal cells do it. A page that does
+    not load or is wider than the cell is a finding and the next cell runs;
+    a cell whose state the browser does not confirm ends the run (exit 2).
+    checks(cell, state) runs the checks under the label cell. The base
+    cell's state is restored at the end. Returns the cells measured."""
+    measured = 0
+    for width, height, state in REFLOW_REGION_CELLS[1:]:
+        size = f"{width} x {height} CSS px {REFLOW_STATES[state]}"
+        cell = f"{where} at {size}"
+        reflow_emulate(tools, session, width, height)
+        tools.send("Emulation.setScriptExecutionDisabled", {"value": state == 2},
+                   session=session)
+        error = load(url)
+        if error:
+            findings.add(where, f"did not load at {size}: {error}")
+            continue
+        seen = reflow_value(tools, session, REFLOW_CELL_SCRIPT, cell)
+        problem = region_width_problem(width, seen)
+        if problem:
+            findings.add(cell, problem)
+            continue
+        problem = cell_state_problem(width, height, seen)
+        if problem:
+            raise UsageError(f"reflow: the cell {size} did not apply on {where}: {problem}")
+        measured += 1
+        checks(cell, state)
+    tools.send("Emulation.setScriptExecutionDisabled", {"value": False}, session=session)
+    reflow_emulate(tools, session, REFLOW_WIDTH, REFLOW_HEIGHT)
+    return measured
 
 
 def search_case(tools, session, findings, public, origin, load):
@@ -19455,6 +19692,12 @@ def cmd_reflow(args):
     # Case (7)'s cells (Replikanti/interviewscam#61): the cells run, the
     # base cell included, and the legible ones.
     n_cells = n_cells_legible = 0
+    # The region cells (Replikanti/interviewscam#74): those that ran, those
+    # measured, their regions and honeypots without a box, and the seconds
+    # of the region checks in the base cell and of the other cells, loads
+    # included (both on one runner, so their ratio is free of its speed).
+    n_region_cells = n_region_measured = n_cell_regions = n_cell_honeypots = 0
+    base_seconds = cell_seconds = 0.0
     # The pinned skip-link style (Replikanti/interviewscam#63): the cells
     # compared and those as pinned; the table loads before Chrome starts, so
     # a refused table exits 2 at once.
@@ -19854,7 +20097,9 @@ def cmd_reflow(args):
                     n_cells_legible += counts[0] >= REFLOW_TEXT_MIN_PIXELS
             # The hit test and the paint check of the shown pinned regions
             # (M4 PR 4, the amendment's items 3 and 7), S0.
+            started = time.monotonic()
             n_hit_regions += reflow_hits(tools, session, findings, where)
+            base_seconds += time.monotonic() - started
             # (6) In S0, each search result section revealed must be
             # perceivable and operable (REFLOW_REVEAL_SCRIPT).
             if static_hidden["search-out"]:
@@ -19889,6 +20134,12 @@ def cmd_reflow(args):
                                      f"hits {show(item.get('hitLabel'), 80)}, not the "
                                      "heading; an overlay, pointer-events or a hidden "
                                      "heading keeps the answer from the visitor")
+                # The revealed sections as regions in the base cell too
+                # (Replikanti/interviewscam#74).
+                if not args.no_region_cells:
+                    started = time.monotonic()
+                    n_hit_regions += revealed_section_hits(tools, session, findings, where)
+                    base_seconds += time.monotonic() - started
             # (6) S1: scripting on, the script URLs blocked.
             tools.send("Network.enable", session=session)
             tools.send("Network.setBlockedURLs", {"urls": list(REFLOW_BLOCKED_SCRIPTS)},
@@ -19963,11 +20214,30 @@ def cmd_reflow(args):
                 tools.send("Emulation.setScriptExecutionDisabled", {"value": False},
                            session=session)
                 reflow_emulate(tools, session, REFLOW_WIDTH, REFLOW_HEIGHT)
+            # The region cells (Replikanti/interviewscam#74), on every page.
+            if not args.no_region_cells:
+                def cell_checks(cell, state):
+                    nonlocal n_cell_regions, n_cell_honeypots
+                    regions, unboxed = region_checks(
+                        tools, session, findings, copy_state, cell, state, honeypots,
+                        bool(static_hidden["search-out"]))
+                    n_cell_regions += regions
+                    n_cell_honeypots += unboxed
+
+                started = time.monotonic()
+                n_region_cells += len(REFLOW_REGION_CELLS) - 1
+                n_region_measured += region_cells(tools, session, findings, load,
+                                                  origin + path, where, cell_checks)
+                cell_seconds += time.monotonic() - started
             n_copy += len(static_hidden["copy"])
             n_search += len(static_hidden["search-out"])
         # (8) the search, once per tree (M4 PR 4, ADR-0005 part 6).
         if not args.no_search:
             search_summary = search_case(tools, session, findings, public, origin, load)
+        if not args.no_region_cells:
+            print(f"reflow: region checks: {base_seconds:.1f} s in the base cell, "
+                  f"{cell_seconds:.1f} s in {n_region_cells} more cells", file=sys.stderr,
+                  flush=True)
         for error in sorted(set(SiteHandler.errors)):
             findings.add("public", f"the local server answered {error}; a page was "
                          "measured without one of its files")
@@ -20010,7 +20280,11 @@ def cmd_reflow(args):
                            f"pinned regions as parsed: {n_regions}; documents as parsed "
                            f"(scripting off): {n_documents}; regions hit-tested and painting: "
                            f"{n_hit_regions}; honeypots without a box, counted per state "
-                           f"(S0 and S2): {n_honeypots}{search_summary}")
+                           f"(S0 and S2): {n_honeypots}; "
+                           + (REFLOW_REGION_CELLS_NOT_RUN if args.no_region_cells else
+                              region_cells_summary(n_region_measured, n_region_cells,
+                                                   n_cell_regions, n_cell_honeypots))
+                           + search_summary)
 
 
 # ---------------------------------------------------------------------------
@@ -23730,6 +24004,12 @@ def build_parser():
     # the hand-made reflow fixtures (their own CSS) and the reflow-search and
     # reflow-cells rows leave the comparison out; check.sh never passes it.
     p.add_argument("--no-style-baseline", action="store_true")
+    # The region cells (Replikanti/interviewscam#74): the self-test's
+    # hand-made reflow fixtures and row tables but reflow-region-cells, and
+    # records mode (metered minutes; every stylesheet, script and template
+    # is pinned here, where the public check runs all the cells) leave them
+    # out; step_reflow never passes it.
+    p.add_argument("--no-region-cells", action="store_true")
     p.add_argument("public")
     p.set_defaults(func=cmd_reflow)
     p = sub.add_parser("guard", allow_abbrev=False)

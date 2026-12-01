@@ -31,7 +31,7 @@ FIXTURES="$SELFTEST_ROOT/tests/fixtures"
 # reflow-isolation/case-pin. A PR that adds or removes a case there updates
 # its count in the same diff; removing a module or a case is then an edit
 # under tools/ (a safety-net change), not a quiet deletion.
-REFLOW_ISOLATION_CASES=(test_cells:14 test_css_states:6 test_element_states:12 test_hover_rules:58 test_isolation:100 test_legibility:18 test_page_load:20 test_search_stop:4 test_stacking:4 test_style:56)
+REFLOW_ISOLATION_CASES=(test_cells:14 test_css_states:6 test_element_states:12 test_hover_rules:58 test_isolation:100 test_legibility:18 test_page_load:20 test_region_cells:37 test_search_stop:4 test_stacking:4 test_style:56)
 # The version the synthetic Lighthouse reports in tests/fixtures/lighthouse/
 # carry. Fixed, not the pin, so a Lighthouse upgrade does not touch them.
 LIGHTHOUSE_FIXTURE_VERSION=13.6.0
@@ -874,7 +874,11 @@ PY
 # `skip-link-style.tsv`: the row's edits of it apply to a copy of the
 # tools/skip-link-style.tsv next to <sitecheck.py>, and the row's module
 # gets SKIP_LINK_STYLE_PATH set to the copy and SKIP_LINK_STYLE_SHA256 to
-# its digest (the loader keeps its checks).
+# its digest (the loader keeps its checks). Mode `region-cells`
+# (Replikanti/interviewscam#74; the reflow-region-cells rows) runs the region
+# cells alone (case (7)'s cells, case (8) and the pinned style off), on the
+# pinned built stylesheet as the style modes do; every other mode passes
+# no_region_cells True.
 # -B: no tools/__pycache__.
 reflow_search_runner() {
   python3 -I -B - "$1" "$2" "$3" "$4" "$5" "${6:-reflow-search}" "${7:-}" <<'PY'
@@ -898,10 +902,14 @@ source, table, base, script, chrome, label, mode = sys.argv[1:8]
 # Modes style and style-cells (Replikanti/interviewscam#63): the pinned
 # skip-link style on and case (8) off, the cells off and on; every other
 # mode leaves the style out.
-no_reveal_cells, no_search, no_style_baseline = {
-    "cells": (False, True, True), "style": (True, True, False),
-    "style-cells": (False, True, False)}.get(mode, (True, False, True))
+# Mode region-cells (Replikanti/interviewscam#74): the region cells on and
+# everything else off; every other mode leaves them out.
+no_reveal_cells, no_search, no_style_baseline, no_region_cells = {
+    "cells": (False, True, True, True), "style": (True, True, False, True),
+    "style-cells": (False, True, False, True),
+    "region-cells": (True, True, True, False)}.get(mode, (True, False, True, True))
 style_mode = not no_style_baseline
+pinned_sheet = style_mode or not no_region_cells
 tools_dir = Path(source).resolve().parent
 REFLOW_SEARCH_JOBS = 4
 rows = [line.split("\t") for line in Path(table).read_text(encoding="utf-8").splitlines()
@@ -967,9 +975,8 @@ def run_row(row):
         shutil.copytree(base, root)
         built = sorted((root / "js").glob("search.min.*.js"))
         text, problem = real, None
-        if style_mode:
-            # The shipped stylesheet in place of the base's older build,
-            # and the row's copy of the pinned style table.
+        if pinned_sheet:
+            # The shipped stylesheet in place of the base's older build.
             pin = sitecheck.BUILT_STYLESHEET_SHA256["site"]
             pinned = (tools_dir.parent / "tests" / "fixtures" / "site" / "pass-built-pins"
                       / "public" / "css" / f"site.min.{pin}.css")
@@ -982,6 +989,8 @@ def run_row(row):
                 problem = f"the base holds {len(sheets)} built stylesheets, it needs exactly one"
             else:
                 sheets[0].write_bytes(data)
+        if style_mode:
+            # The row's copy of the pinned style table.
             table_copy = Path(tmp) / "skip-link-style.tsv"
             table_text = (tools_dir / "skip-link-style.tsv").read_text(encoding="utf-8")
             for rel, find, replace in edits:
@@ -1039,6 +1048,7 @@ def run_row(row):
                 rc = sitecheck.cmd_reflow(argparse.Namespace(
                     public=str(root), chrome=chrome, no_search=no_search,
                     no_reveal_cells=no_reveal_cells, no_style_baseline=no_style_baseline,
+                    no_region_cells=no_region_cells,
                     launch_timeout=sitecheck.REFLOW_LAUNCH_TIMEOUT))
             except sitecheck.UsageError as exc:
                 buffer.write(f"{exc}\n")
@@ -1300,7 +1310,8 @@ def cmd_reflow(args):
     word = (Path(args.public) / "outcome.txt").read_text(encoding="utf-8").strip()
     if word == "args":
         print(f"FAIL: no_reveal_cells {args.no_reveal_cells}, no_search {args.no_search}, "
-              f"no_style_baseline {args.no_style_baseline}")
+              f"no_style_baseline {args.no_style_baseline}, "
+              f"no_region_cells {args.no_region_cells}")
         return 1
     if word == "style":
         # What the style modes handed over: the SHA-256 of the base's one
@@ -1546,15 +1557,15 @@ PY
   # the label names every row and the table line; mode cells hands
   # cmd_reflow no_reveal_cells False and no_search True, the default mode
   # the reverse (the stub's outcome `args` prints both as its finding).
-  printf 'r1\toutcome.txt\tpass\targs\tno_reveal_cells False, no_search True, no_style_baseline True\n' >"$cr_tmp/cells.tsv"
-  printf 'r1\toutcome.txt\tpass\targs\tno_reveal_cells True, no_search False, no_style_baseline True\n' >"$cr_tmp/search.tsv"
+  printf 'r1\toutcome.txt\tpass\targs\tno_reveal_cells False, no_search True, no_style_baseline True, no_region_cells True\n' >"$cr_tmp/cells.tsv"
+  printf 'r1\toutcome.txt\tpass\targs\tno_reveal_cells True, no_search False, no_style_baseline True, no_region_cells True\n' >"$cr_tmp/search.tsv"
   cr_got="$(cr_reflow "$cr_tmp/cells.tsv" -unset "" x-cells cells)"
-  cr_want="$(printf 'ok   x-cells/r1 (failed as expected: no_reveal_cells False, no_search True, no_style_baseline True)\nok   x-cells/table (1 rows)')"
+  cr_want="$(printf 'ok   x-cells/r1 (failed as expected: no_reveal_cells False, no_search True, no_style_baseline True, no_region_cells True)\nok   x-cells/table (1 rows)')"
   cr_bad=""
   [[ "$cr_got" == "$cr_want" ]] || cr_bad=" output: $(tr '\n' '|' <<<"$cr_got")"
   cr_row reflow-label-and-cells-mode "$cr_bad"
   cr_got="$(cr_reflow "$cr_tmp/search.tsv" -unset)"
-  cr_want="$(printf 'ok   reflow-search/r1 (failed as expected: no_reveal_cells True, no_search False, no_style_baseline True)\nok   reflow-search/table (1 rows)')"
+  cr_want="$(printf 'ok   reflow-search/r1 (failed as expected: no_reveal_cells True, no_search False, no_style_baseline True, no_region_cells True)\nok   reflow-search/table (1 rows)')"
   cr_bad=""
   [[ "$cr_got" == "$cr_want" ]] || cr_bad=" output: $(tr '\n' '|' <<<"$cr_got")"
   cr_row reflow-default-label-and-mode "$cr_bad"
@@ -1580,16 +1591,29 @@ PY
   printf 'old\n' >"$cr_tmp/style-base/css/site.min.0b.css"
   cp "$cr_tmp/reflow-base/js/search.min.0a.js" "$cr_tmp/style-base/js/"
   cp "$cr_tmp/reflow-base/index.html" "$cr_tmp/style-base/"
-  printf 'r1\toutcome.txt\tstyle\targs\tno_reveal_cells True, no_search True, no_style_baseline False\n' >"$cr_tmp/style-args.tsv"
-  printf 'r1\toutcome.txt\tstyle\targs\tno_reveal_cells False, no_search True, no_style_baseline False\n' >"$cr_tmp/style-cells-args.tsv"
+  printf 'r1\toutcome.txt\tstyle\targs\tno_reveal_cells True, no_search True, no_style_baseline False, no_region_cells True\n' >"$cr_tmp/style-args.tsv"
+  printf 'r1\toutcome.txt\tstyle\targs\tno_reveal_cells False, no_search True, no_style_baseline False, no_region_cells True\n' >"$cr_tmp/style-cells-args.tsv"
   cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/style-args.tsv" -unset "" x-style style)"
-  cr_want="$(printf 'ok   x-style/r1 (failed as expected: no_reveal_cells True, no_search True, no_style_baseline False)\nok   x-style/table (1 rows)')"
+  cr_want="$(printf 'ok   x-style/r1 (failed as expected: no_reveal_cells True, no_search True, no_style_baseline False, no_region_cells True)\nok   x-style/table (1 rows)')"
   cr_bad=""
   [[ "$cr_got" == "$cr_want" ]] || cr_bad=" mode style: $(tr '\n' '|' <<<"$cr_got")"
   cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/style-cells-args.tsv" -unset "" x-style style-cells)"
-  cr_want="$(printf 'ok   x-style/r1 (failed as expected: no_reveal_cells False, no_search True, no_style_baseline False)\nok   x-style/table (1 rows)')"
+  cr_want="$(printf 'ok   x-style/r1 (failed as expected: no_reveal_cells False, no_search True, no_style_baseline False, no_region_cells True)\nok   x-style/table (1 rows)')"
   [[ "$cr_got" == "$cr_want" ]] || cr_bad+=" mode style-cells: $(tr '\n' '|' <<<"$cr_got")"
   cr_row reflow-style-modes "$cr_bad"
+  # Mode region-cells (Replikanti/interviewscam#74): the region cells on and
+  # the rest off, and the pinned stylesheet in place of the base's, while
+  # the style table stays the module's own (no copy).
+  printf 'r1\toutcome.txt\tstyle\targs\tno_reveal_cells True, no_search True, no_style_baseline True, no_region_cells False\n' >"$cr_tmp/region-args.tsv"
+  cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/region-args.tsv" -unset "" x-region region-cells)"
+  cr_want="$(printf 'ok   x-region/r1 (failed as expected: no_reveal_cells True, no_search True, no_style_baseline True, no_region_cells False)\nok   x-region/table (1 rows)')"
+  cr_bad=""
+  [[ "$cr_got" == "$cr_want" ]] || cr_bad=" output: $(tr '\n' '|' <<<"$cr_got")"
+  printf 'r1\toutcome.txt\t-\t-\tstylesheet ['"'"'%s'"'"'], table '"'"'# chrome: x\\nrow\\n'"'"' pinned False, copy False\n' "${cr_spin:0:12}" >"$cr_tmp/region-swap.tsv"
+  cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/region-swap.tsv" -unset "" x-region region-cells)"
+  grep -q '^ok   x-region/r1 (failed as expected: ' <<<"$cr_got" \
+    || cr_bad+=" swap: $(tr '\n' '|' <<<"$cr_got")"
+  cr_row reflow-region-cells-mode "$cr_bad"
   printf 'r1\toutcome.txt\t-\t-\tstylesheet ['"'"'%s'"'"'], table '"'"'# chrome: x\\nrow\\n'"'"' pinned True, copy True\n' "${cr_spin:0:12}" >"$cr_tmp/style-swap.tsv"
   cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/style-swap.tsv" -unset "" x-style style)"
   cr_bad=""
@@ -8291,8 +8315,10 @@ selftest_blocks() {
         # (Replikanti/interviewscam#61). no-style: the hand-made trees
         # bring their own CSS, so case (7)'s pinned computed style runs on
         # both trees and in the reflow-style rows
-        # (Replikanti/interviewscam#63).
-        reflow_check "$dir" "${reflow_words[@]}" no-cells no-style >"$out" 2>&1
+        # (Replikanti/interviewscam#63). no-regions: the region cells run on
+        # both trees and in the reflow-region-cells rows
+        # (Replikanti/interviewscam#74).
+        reflow_check "$dir" "${reflow_words[@]}" no-cells no-style no-regions >"$out" 2>&1
         rc=$?
         ;;
       tokens)
@@ -8668,6 +8694,31 @@ selftest_blocks() {
       n_failed=$((n_failed + 1))
     else
       echo "ok   wiring/reflow-reveal-cells (step_reflow 2 calls, step_records_reflow 1, none with --no-reveal-cells)"
+      n_passed=$((n_passed + 1))
+    fi
+
+    # Wiring: both trees run the region cells (Replikanti/
+    # interviewscam#74) and records mode leaves them out: step_reflow calls
+    # sitecheck reflow twice, never with --no-region-cells, and
+    # step_records_reflow once, with it (metered minutes, ADR-0007), each
+    # against a stub sitecheck and a stub Chrome on PATH.
+    local region_args region_records_args
+    reflow_bin="$(mktemp -d)"
+    printf '#!/bin/sh\nexit 0\n' >"$reflow_bin/google-chrome"
+    chmod +x "$reflow_bin/google-chrome"
+    region_args="$(sitecheck() { printf '%s\n' "$@"; }; PATH="$reflow_bin:$PATH" step_reflow)"
+    region_records_args="$(sitecheck() { printf '%s\n' "$@"; }; PATH="$reflow_bin:$PATH" step_records_reflow)"
+    rm -rf "$reflow_bin"
+    if [[ "$(grep -c '^reflow$' <<<"$region_args")" != 2 \
+        || "$(grep -c '^reflow$' <<<"$region_records_args")" != 1 \
+        || "$(grep -cx -- '--no-region-cells' <<<"$region_records_args")" != 1 ]] \
+        || grep -qx -- '--no-region-cells' <<<"$region_args"; then
+      echo "FAIL wiring/reflow-region-cells: step_reflow in tools/check.sh does not run" \
+        "sitecheck reflow twice with the region cells, or step_records_reflow not once without" \
+        "them (--no-region-cells)"
+      n_failed=$((n_failed + 1))
+    else
+      echo "ok   wiring/reflow-region-cells (step_reflow 2 calls with the cells, step_records_reflow 1 with --no-region-cells)"
       n_passed=$((n_passed + 1))
     fi
 
@@ -10820,7 +10871,7 @@ STUB
         *) budget_args=(--launch-timeout 1) ;;
       esac
       sitecheck reflow --chrome "$stub_dir/chrome" --no-search --no-reveal-cells \
-        --no-style-baseline "${budget_args[@]}" "$FIXTURES/reflow/pass-fluid" >"$out" 2>&1
+        --no-style-baseline --no-region-cells "${budget_args[@]}" "$FIXTURES/reflow/pass-fluid" >"$out" 2>&1
       rc=$?
       launches=0
       [[ -f "$stub_dir/launches" ]] && launches="$(wc -l <"$stub_dir/launches")"
@@ -11610,6 +11661,41 @@ PY
     fi
   fi
 
+  if selftest_wants reflow-region-cells; then
+    # reflow-region-cells/<row> (Replikanti/interviewscam#74, CI only): the
+    # region checks in their eight cells, row by row from
+    # tests/fixtures/reflow/region-cells-cases.tsv on a copy of
+    # reflow/pass-region-cells with the pinned built stylesheet
+    # (reflow_search_runner, mode region-cells), counted with the reflow
+    # fixtures.
+    local region_rows region_chrome
+    region_rows="$(grep -cv '^#\|^$' "$FIXTURES/reflow/region-cells-cases.tsv")"
+    reflow_total=$((reflow_total + region_rows))
+    if in_github_actions; then
+      if region_chrome="$(command -v google-chrome || command -v google-chrome-stable)"; then
+        reflow_search_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
+          "$FIXTURES/reflow/region-cells-cases.tsv" "$FIXTURES/reflow/pass-region-cells" \
+          "$SELFTEST_ROOT/assets/js/search.js" "$region_chrome" \
+          reflow-region-cells region-cells >"$out" 2>&1
+        sed -n '/^ok   \|^FAIL /p; /^     | /p' "$out"
+        n_passed=$((n_passed + $(grep -c '^ok   ' "$out")))
+        n_failed=$((n_failed + $(grep -c '^FAIL ' "$out")))
+        reflow_run=$((reflow_run + $(grep '^\(ok   \|FAIL \)reflow-region-cells/' "$out" \
+          | grep -cv '^\(ok   \|FAIL \)reflow-region-cells/table')))
+        if ! grep -qE '^(ok   |FAIL )reflow-region-cells/table' "$out"; then
+          echo "FAIL reflow-region-cells: the runner did not finish; output:"
+          sed 's/^/     | /' "$out"
+          n_failed=$((n_failed + 1))
+        fi
+      else
+        echo "FAIL reflow-region-cells: Google Chrome not found; in CI the region cells must run"
+        n_failed=$((n_failed + 1))
+      fi
+    else
+      echo "NOT RUN reflow-region-cells/* ($region_rows rows, CI only)"
+    fi
+  fi
+
   # reflow-style/<row> and reflow-style-cells/<row> (Replikanti/
   # interviewscam#63, CI only): case (7)'s pinned computed style, row by
   # row from tests/fixtures/reflow/style-cases.tsv (mode style: the base
@@ -11741,10 +11827,10 @@ PY
 
   # The closing invariants hold for the suites that ran: the html pair when
   # html is selected, the reflow pair when reflow, reflow-search,
-  # reflow-cells, reflow-style or reflow-style-cells is.
+  # reflow-cells, reflow-region-cells, reflow-style or reflow-style-cells is.
   local want_reflow=0
-  selftest_wants reflow reflow-search reflow-cells reflow-style reflow-style-cells \
-    && want_reflow=1
+  selftest_wants reflow reflow-search reflow-cells reflow-region-cells reflow-style \
+    reflow-style-cells && want_reflow=1
   if selftest_wants html && [[ $html_total -eq 0 ]]; then
     echo "FAIL: no html fixtures found"
     n_failed=$((n_failed + 1))

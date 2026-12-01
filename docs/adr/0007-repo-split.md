@@ -78,12 +78,14 @@ In the private column, "every run" means every records-mode job. From PR E those
 | records (schema, defang, R4 to R15) | production with 0 records, plus fixtures | fixtures; production held at 0 records by the guard | every push to a records PR (`check`), and `main` weekly and on dispatch (`build`, `links-external`), with the private `retired_slugs` |
 | build, site, render (production; render's fixture-leak check) | every run | every run (no records) | every run, on the real records |
 | fixture build and its site, render, links, reflow, html | every run | every run | — |
-| reflow and html (production tree) | CI | CI | CI |
+| reflow and html (production tree) | CI | CI | CI, reflow without the region cells (below) |
 | links offline (production) | every run | every run | every run |
 | links-external | weekly and on dispatch | weekly and on dispatch (static pages) | weekly and on dispatch (production with sources) |
 | lighthouse | PRs on site paths, push to `main`, dispatch | unchanged | weekly and on dispatch, the dispatch also before a deploy, production pages, after `build` (operator decision 2026-11-18, part 6; a record-only PR was never path-triggered) |
 | Pages artifact (`deploy.yml`) | push to `main`, PRs that change it | removed (PR C) | none until M6: removed in PR E. It uploaded an artifact nothing read while Pages is off, after a third identical `check.sh` run; M6 adds the deploy workflow |
 | pin rule; records-repo layout and workflow rules | — | — | every run (new); from PR E also the byte identity of the three workflows with the templates, and no other workflow |
+
+Records mode runs `sitecheck reflow` with `--no-region-cells` (Replikanti/interviewscam#74, 2026-12-01): a record is text, every stylesheet, script and template is pinned in the public repo, whose `check` runs the seven more cells on the fixture pages of every template, and on a report page they would add about 13 s (inferred from the fixture build) to the 2.5 s a page of Numbers, more than the 2 billed minutes it plans; so the cost to the private repo is 0.
 | public-tree guard | — | every run (new) | on the pinned tree |
 
 ### 2. Fresh public history
