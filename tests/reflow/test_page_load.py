@@ -1,12 +1,18 @@
-"""What the reflow check says about a page it ran a script on too early, in
-tools/sitecheck.py (Replikanti/interviewscam#48).
+"""The load every reflow page waits for, and what the check says about a
+page it ran a script on too early, in tools/sitecheck.py
+(Replikanti/interviewscam#48).
 
-Why it exists: three messages of reflow case (8) came back from CI without
-the facts that tell their causes apart (a page script that throws, a first
-focus that fetches nothing, a submit that never reaches the form). The cases
-here hold the facts the messages print: the script's name, the error, its
-position and the page it ran on, and how far Home was when the setup and the
-focus script ran.
+Why it exists: the load was the first Page.loadEventFired after the
+navigate, whichever document fired it. After a hand-over to /a-z/ that was
+now and then the event of /a-z/, so case (8) ran its scripts on a Home that
+was still parsing: a page script threw, a first focus fetched nothing, a
+submit never reached the form. No row of reflow-search can pin that (no
+tree edit makes the order of two documents' events certain), so PageLoad
+holds it on the real DevTools client and canned messages: the load that
+ends the wait is the one of the navigation's own frame and loader.
+SearchHome holds the refusal of a Home that is not complete, on every open,
+and the facts about Home that two findings print; PageScriptError what the
+message of a throwing page script says.
 
 Run by `bash tools/selftest.sh` (suite `reflow-isolation`, which discovers
 tests/reflow) as python3 -I -B -m unittest, locally and in CI, without a
@@ -14,6 +20,8 @@ browser. The reflow-search rows pin what Chrome does.
 """
 
 import importlib.util
+import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -85,24 +93,21 @@ class PageScriptError(unittest.TestCase):
 
     def test_page_unreadable(self):
         for page in (UNREADABLE, {"exceptionDetails": {"text": "Uncaught"}}):
-            with self.subTest(page=page):
-                self.assertTrue(self.message(thrown(), page).endswith(
-                    " at line 5, column 11 (page ?)"))
+            self.assertTrue(self.message(thrown(), page).endswith(
+                " at line 5, column 11 (page ?)"))
 
     def test_without_description(self):
         for exception in (None, {}, {"description": ""}, {"description": 7}):
-            with self.subTest(exception=exception):
-                self.assertEqual(
-                    self.message(thrown(exception=exception)),
-                    "reflow: a page script failed on public/index.html: Uncaught "
-                    "at line 5, column 11 (page '/ loading')")
+            self.assertEqual(
+                self.message(thrown(exception=exception)),
+                "reflow: a page script failed on public/index.html: Uncaught "
+                "at line 5, column 11 (page '/ loading')")
 
     def test_without_position(self):
         for changes in ({"lineNumber": None}, {"columnNumber": None}, {"lineNumber": "4"},
                         {"columnNumber": "10"}):
-            with self.subTest(changes=changes):
-                self.assertTrue(self.message(thrown(**changes)).endswith(
-                    "'TypeError: no focus' at line ? (page '/ loading')"))
+            self.assertTrue(self.message(thrown(**changes)).endswith(
+                "'TypeError: no focus' at line ? (page '/ loading')"))
 
     def test_description_defanged(self):
         live = "ht" + "tps://app.example/join"
@@ -213,6 +218,24 @@ def run_case(setups, focus, feed=True, leaves=0):
 class SearchHome(unittest.TestCase):
     FOCUS = {"focused": True, "hasFocus": False, "ready": "complete"}
 
+    def test_home_not_complete_is_refused(self):
+        bare = home()
+        del bare["ready"]
+        for setup, shown in ((home("loading"), "'loading'"),
+                             (home("interactive"), "'interactive'"), (bare, "'None'")):
+            with self.assertRaises(sitecheck.UsageError) as caught:
+                run_case([setup], self.FOCUS)
+            self.assertIn(f"reflow: case (8) Home was {shown} (page '/') when its load "
+                          "had ended; ", str(caught.exception))
+
+    def test_every_open_is_checked(self):
+        # leaves=1: the open after a hand-over; 0: the open of the double
+        # submit, after the last query.
+        for leaves in (1, 0):
+            with self.assertRaises(sitecheck.UsageError) as caught:
+                run_case([home(), home("interactive")], self.FOCUS, leaves=leaves)
+            self.assertIn("Home was 'interactive' (page '/')", str(caught.exception))
+
     def one(self, findings, text):
         found = [f for f in findings.items if text in f]
         self.assertEqual(len(found), 1, findings.items[:3])
@@ -231,6 +254,92 @@ class SearchHome(unittest.TestCase):
         self.assertTrue(self.one(findings, "the submit never reached the form").endswith(
             "the later queries are not run (Home was 'complete' at setup, form not seen; "
             "'hxxps://a[.]example' at the focus, document.hasFocus() true)"), findings.items[0])
+
+
+def own(frame="f1", loader="l2", name="load", session=SESSION):
+    """The lifecycle event of the navigation, or of another one's."""
+    return {"method": "Page.lifecycleEvent", "sessionId": session,
+            "params": {"frameId": frame, "loaderId": loader, "name": name, "timestamp": 1}}
+
+
+class PageLoad(unittest.TestCase):
+    REPLY = {"id": 1, "result": {"frameId": "f1", "loaderId": "l2"}}
+
+    def setUp(self):
+        read_fd, self.to_client = os.pipe()
+        self.from_client, write_fd = os.pipe()
+        self.tools = sitecheck.DevTools(write_fd, read_fd)
+        self.addCleanup(self.tools.close)
+        self.addCleanup(os.close, self.to_client)
+        self.addCleanup(os.close, self.from_client)
+
+    def run_load(self, *messages):
+        """page_load on the messages, all in the pipe before it starts."""
+        for message in messages:
+            os.write(self.to_client, json.dumps(message).encode() + b"\0")
+        with mock.patch.object(sitecheck, "REFLOW_TIMEOUT", 0.05):
+            return sitecheck.page_load(self.tools, SESSION, ORIGIN + "/")
+
+    def no_load(self, *messages):
+        with self.assertRaises(sitecheck.NoAnswerError):
+            self.run_load(*messages)
+
+    def ignored(self, event):
+        """event does not end the wait, and the own load after it does."""
+        self.no_load(self.REPLY, event)
+        self.assertEqual(self.tools.events, [event])
+        reply = dict(self.REPLY, id=2)
+        self.assertIsNone(self.run_load(reply, event, own()))
+        self.assertEqual(self.tools.events, [event])
+
+    def test_stale_load_event_does_not_end_the_wait(self):
+        stale = [{"method": "Page.loadEventFired", "sessionId": SESSION,
+                  "params": {"timestamp": 1}}, own(loader="l1")]
+        self.no_load(*stale, self.REPLY)
+        self.assertIsNone(self.run_load(*stale, dict(self.REPLY, id=2), own()))
+        self.assertEqual(self.tools.events, stale)
+
+    def test_own_load_event_before_the_reply_counts(self):
+        self.assertIsNone(self.run_load(own(), self.REPLY))
+        self.assertEqual(self.tools.events, [])
+        sent = json.loads(os.read(self.from_client, 1 << 16).rstrip(b"\0"))
+        self.assertEqual((sent["method"], sent["params"], sent["sessionId"]),
+                         ("Page.navigate", {"url": ORIGIN + "/"}, SESSION))
+
+    def test_other_name_does_not_end_the_wait(self):
+        self.ignored(own(name="DOMContentLoaded"))
+
+    def test_other_frame_does_not_end_the_wait(self):
+        self.ignored(own(frame="f2"))
+
+    def test_other_loader_does_not_end_the_wait(self):
+        self.ignored(own(loader="l1"))
+
+    def test_other_session_does_not_end_the_wait(self):
+        self.ignored(own(session="other"))
+
+    def test_error_text_returned_without_wait(self):
+        reply = {"id": 1, "result": {"frameId": "f1", "loaderId": "l2",
+                                     "errorText": "net::ERR_ABORTED"}}
+        self.assertEqual(self.run_load(reply), "net::ERR_ABORTED")
+        self.assertEqual(self.run_load({"id": 2, "result": {"frameId": "f1", "errorText": "x"}}),
+                         "x")
+
+    def test_reply_without_loader_id_refused(self):
+        for n, extra in enumerate(({}, {"loaderId": ""}), 1):
+            with self.assertRaises(sitecheck.UsageError) as caught:
+                self.run_load({"id": n, "result": {"frameId": "f1", **extra}},
+                              own(), own(loader=""))
+            self.assertNotIsInstance(caught.exception, sitecheck.NoAnswerError)
+            self.assertIn("no loaderId", str(caught.exception))
+
+    def test_events_before_the_navigation_are_dropped(self):
+        self.tools.events.append(own())
+        self.no_load(self.REPLY)
+        self.assertEqual(self.tools.events, [])
+
+    def test_no_load_event_is_no_answer(self):
+        self.no_load(self.REPLY)
 
 
 if __name__ == "__main__":

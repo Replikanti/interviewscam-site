@@ -16869,12 +16869,16 @@ class DevTools:
         ticks = [start + budget * k / REFLOW_PROBES for k in range(1, REFLOW_PROBES)]
         return self._answer("Browser.getVersion", budget, ticks, on_wait)
 
-    def wait_event(self, method, session):
+    def wait_event(self, method, session, want=None):
+        """The next event of method in session; with want (a dict) the next
+        one whose params hold every item of it. Other events stay."""
         self.sent_at = time.monotonic()
         deadline = time.monotonic() + REFLOW_TIMEOUT
         while True:
             for event in self.events:
-                if event.get("method") == method and event.get("sessionId") == session:
+                params = event.get("params") or {}
+                if event.get("method") == method and event.get("sessionId") == session \
+                        and all(params.get(key) == value for key, value in (want or {}).items()):
                     self.events.remove(event)
                     return event
             reply = self._read(deadline, REFLOW_TIMEOUT)
@@ -17093,6 +17097,28 @@ def reflow_pages(public):
 # insecure context), because copy.js changes no style before it reveals.
 REFLOW_STATES = ("with the script running", "with the script blocked",
                  "with scripting off")
+
+
+def page_load(tools, session, url):
+    """Navigate the page to url and wait for that navigation's own load: the
+    error text of a failed navigation, else None once Chrome reports the
+    lifecycle event load of exactly the frame and the loader Page.navigate
+    answered with (cmd_reflow turns the events on). Page.loadEventFired says
+    nothing of its document, so the late one of the page before (case (8)
+    opens Home while /a-z/ still loads) passed for the new page's, and the
+    page scripts ran on a page that was still parsing
+    (Replikanti/interviewscam#48, ADR-0005 part 6). No reply without a
+    loader (a navigation within the document) is waited on: exit 2."""
+    tools.events.clear()
+    nav = tools.send("Page.navigate", {"url": url}, session=session)
+    if nav.get("errorText"):
+        return nav["errorText"]
+    if not nav.get("loaderId"):
+        raise UsageError(f"reflow: Page.navigate to {show(url)} answered with no loaderId, "
+                         "so its load cannot be told from another one's")
+    tools.wait_event("Page.lifecycleEvent", session, {
+        "frameId": nav.get("frameId"), "loaderId": nav["loaderId"], "name": "load"})
+    return None
 
 
 def page_script_error(tools, session, details):
@@ -19006,6 +19032,13 @@ def search_case(tools, session, findings, public, origin, load):
         setup = reflow_value(tools, session, SEARCH_SETUP_SCRIPT % {
             "marker": marker, "ids": json.dumps(ids)}, where, "SEARCH_SETUP_SCRIPT")
         seen_home["setup"] = setup
+        # Fails closed, with no wait and no second try: a load that ends
+        # before Home is complete is the check's own error
+        # (Replikanti/interviewscam#48).
+        if setup.get("ready") != "complete":
+            raise UsageError(f"reflow: case (8) Home was {show(setup.get('ready'))} (page "
+                             f"{show(setup.get('path'))}) when its load had ended; the page "
+                             "scripts of the search must not run before it is complete")
         return setup
 
     def state():
@@ -19372,6 +19405,8 @@ def cmd_reflow(args):
         session = tools.send("Target.attachToTarget",
                              {"targetId": target, "flatten": True})["sessionId"]
         tools.send("Page.enable", session=session)
+        # What load (page_load) waits for.
+        tools.send("Page.setLifecycleEventsEnabled", {"enabled": True}, session=session)
         # Cases (6) and (7) (M3 PR 10): the DOM and CSS domains read the
         # tree and computed styles without running page script, so they
         # work with scripting off too; focus emulation lets a headless page
@@ -19386,13 +19421,7 @@ def cmd_reflow(args):
         script = REFLOW_SCRIPT % {"width": REFLOW_WIDTH, "limit": REFLOW_NAMED,
                                   "exempt": json.dumps(VISUALLY_HIDDEN),
                                   "eps": json.dumps(REFLOW_EPSILON)}
-        def load(url):
-            tools.events.clear()
-            nav = tools.send("Page.navigate", {"url": url}, session=session)
-            if nav.get("errorText"):
-                return nav["errorText"]
-            tools.wait_event("Page.loadEventFired", session)
-            return None
+        load = functools.partial(page_load, tools, session)
 
         def copy_state(where, state, first):
             """Case (6) in one state, per class of REFLOW_HIDDEN: every
