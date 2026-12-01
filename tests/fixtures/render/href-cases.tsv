@@ -1,0 +1,222 @@
+# render rule 7 on the closed link forms (Replikanti/interviewscam#50, ADR-0004
+# part 9), one row per refused form, on a copy of
+# render/pass-internal-link-forms (search_cases_runner in tools/selftest.sh),
+# and the lookup-service read of rule 7 (Replikanti/interviewscam#72). Row
+# families: spelling- (the own host percent-encoded, with a fullwidth letter
+# or with U+3002, raw and as Goldmark percent-encodes it, on Home and on a
+# section page, outside and in a list item), form- (no closed form), char-
+# (a character outside LINK_URL_CHARS), host- (no plain host name), own- and
+# intake- (the site's own host, own-pages- its GitHub Pages host), frag-,
+# path-, seg- and file- (an own path or fragment), target-<tag>-<attr> (one
+# per pair of NAV_TARGET_ATTRS),
+# lookup- (with one lookup-host-<host> per member of LOOKUP_SERVICE_HOSTS),
+# pass- and reader- (what the rules 3, 6 and 10 read). render-href/coverage
+# takes both member sets from the code. COUNT=2 and COUNT=3 rows count the
+# finding of another rule on the same markup (rules 6, 10 and 20, and the two
+# rule 7 findings of a lookup URL in no closed form). Columns:
+# name, file, find, replace, expect (PASS, COUNT=<n> <text> or <text>),
+# then optional find and replace pairs. Every find string occurs exactly
+# once in its file; \u{XXXX} is that code point, \t a tab and \n a newline.
+spelling-percent-dot-home	public/index.html	<section aria-labelledby="latest">	<p>See <a href="https://interviewscam%2Ecom/reports/example-abused-company/">Example Abused Company</a>.</p><section aria-labelledby="latest">	COUNT=1 has the host
+spelling-percent-dot-home-item	public/index.html	<section aria-labelledby="latest">	<ul><li><a href="https://interviewscam%2Ecom/reports/example-abused-company/">Example Abused Company</a></li></ul><section aria-labelledby="latest">	COUNT=1 has the host
+spelling-percent-dot-section	public/reports/index.html	<ul class="record-list">	<p>See <a href="https://interviewscam%2Ecom/reports/example-abused-company/">Example Abused Company</a>.</p><ul class="record-list">	COUNT=1 has the host
+spelling-percent-dot-section-item	public/reports/index.html	<ul class="record-list">	<ul><li><a href="https://interviewscam%2Ecom/reports/example-abused-company/">Example Abused Company</a></li></ul><ul class="record-list">	COUNT=1 has the host
+spelling-fullwidth-home	public/index.html	<section aria-labelledby="latest">	<p>See <a href="https://\u{FF49}nterviewscam.com/reports/example-abused-company/">Example Abused Company</a>.</p><section aria-labelledby="latest">	COUNT=1 in its address
+spelling-fullwidth-home-item	public/index.html	<section aria-labelledby="latest">	<ul><li><a href="https://\u{FF49}nterviewscam.com/reports/example-abused-company/">Example Abused Company</a></li></ul><section aria-labelledby="latest">	COUNT=1 in its address
+spelling-fullwidth-section	public/reports/index.html	<ul class="record-list">	<p>See <a href="https://\u{FF49}nterviewscam.com/reports/example-abused-company/">Example Abused Company</a>.</p><ul class="record-list">	COUNT=1 in its address
+spelling-fullwidth-section-item	public/reports/index.html	<ul class="record-list">	<ul><li><a href="https://\u{FF49}nterviewscam.com/reports/example-abused-company/">Example Abused Company</a></li></ul><ul class="record-list">	COUNT=1 in its address
+spelling-fullwidth-percent-home	public/index.html	<section aria-labelledby="latest">	<p>See <a href="https://%EF%BD%89nterviewscam.com/reports/example-abused-company/">Example Abused Company</a>.</p><section aria-labelledby="latest">	COUNT=1 has the host
+spelling-fullwidth-percent-home-item	public/index.html	<section aria-labelledby="latest">	<ul><li><a href="https://%EF%BD%89nterviewscam.com/reports/example-abused-company/">Example Abused Company</a></li></ul><section aria-labelledby="latest">	COUNT=1 has the host
+spelling-fullwidth-percent-section	public/reports/index.html	<ul class="record-list">	<p>See <a href="https://%EF%BD%89nterviewscam.com/reports/example-abused-company/">Example Abused Company</a>.</p><ul class="record-list">	COUNT=1 has the host
+spelling-fullwidth-percent-section-item	public/reports/index.html	<ul class="record-list">	<ul><li><a href="https://%EF%BD%89nterviewscam.com/reports/example-abused-company/">Example Abused Company</a></li></ul><ul class="record-list">	COUNT=1 has the host
+spelling-ideographic-dot-home	public/index.html	<section aria-labelledby="latest">	<p>See <a href="https://interviewscam\u{3002}com/reports/example-abused-company/">Example Abused Company</a>.</p><section aria-labelledby="latest">	COUNT=1 in its address
+spelling-ideographic-dot-home-item	public/index.html	<section aria-labelledby="latest">	<ul><li><a href="https://interviewscam\u{3002}com/reports/example-abused-company/">Example Abused Company</a></li></ul><section aria-labelledby="latest">	COUNT=1 in its address
+spelling-ideographic-dot-section	public/reports/index.html	<ul class="record-list">	<p>See <a href="https://interviewscam\u{3002}com/reports/example-abused-company/">Example Abused Company</a>.</p><ul class="record-list">	COUNT=1 in its address
+spelling-ideographic-dot-section-item	public/reports/index.html	<ul class="record-list">	<ul><li><a href="https://interviewscam\u{3002}com/reports/example-abused-company/">Example Abused Company</a></li></ul><ul class="record-list">	COUNT=1 in its address
+spelling-ideographic-dot-percent-home	public/index.html	<section aria-labelledby="latest">	<p>See <a href="https://interviewscam%E3%80%82com/reports/example-abused-company/">Example Abused Company</a>.</p><section aria-labelledby="latest">	COUNT=1 has the host
+spelling-ideographic-dot-percent-home-item	public/index.html	<section aria-labelledby="latest">	<ul><li><a href="https://interviewscam%E3%80%82com/reports/example-abused-company/">Example Abused Company</a></li></ul><section aria-labelledby="latest">	COUNT=1 has the host
+spelling-ideographic-dot-percent-section	public/reports/index.html	<ul class="record-list">	<p>See <a href="https://interviewscam%E3%80%82com/reports/example-abused-company/">Example Abused Company</a>.</p><ul class="record-list">	COUNT=1 has the host
+spelling-ideographic-dot-percent-section-item	public/reports/index.html	<ul class="record-list">	<ul><li><a href="https://interviewscam%E3%80%82com/reports/example-abused-company/">Example Abused Company</a></li></ul><ul class="record-list">	COUNT=1 has the host
+form-empty	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href=".">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-dot-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="./">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-dot-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="../">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-relative	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-relative-file	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="feed.json">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-query-only	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="?q=1">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-leading-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href=" /about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-leading-tab	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="\t/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-leading-c0	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="\u{0001}/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-http-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="http://interviewscam.com/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-http-other	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="http://vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-scheme-case	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="HTTPS://vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-https-one-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https:/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-https-slashless	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https:about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-http-slashless-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="http:interviewscam.com/x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-http-one-slash-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="http:/interviewscam.com/x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-backslashes-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="\\interviewscam.com\about\">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-ftp	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="ftp://vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-other-scheme	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="foo:interviewscam.com/x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-tel	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="tel:+1">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-external-leading-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href=" https://vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+char-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a b">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-trailing-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/ ">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-tab	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\tb">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-newline	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\nb">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-c0	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\u{0001}">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-del	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\u{007F}b">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-backslash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\b">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-backslash-host	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example\x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-nonascii-path	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/\u{00E9}">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-soft-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviews\u{00AD}cam.com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-zero-width	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam\u{200B}.com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-fullwidth-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam\u{FF0E}com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-halfwidth-ideographic-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam\u{FF61}com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-long-s	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interview\u{017F}cam.com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-kelvin	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor\u{212A}.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-fullwidth-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com\u{FF0F}about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+host-none	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-empty	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https:///about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-one-label	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://localhost/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-upper	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://Vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-upper-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://INTERVIEWSCAM.com/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-trailing-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example./">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-trailing-dot-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com./about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-userinfo-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://x@interviewscam.com/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-userinfo-other	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com@vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-port	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example:8443/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-port-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com:443/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-percent-letter	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://%69nterviewscam.com/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-percent-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com%2Fx.vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-double-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor..example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-leading-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://.vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-leading-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://-vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-trailing-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor-.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-ace-ascii	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://xn--interviewscam-.com/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-underscore	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://ven_dor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-ipv4	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://1.2.3.4/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-ipv4-hex	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://1.0x7f/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-ipv4-number	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://16909060/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-ipv6	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://[::1]/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+host-digit-tld	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.1example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+own-bare	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-root	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-page	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-query	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com?x=1">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-fragment	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com#top">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-www	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://www.interviewscam.com/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-intake	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://intake.interviewscam.com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-intake-action-link	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://intake.interviewscam.com/submit">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+own-pages-bare	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-report	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io/interviewscam/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-report-home	public/index.html	<section aria-labelledby="latest">	<p>See <a href="https://replikanti.github.io/interviewscam/reports/example-abused-company/">x</a>.</p><section aria-labelledby="latest">	COUNT=1 names the site's GitHub Pages host
+own-pages-code-repo	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io/interviewscam-site/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-file	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io/interviewscam/files/setup.exe">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-query	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io?x=1">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+own-pages-subdomain	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://www.replikanti.github.io/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 names the site's GitHub Pages host
+frag-empty	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-upper	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#Main">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-percent	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#main%20">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#main main">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-double	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#main#x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-leading-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#-main">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-trailing-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#main-">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-double-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#a--b">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-underscore	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#ma_in">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-text-directive	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#:~:text=x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-nonascii	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#m\u{00E4}in">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-zero-width	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#main\u{200B}">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-newline	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#main\n">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-page-empty	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/#">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+frag-page-upper	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/#Top">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the fragment
+path-semicolon-file	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/files/;">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-semicolon-param	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/;x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-percent-letter	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/%72eports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-percent-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about%2F">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-percent-dots	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/%2e%2e/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-query	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/reports/?q=a">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-query-empty	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/?">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-backslash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/methodology\">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-backslash-host	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/\interviewscam.com/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-upper	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/About/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-underscore	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a_b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-tilde	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a~b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-colon	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a:b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-trailing-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/ ">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-tab	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a\tb/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-newline	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/\n">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-nonascii	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/\u{00E4}bout/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-ideographic-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about\u{3002}/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-fullwidth-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about\u{FF0F}">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+path-zero-width	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about\u{200B}/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+seg-double-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="//">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-protocol-relative	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="//about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-protocol-relative-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="//interviewscam.com/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-protocol-relative-file	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="//vendor.example">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-empty-last	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about//">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-empty-middle	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/reports//example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/./">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-dot-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/../">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-dot-dot-middle	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/../">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-hidden	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/.well-known/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-dotted	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a.b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-feed-dir	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/feed.json/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-leading-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/-about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-trailing-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about-/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+seg-double-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a--b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 holds the path segment
+file-exe	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/files/setup.exe">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 points to the file
+file-page-without-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/reports/example-abused-company">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 points to the file
+file-index	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/about/index.html">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 points to the file
+file-not-found	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/404.html">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 points to the file
+file-feed-fragment	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/feed.json#x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 points to the file
+file-feed-lookalike	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/feed.jsonx">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 points to the file
+file-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/x/.">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 points to the file
+file-dot-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/x/..">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 points to the file
+path-tab-entity	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/a&Tab;b/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its path
+spelling-ideographic-dot-entity	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam&#12290;com/reports/example-abused-company/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+target-a-href	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/files/;">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 rule 7: the link '/files/;' holds ';'
+target-a-xlink:href	public/about/index.html	<p>A fixture page without records.</p>	<p><a xlink:href="/files/;">x</a></p><p>A fixture page without records.</p>	COUNT=2 rule 7: the link '/files/;' holds ';'
+target-area-href	public/about/index.html	<p>A fixture page without records.</p>	<map name="m"><area href="/files/;" alt="x"></map><p>A fixture page without records.</p>	COUNT=3 rule 7: the link '/files/;' holds ';'
+target-area-xlink:href	public/about/index.html	<p>A fixture page without records.</p>	<map name="m"><area xlink:href="/files/;" alt="x"></map><p>A fixture page without records.</p>	COUNT=3 rule 7: the link '/files/;' holds ';'
+target-form-action	public/about/index.html	<p>A fixture page without records.</p>	<form action="/files/;"></form><p>A fixture page without records.</p>	COUNT=1 rule 7: the link '/files/;' holds ';'
+target-button-formaction	public/about/index.html	<p>A fixture page without records.</p>	<p><button formaction="/files/;">x</button></p><p>A fixture page without records.</p>	COUNT=2 rule 7: the link '/files/;' holds ';'
+target-input-formaction	public/about/index.html	<p>A fixture page without records.</p>	<p><input formaction="/files/;"></p><p>A fixture page without records.</p>	COUNT=2 rule 7: the link '/files/;' holds ';'
+intake-action-query	public/about/index.html	<p>A fixture page without records.</p>	<form action="https://intake.interviewscam.com/submit?x"></form><p>A fixture page without records.</p>	COUNT=1 names the site's own host
+lookup-slashless	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="http:bazaar.abuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-single-slash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="http:/bazaar.abuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-percent-host	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://bazaar%2Eabuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-percent-letter	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://b%61zaar.abuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-fullwidth-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://bazaar.abuse\u{FF0E}ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-ideographic-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://bazaar\u{3002}abuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-protocol-relative	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="//bazaar.abuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-backslashes	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https:\\bazaar.abuse.ch\download\x\">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-userinfo	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://x@bazaar.abuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-port	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://bazaar.abuse.ch:443/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-trailing-dot	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://bazaar.abuse.ch./download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-case	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://Bazaar.Abuse.CH/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-tab	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://bazaar.ab\tuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-host-abuse.ch	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://abuse.ch/x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is on a lookup service but is not a lookup page of a hash
+lookup-host-virustotal.com	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://virustotal.com/x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is on a lookup service but is not a lookup page of a hash
+lookup-subdomain	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://bazaar.abuse.ch/download/x/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is on a lookup service but is not a lookup page of a hash
+lookup-page-suffix	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://bazaar.abuse.ch/sample/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is on a lookup service but is not a lookup page of a hash
+lookup-image-slashless	public/about/index.html	<p>A fixture page without records.</p>	<p><img alt="x" src="http:bazaar.abuse.ch/download/x/"></p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-image-single-slash	public/about/index.html	<p>A fixture page without records.</p>	<p><img alt="x" src="http:/bazaar.abuse.ch/download/x/"></p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-image-percent-host	public/about/index.html	<p>A fixture page without records.</p>	<p><img alt="x" src="https://bazaar%2Eabuse.ch/download/x/"></p><p>A fixture page without records.</p>	COUNT=2 is on a lookup service but is not a lookup page of a hash
+lookup-relative	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="abuse.ch/x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+lookup-userinfo-other-host	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://abuse.ch@vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 has the host
+lookup-other-scheme	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="foo:abuse.ch/x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+lookup-lookalike-suffix	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://notabuse.ch/x">x</a>.</p><p>A fixture page without records.</p>	PASS
+lookup-in-path	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/abuse.ch/x">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-intake-action	public/about/index.html	<p>A fixture page without records.</p>	<form action="https://intake.interviewscam.com/submit"></form><p>A fixture page without records.</p>	PASS
+pass-own-host-suffix	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://notinterviewscam.com/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-own-host-as-label	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://interviewscam.com.example/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-host-suffix	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://notreplikanti.github.io/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-host-hyphen	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://not-replikanti.github.io/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-host-as-label	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://replikanti.github.io.example/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-other-account	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.github.io/">x</a>.</p><p>A fixture page without records.</p>	PASS
+pass-pages-in-path	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/replikanti.github.io/">x</a>.</p><p>A fixture page without records.</p>	PASS
+reader-rule10-home	public/index.html	<a href="/campaigns/example-campaign-family/">	<a href="https://interviewscam.com/campaigns/example-campaign-family/">	COUNT=2 rule 10: Home does not link the campaign
+reader-rule6-campaign-line	public/reports/example-abused-company/index.html	<a href="/campaigns/example-campaign-family/">	<a href="/campaigns/example-campaign-family/?x">	COUNT=2 rule 6: the campaign line does not link
+reader-rule3-fragment	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="/reports/example-abused-company/#x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 rule 3: the link to /reports/example-abused-company/ sits in no list item
+reader-rule3-own-page	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="#x">x</a>.</p><p>A fixture page without records.</p>	PASS

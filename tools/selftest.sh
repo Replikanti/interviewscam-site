@@ -4348,6 +4348,97 @@ else:
 PY
 }
 
+# href_coverage <sitecheck.py> <href cases table> [drop]
+# (Replikanti/interviewscam#50): tests/fixtures/render/href-cases.tsv has a
+# row target-<tag>-<attr> for every pair of NAV_TARGET_ATTRS and a row
+# lookup-host-<host> for every member of LOOKUP_SERVICE_HOSTS, both sets
+# taken from the code; a member left without a row, or an empty set, fails
+# render-href/coverage. With drop, that row is left out of the table first,
+# so the line must fail (the negative proof). -B: no tools/__pycache__.
+href_coverage() {
+  python3 -I -B - "$1" "$2" "${3:-}" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("sitecheck", sys.argv[1])
+sitecheck = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sitecheck)
+drop = sys.argv[3]
+names = {line.split("\t", 1)[0] for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines()
+         if line and not line.startswith("#")} - {drop}
+pairs = {f"target-{tag}-{attr}" for tag, attrs in sitecheck.NAV_TARGET_ATTRS.items() for attr in attrs}
+hosts = {f"lookup-host-{host}" for host in sitecheck.LOOKUP_SERVICE_HOSTS}
+missing = sorted((pairs | hosts) - names)
+if not pairs or not hosts:
+    print("FAIL render-href/coverage: NAV_TARGET_ATTRS or LOOKUP_SERVICE_HOSTS is empty")
+elif missing:
+    print(f"FAIL render-href/coverage: {len(missing)} member(s) without a row: " + ", ".join(missing))
+else:
+    print(f"ok   render-href/coverage ({len(pairs | hosts)} member rows)")
+PY
+}
+
+# href_url_parsers <tools dir> (Replikanti/interviewscam#50): every use of
+# the URL-reading functions of urllib.parse in the *.py files of that
+# directory, per enclosing function, equals the closed table below, and no
+# file imports names from urllib or urllib.parse. The reason: these
+# functions do not read a URL as a browser does and their answer changes
+# between Python versions, so a new use is decided here, with its reader in
+# the table of the pull request that adds it, never by accident. A use is
+# any name or attribute with one of the nine names, whatever it hangs on.
+href_url_parsers() {
+  python3 -I -B - "$1" <<'PY'
+import ast
+import collections
+import sys
+from pathlib import Path
+
+PARSERS = {"urljoin", "urlsplit", "urlparse", "urldefrag", "unquote", "unquote_plus",
+           "unquote_to_bytes", "parse_qs", "parse_qsl"}
+WANT = {
+    ("intake.py", "Api.call", "urlsplit"): 1,
+    ("intake.py", "live_post", "urlsplit"): 1,
+    ("sitecheck.py", "<module>", "urlsplit"): 1,  # OWN_HOST
+    ("sitecheck.py", "percent_decode", "unquote"): 1,
+    ("sitecheck.py", "cmd_site", "unquote"): 4,
+    ("sitecheck.py", "page_value_texts", "unquote"): 1,
+    ("sitecheck.py", "percent_decodings", "unquote"): 1,
+    ("sitecheck.py", "oracle_index", "urlsplit"): 1,
+    ("sitecheck.py", "search_case.feed_requested", "urlsplit"): 1,
+    ("sitecheck.py", "url_origin", "urlsplit"): 1,
+    ("sitecheck.py", "cmd_lighthouse", "urlsplit"): 1,
+}
+uses, problems = collections.Counter(), []
+
+
+def read(name, item, where):
+    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        where = (*where, item.name)
+    if isinstance(item, ast.ImportFrom) and (item.module or "").split(".")[0] == "urllib":
+        problems.append(f"{name} imports names from {item.module}")
+    used = item.attr if isinstance(item, ast.Attribute) else getattr(item, "id", None)
+    if used in PARSERS:
+        uses[(name, ".".join(where) or "<module>", used)] += 1
+    for child in ast.iter_child_nodes(item):
+        read(name, child, where)
+
+
+files = sorted(Path(sys.argv[1]).glob("*.py"))
+for path in files:
+    read(path.name, ast.parse(path.read_text(encoding="utf-8")), ())
+for key in sorted(uses.keys() | WANT.keys()):
+    if uses[key] != WANT.get(key, 0):
+        problems.append(f"{key[0]} {key[1]}: {uses[key]} use(s) of {key[2]}, "
+                        f"the table has {WANT.get(key, 0)}")
+if problems or not files:
+    print("FAIL render-href/url-parsers: " + ("; ".join(problems) or "no file read"))
+else:
+    print(f"ok   render-href/url-parsers ({len(files)} files, {len(WANT)} entries, "
+          f"{sum(WANT.values())} uses)")
+PY
+}
+
 # confusables_runner <sitecheck.py> <render base case> <schema dir>
 # (Replikanti/interviewscam#28, ADR-0004 Numbers): the vendored
 # confusables data and the look-alike readings, through importlib, from
@@ -9365,6 +9456,150 @@ PY
         fi
       fi
       rm -rf "$feed_tmp"
+    done
+  fi
+
+  if selftest_wants render-href; then
+    # render-href/<row> (Replikanti/interviewscam#50 and #72): render rule 7
+    # on the closed link forms and its lookup-service read, row by row from
+    # tests/fixtures/render/href-cases.tsv on a copy of
+    # render/pass-internal-link-forms (search_cases_runner above); then
+    # render-href/coverage (href_coverage above) and its negative proof;
+    # render-href/ascii and render-href/targets, link_target itself, per
+    # character and per form (the expected sets are literals here, not the
+    # code's constants); and render-href/url-parsers (href_url_parsers
+    # above) with its negative proof.
+    search_cases_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
+      "$FIXTURES/render/href-cases.tsv" "$FIXTURES/render/pass-internal-link-forms" \
+      "$SELFTEST_ROOT/schema" render-href >"$out" 2>&1
+    {
+      href_coverage "$SELFTEST_ROOT/tools/sitecheck.py" "$FIXTURES/render/href-cases.tsv"
+      href_url_parsers "$SELFTEST_ROOT/tools"
+      python3 -I -B - "$SELFTEST_ROOT/tools/sitecheck.py" <<'PY'
+import importlib.util
+import sys
+import unicodedata
+
+spec = importlib.util.spec_from_file_location("sitecheck", sys.argv[1])
+sc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sc)
+LOWER = "abcdefghijklmnopqrstuvwxyz0123456789"
+PRINTABLE = "".join(map(chr, range(0x21, 0x7F)))
+# Place, the href with c in it, and the ASCII characters it accepts there.
+PLACES = (("path", "/a{}b/", LOWER + "-/"),
+          ("fragment", "#a{}b", LOWER + "-"),
+          # / ? and # end the host "ven", one label and so no host name.
+          ("host", "https://ven{}dor.example/", LOWER + "-."),
+          ("address", "https://vendor.example/a{}b", PRINTABLE.replace("\\", "")))
+
+
+def accepted(href):
+    return sc.link_target(href, "/p/")[1] is None
+
+
+bad = []
+for place, form, want in PLACES:
+    got = {chr(c) for c in range(0x80) if accepted(form.format(chr(c)))}
+    if got != set(want):
+        bad.append(f"{place}: {sorted(got ^ set(want))!r}")
+# The look-alikes: NFKC turns them into ASCII, or a browser drops them or
+# reads them as a dot (a full sweep of the code space takes 18 s).
+alike = [c for c in range(0x80, 0x110000) if not 0xD800 <= c <= 0xDFFF
+         and (c in sc.INVISIBLE or c in sc.TO_DOT
+              or unicodedata.normalize("NFKC", chr(c)).isascii())]
+bad += [f"{place}: U+{c:04X}" for c in alike for place, form, _ in PLACES
+        if accepted(form.format(chr(c)))]
+if bad or len(alike) < 1000:
+    print(f"FAIL render-href/ascii: {len(alike)} look-alikes; " + "; ".join(bad[:20]))
+else:
+    # No count: it depends on the Unicode version of this Python.
+    print(f"ok   render-href/ascii (128 ASCII characters in {len(PLACES)} places, "
+          "every look-alike refused in each)")
+bad = []
+for page in ("/", "/404.html"):
+    for href, want in (("#main", page), ("/", "/"), ("/reports/x/", "/reports/x/"),
+                       ("/before-your-call/#already-ran", "/before-your-call/"),
+                       ("/feed.json", "/feed.json"),
+                       ("https://vendor.example/a?b#c", None)):
+        if sc.link_target(href, page) != (want, None) or sc.site_path(href, page) != want:
+            bad.append(f"{href} on {page}: {sc.link_target(href, page)!r}, "
+                       f"{sc.site_path(href, page)!r}")
+    # A refused href is no link to any other rule (site_path None).
+    for href in ("", "/files/;", "../about/", "https://interviewscam.com/"):
+        if sc.link_target(href, page)[1] is None or sc.site_path(href, page) is not None:
+            bad.append(f"{href!r} on {page}: {sc.site_path(href, page)!r}, not refused")
+if bad:
+    print("FAIL render-href/targets: " + "; ".join(bad))
+else:
+    print("ok   render-href/targets (6 accepted and 4 refused hrefs on 2 pages)")
+PY
+    } >>"$out" 2>&1
+    sed -n '/^ok   \|^FAIL /p; /^     | /p' "$out"
+    n_passed=$((n_passed + $(grep -c '^ok   ' "$out")))
+    n_failed=$((n_failed + $(grep -c '^FAIL ' "$out")))
+    local href_line href_unfinished=""
+    for href_line in table coverage ascii targets url-parsers; do
+      grep -qE "^(ok   |FAIL )render-href/$href_line" "$out" || href_unfinished+=" $href_line"
+    done
+    if [[ -n "$href_unfinished" ]]; then
+      echo "FAIL render-href: the runner did not finish, no line for$href_unfinished; output:"
+      sed 's/^/     | /' "$out"
+      n_failed=$((n_failed + 1))
+    fi
+    local href_drop
+    for href_drop in target-input-formaction lookup-host-abuse.ch; do
+      href_coverage "$SELFTEST_ROOT/tools/sitecheck.py" "$FIXTURES/render/href-cases.tsv" \
+        "$href_drop" >"$out" 2>&1
+      if grep -q "^FAIL render-href/coverage: 1 member(s) without a row: $href_drop\$" "$out"; then
+        echo "ok   render-href/coverage-fails-on-missing-row ($href_drop)"
+        n_passed=$((n_passed + 1))
+      else
+        echo "FAIL render-href/coverage-fails-on-missing-row: without $href_drop the coverage line did not fail; output:"
+        sed 's/^/     | /' "$out"
+        n_failed=$((n_failed + 1))
+      fi
+    done
+    # Each set emptied, and each URL parser added, in a copy.
+    local href_set href_empty href_edit href_want href_tmp
+    for href_set in NAV_TARGET_ATTRS LOOKUP_SERVICE_HOSTS; do
+      href_empty="()"
+      [[ "$href_set" == NAV_TARGET_ATTRS ]] && href_empty="{}"
+      href_tmp="$(mktemp -d)"
+      { cat "$SELFTEST_ROOT/tools/sitecheck.py"; echo "$href_set = $href_empty"; } \
+        >"$href_tmp/sitecheck.py"
+      href_coverage "$href_tmp/sitecheck.py" "$FIXTURES/render/href-cases.tsv" >"$out" 2>&1
+      if grep -q '^FAIL render-href/coverage: NAV_TARGET_ATTRS or LOOKUP_SERVICE_HOSTS is empty$' "$out"; then
+        echo "ok   render-href/coverage-fails-on-empty-set ($href_set)"
+        n_passed=$((n_passed + 1))
+      else
+        echo "FAIL render-href/coverage-fails-on-empty-set: with $href_set empty the coverage line did not fail; output:"
+        sed 's/^/     | /' "$out"
+        n_failed=$((n_failed + 1))
+      fi
+      rm -rf "$href_tmp"
+    done
+    for href_edit in urljoin-in-site-path import-from; do
+      href_tmp="$(mktemp -d)"
+      cp "$SELFTEST_ROOT"/tools/*.py "$href_tmp/"
+      if [[ "$href_edit" == urljoin-in-site-path ]]; then
+        sed -i 's/^def site_path(href, page_path):$/&\n    urllib.parse.urljoin("", "")/' \
+          "$href_tmp/sitecheck.py"
+        href_want='sitecheck.py site_path: 1 use(s) of urljoin, the table has 0'
+      else
+        sed -i 's/^import urllib.parse$/&\nfrom urllib.parse import urljoin/' \
+          "$href_tmp/sitecheck.py"
+        href_want='sitecheck.py imports names from urllib.parse'
+      fi
+      href_url_parsers "$href_tmp" >"$out" 2>&1
+      if grep -qxF "FAIL render-href/url-parsers: $href_want" "$out"; then
+        echo "ok   render-href/url-parsers-fails ($href_edit)"
+        n_passed=$((n_passed + 1))
+      else
+        echo "FAIL render-href/url-parsers-fails: with $href_edit the line did not fail; output:"
+        sed 's/^/     | /' "$out"
+        n_failed=$((n_failed + 1))
+      fi
+      rm -rf "$href_tmp"
     done
   fi
 

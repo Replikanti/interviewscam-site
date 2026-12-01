@@ -1,1 +1,1 @@
-rule 3: the link to /reports/example-abused-company/ sits in no list item
+holds '%' (U+0025) in its path
