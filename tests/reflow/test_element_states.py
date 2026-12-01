@@ -5,7 +5,8 @@ of pseudo-classes and pseudo-elements (SITE_PSEUDOS), properties
 closed list of :focus rules (FOCUS_RULES) with the tokens they read
 (FOCUS_VAR_VALUES), and the closed places of the properties that put a box
 somewhere else than normal flow does (SITE_PROPERTY_PLACES,
-Replikanti/interviewscam#75).
+Replikanti/interviewscam#75) and the closed values of display and list-style
+(SITE_LISTED_VALUES, the same issue).
 
 Why it exists: the site-element-state rows run the rules on the real built
 stylesheet through cmd_site, where rule (f) refuses every backslash outside
@@ -51,6 +52,7 @@ PSEUDO = "a pseudo-class or pseudo-element outside the closed list"
 ATTRIBUTE = "an attribute selector outside the closed list"
 PROPERTY = "a property outside the closed list"
 PLACE = "is allowed only where SITE_PROPERTY_PLACES lists it"
+LISTED = "holds only a value SITE_LISTED_VALUES lists"
 
 
 def element_findings(css, kind):
@@ -102,18 +104,18 @@ class Lists(unittest.TestCase):
                 self.assertEqual(found, [((), ":root", value)])
 
     def test_property_places(self):
-        # The table is every declaration of its 9 properties in the pinned
+        # The table is every declaration of its 10 properties in the pinned
         # sheet (Replikanti/interviewscam#75), as the reader of the case
         # above splits them, all at the top level: no more, so no place is
         # allowed that the build does not use, and no less.
-        placed = {"bottom", "content", "left", "position", "rotate", "scale", "top",
+        placed = {"bottom", "clip-path", "content", "left", "position", "rotate", "scale", "top",
                   "transform", "z-index"}
         self.assertEqual(sitecheck.SITE_PLACED_PROPERTIES, placed)
         self.assertLessEqual(placed, sitecheck.SITE_PROPERTIES)
         found = [(r.parents, d.split(":", 1)[0], r.prelude, d.split(":", 1)[1])
                  for r in sitecheck.css_rules(REAL) for d in r.declarations
                  if d.split(":", 1)[0] in placed]
-        self.assertEqual(len(found), 13)
+        self.assertEqual(len(found), 15)
         self.assertEqual({parents for parents, *_ in found}, {()})
         self.assertEqual({tuple(rest) for _, *rest in found}, sitecheck.SITE_PROPERTY_PLACES)
         # css_rule_problems runs per file, so a second built stylesheet, one
@@ -121,6 +123,22 @@ class Lists(unittest.TestCase):
         found = sitecheck.css_rule_problems("main{z-index:1}").problems
         self.assertEqual(len(found), 1, found)
         self.assertIn("'z-index:1' in 'main': z-index " + PLACE, found[0])
+
+    def test_listed_values(self):
+        # Every value of display and list-style in the pinned sheet, no more
+        # and no less (Replikanti/interviewscam#75 review run 1, finding 2).
+        self.assertEqual(sorted(sitecheck.SITE_LISTED_VALUES), ["display", "list-style"])
+        self.assertLessEqual(set(sitecheck.SITE_LISTED_VALUES), sitecheck.SITE_PROPERTIES)
+        for name, values in sitecheck.SITE_LISTED_VALUES.items():
+            found = [d.split(":", 1)[1] for r in sitecheck.css_rules(REAL)
+                     for d in r.declarations if d.split(":", 1)[0] == name]
+            self.assertEqual(set(found), values, name)
+            self.assertEqual(len(found), {"display": 39, "list-style": 9}[name])
+        self.assertFalse([v for v in sitecheck.SITE_LISTED_VALUES["display"] if "list-item" in v])
+        # Held per file, a second stylesheet included.
+        found = sitecheck.css_rule_problems("main{display:list-item}").problems
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("'display:list-item' in 'main': display " + LISTED, found[0])
 
     def test_focus_lists_and_token_values(self):
         self.assertEqual(sorted(sitecheck.FOCUS_RULES), [":focus-visible", "main:focus"])
@@ -216,11 +234,12 @@ class PassSide(unittest.TestCase):
 
     def test_never_raises(self):
         for css in ("", "a:", "a[", "a[x", ":", "::", "\\", "a{:}", "a{b}", "}{", "a{b:c",
-                    "z-index:1", "a{z-index", "a{z-index}", "a{;}"):
+                    "z-index:1", "a{z-index", "a{z-index}", "a{;}", "display:list-item",
+                    "a{display", "a{display}"):
             with self.subTest(css=css):
                 found = sitecheck.css_element_state_problems(css)
                 self.assertIsInstance(found, list)
-                self.assertEqual([p for p in found if PLACE in p], [])
+                self.assertEqual([p for p in found if PLACE in p or LISTED in p], [])
                 self.assertIsInstance(sitecheck.css_focus_problems(css), list)
         self.assertEqual(sitecheck.css_element_state_problems(""), [])
         self.assertEqual(sitecheck.css_focus_problems(""), [])
@@ -231,7 +250,7 @@ class Messages(unittest.TestCase):
         found = (sitecheck.css_element_state_problems(
                      "a:visited{transition:opacity 1s}[aria-busy]{margin:0}")
                  + sitecheck.css_focus_problems(
-                     "h2:focus{display:none}main:focus{outline:none;margin:0}"
+                     "h2:focus{margin:0}main:focus{outline:none;margin:0}"
                      "main{--focus-outline-width:30em}")
                  + sitecheck.css_element_state_problems(":root{color-scheme:light dark}"))
         self.assertEqual(len(found), 7, found)
@@ -246,17 +265,24 @@ class Messages(unittest.TestCase):
         self.assertIn("(.search-field{position:relative}, .search-icon{position:absolute}, "
                       ".visually-hidden{position:absolute!important})", found[0])
         self.assertNotIn("z-index", found[0])
+        found = sitecheck.css_element_state_problems("main{list-style:disc;margin:0}")
+        self.assertEqual(len(found), 1, found)
+        self.assertIn(PLACES_ISSUE, found[0])
+        self.assertIn("(list-style: none)", found[0])
 
     def test_wired_into_css_rule_problems(self):
         found = sitecheck.css_rule_problems(REAL + "a:visited{margin:0}").problems
         self.assertEqual(len(found), 1, found)
         self.assertIn(PSEUDO, found[0])
-        found = sitecheck.css_rule_problems(REAL + "h2:focus{display:none}").problems
+        found = sitecheck.css_rule_problems(REAL + "h2:focus{margin:0}").problems
         self.assertEqual(len(found), 1, found)
         self.assertIn("a :focus rule outside the closed list", found[0])
         found = sitecheck.css_rule_problems(REAL + "main{top:0}").problems
         self.assertEqual(len(found), 1, found)
         self.assertIn("top " + PLACE, found[0])
+        found = sitecheck.css_rule_problems(REAL + "main{display:list-item}").problems
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("display " + LISTED, found[0])
 
 
 if __name__ == "__main__":

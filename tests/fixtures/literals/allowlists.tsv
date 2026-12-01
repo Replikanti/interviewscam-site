@@ -919,3 +919,7 @@ SITE_PROPERTY_PLACES	top	.visually-hidden:focus,.visually-hidden:focus-visible	v
 SITE_PROPERTY_PLACES	top	.search-icon	0
 SITE_PROPERTY_PLACES	transform	.visually-hidden:focus,.visually-hidden:focus-visible	none!important
 SITE_PROPERTY_PLACES	z-index	.visually-hidden:focus,.visually-hidden:focus-visible	1!important
+SITE_PROPERTY_PLACES	clip-path	.visually-hidden	inset(50%)!important
+SITE_PROPERTY_PLACES	clip-path	.visually-hidden:focus,.visually-hidden:focus-visible	none!important
+SITE_LISTED_VALUES	display	block block!important flex inline-block inline-flex none!important
+SITE_LISTED_VALUES	list-style	none

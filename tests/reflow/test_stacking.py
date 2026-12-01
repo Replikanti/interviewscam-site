@@ -71,6 +71,24 @@ class Stacking(unittest.TestCase):
         # One comparison, no subtest, so a failure is this case's own row.
         self.assertEqual({name: table.get(("body", name)) for name in NO_CONTEXT}, NO_CONTEXT)
 
+    def test_every_context_property_is_held(self):
+        # Each of the 22 is held on every element of the page, not only on
+        # body, or a box of it can stack over later content (review run 1,
+        # finding 1: clip-path was in SITE_PROPERTIES and not placed). Held
+        # by what: outside SITE_PROPERTIES (E2 refuses it), or placed.
+        held = {"refused": set(), "placed": set(), "open": set()}
+        for name in NO_CONTEXT:
+            if name not in sitecheck.SITE_PROPERTIES:
+                held["refused"].add(name)
+            elif name in sitecheck.SITE_PLACED_PROPERTIES:
+                held["placed"].add(name)
+            else:
+                held["open"].add(name)
+        self.assertEqual(held["open"], set())
+        self.assertEqual(held["placed"],
+                         {"clip-path", "position", "rotate", "scale", "transform", "z-index"})
+        self.assertEqual(len(held["refused"]), 16)
+
     def test_link_is_the_one_positive_level(self):
         table = pinned()
         self.assertEqual(table["a.visually-hidden", "position"], "absolute")
