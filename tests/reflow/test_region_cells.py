@@ -88,6 +88,300 @@ def outcome(call, *args):
     return ("rows", width, height, channels, [bytes(row) for row in rows])
 
 
+def texts(findings):
+    """The findings without the FAIL: every one starts with."""
+    assert all(item.startswith("FAIL: ") for item in findings.items)
+    return [item.removeprefix("FAIL: ") for item in findings.items]
+
+
+class Constants(unittest.TestCase):
+    def test_cells_order_and_count(self):
+        self.assertEqual(sitecheck.REFLOW_WIDE, (1280, 800))
+        self.assertEqual(sitecheck.REFLOW_REGION_CELLS, (
+            (320, 640, 0), (320, 640, 2), (341, 640, 0), (341, 640, 2), (385, 640, 0),
+            (385, 640, 2), (1280, 800, 0), (1280, 800, 2)))
+        self.assertEqual(sitecheck.REFLOW_REGION_CELLS[0],
+                         (sitecheck.REFLOW_WIDTH, sitecheck.REFLOW_HEIGHT, 0))
+
+    def test_wide_is_above_every_breakpoint_and_the_column(self):
+        wide = sitecheck.REFLOW_WIDE[0]
+        for breakpoint in sitecheck.REFLOW_REVEAL_BREAKPOINTS:
+            self.assertGreater(wide, breakpoint)
+        tokens = tomllib.loads((ROOT / "data" / "tokens.toml").read_text(encoding="utf-8"))
+        # CSS px. A column at or above the wide cell makes it one more narrow
+        # layout: the cell then needs a new width (ADR-0003 Numbers).
+        self.assertGreater(wide, tokens["layout"]["container_max"])
+
+    def test_constants_match_adr(self):
+        adr = (ROOT / "docs" / "adr" / "0003-browser-checks.md").read_text(encoding="utf-8")
+        cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
+        for name, text in (("REFLOW_REGION_CELLS", "1280 x 800"),
+                           ("region_png_rows", str(
+                               sitecheck.region_png_rows.cache_parameters()["maxsize"]))):
+            with self.subTest(name=name):
+                rows = [cell for cell in cells if f"`{name}`" in cell]
+                self.assertEqual(len(rows), 1, f"{name}: {len(rows)} Numbers rows name it")
+                self.assertRegex(rows[0], rf"(?<![\d.,]){re.escape(text)}(?![\d,]|\.\d)")
+        self.assertEqual(sitecheck.region_png_rows.cache_parameters()["maxsize"], 8)
+
+    def test_cell_script_reads_the_page_width(self):
+        self.assertIn("page: document.documentElement.scrollWidth",
+                      sitecheck.REFLOW_CELL_SCRIPT)
+
+
+class Width(unittest.TestCase):
+    def test_width_bound_inclusive(self):
+        self.assertIsNone(sitecheck.region_width_problem(385, {"page": 385}))
+        self.assertIsNone(sitecheck.region_width_problem(385, {"page": 300}))
+        self.assertEqual(
+            sitecheck.region_width_problem(385, {"page": 386}),
+            "(1) the page is 386 CSS px wide at a 385 px viewport, so captures of its regions "
+            "are not comparable (Replikanti/interviewscam#76); the region checks did not run "
+            "in this cell")
+
+    def test_width_unreadable_fails_closed(self):
+        for seen in ({}, {"page": None}, {"page": "385"}, {"page": True}, {"page": [1]}):
+            with self.subTest(seen=seen):
+                self.assertIn("(1) the page is ", sitecheck.region_width_problem(385, seen) or "")
+
+
+class StubTools:
+    """The DevTools calls region_cells makes, in order. The page reports the
+    viewport that is emulated and the width in wide, by viewport width."""
+
+    def __init__(self, wide=None, proof=None):
+        self.wide, self.proof = wide or {}, proof or {}
+        self.log, self.size, self.off = [], None, None
+
+    def send(self, method, params=None, session=None, budget=None):
+        assert session == "s"
+        if method == "Emulation.setDeviceMetricsOverride":
+            assert params["mobile"] is True and params["deviceScaleFactor"] == 1
+            assert (params["screenWidth"], params["screenHeight"]) == (params["width"],
+                                                                      params["height"])
+            self.size = (params["width"], params["height"])
+            self.log.append(("emulate", *self.size))
+            return {}
+        if method == "Emulation.setScriptExecutionDisabled":
+            self.off = params["value"]
+            self.log.append(("scripting off", self.off))
+            return {}
+        assert method == "Runtime.evaluate"
+        assert params["expression"] == sitecheck.REFLOW_CELL_SCRIPT
+        width, height = self.size
+        self.log.append(("cell", width, height))
+        value = {"w": width, "h": height, "media": MEDIA[width],
+                 "page": self.wide.get(width, width)}
+        value.update(self.proof.get(width, {}))
+        return {"result": {"value": value}}
+
+
+class Cells(unittest.TestCase):
+    def run_cells(self, tools=None, errors=None):
+        """(findings, the checks' calls, the log, the count)."""
+        tools = tools or StubTools()
+        findings = sitecheck.Findings()
+        calls = []
+
+        def load_page(url):
+            self.assertEqual(url, URL)
+            tools.log.append(("load", *tools.size, tools.off))
+            return (errors or {}).get((*tools.size, tools.off))
+
+        def checks(cell, state):
+            tools.log.append(("checks", *tools.size, tools.off))
+            calls.append((cell, state))
+
+        count = sitecheck.region_cells(tools, "s", findings, load_page, URL, WHERE, checks)
+        return texts(findings), calls, tools.log, count
+
+    WANT = [(320, 640, 2), (341, 640, 0), (341, 640, 2), (385, 640, 0), (385, 640, 2),
+            (1280, 800, 0), (1280, 800, 2)]
+
+    def test_every_cell_after_its_emulation_and_state(self):
+        items, calls, log, count = self.run_cells()
+        self.assertEqual(items, [])
+        self.assertEqual(count, 7)
+        want = []
+        for width, height, state in self.WANT:
+            off = state == 2
+            want += [("emulate", width, height), ("scripting off", off),
+                     ("load", width, height, off), ("cell", width, height),
+                     ("checks", width, height, off)]
+        self.assertEqual(log[:len(want)], want)
+
+    def test_label_and_state_of_the_checks(self):
+        _, calls, _, _ = self.run_cells()
+        self.assertEqual(calls, [
+            (f"{WHERE} at {w} x {h} CSS px {S0 if s == 0 else S2}", s)
+            for w, h, s in self.WANT])
+
+    def test_state_restored(self):
+        for tools in (StubTools(), StubTools(wide={1280: 2560}), StubTools(wide={385: 386})):
+            _, _, log, _ = self.run_cells(tools)
+            self.assertEqual(sorted(log[-2:]), [("emulate", 320, 640), ("scripting off", False)])
+        _, _, log, _ = self.run_cells(errors={(1280, 800, True): "net::ERR_FAILED"})
+        self.assertEqual(sorted(log[-2:]), [("emulate", 320, 640), ("scripting off", False)])
+
+    def test_load_error_continues(self):
+        items, calls, log, count = self.run_cells(errors={(341, 640, False): "net::ERR_FAILED"})
+        self.assertEqual(items, [f"{WHERE}: did not load at 341 x 640 CSS px {S0}: "
+                                 "net::ERR_FAILED"])
+        self.assertEqual(count, 6)
+        self.assertEqual([(w, h, s) for w, h, s in self.WANT if (w, h, s) != (341, 640, 0)],
+                         [(*map(int, re.search(r"at (\d+) x (\d+)", c).groups()), s)
+                          for c, s in calls])
+        # Nothing is read on a page that did not load.
+        at = log.index(("load", 341, 640, False))
+        self.assertEqual(log[at + 1], ("emulate", 341, 640))
+
+    def test_wide_page_is_a_finding_and_continues(self):
+        items, calls, _, count = self.run_cells(StubTools(wide={385: 770}))
+        self.assertEqual(len(items), 2, items)
+        for item, state in zip(items, (S0, S2)):
+            self.assertTrue(item.startswith(
+                f"{WHERE} at 385 x 640 CSS px {state}: (1) the page is 770 CSS px wide at a "
+                "385 px viewport"), item)
+        self.assertEqual(count, 5)
+        self.assertNotIn("at 385 ", " ".join(c for c, _ in calls))
+
+    def test_width_read_before_the_proof(self):
+        # A page wider than the viewport widens innerWidth under mobile
+        # emulation, so a proof read first would end the run with exit 2.
+        items, _, _, count = self.run_cells(StubTools(wide={385: 770},
+                                                      proof={385: {"w": 770}}))
+        self.assertEqual(len(items), 2, items)
+        self.assertEqual(count, 5)
+
+    def test_proof_raises(self):
+        with self.assertRaises(sitecheck.UsageError) as raised:
+            self.run_cells(StubTools(proof={1280: {"media": [True, False]}}))
+        self.assertIn(f"reflow: the cell 1280 x 800 CSS px {S0} did not apply on {WHERE}: ",
+                      str(raised.exception))
+        with self.assertRaises(sitecheck.UsageError) as raised:
+            self.run_cells(StubTools(proof={320: {"w": 300}}, wide={320: 300}))
+        self.assertIn(f"reflow: the cell 320 x 640 CSS px {S2} did not apply on {WHERE}: the "
+                      "viewport is 300 x 640", str(raised.exception))
+
+
+class Summary(unittest.TestCase):
+    def test_summary(self):
+        self.assertEqual(
+            sitecheck.region_cells_summary(84, 84, 140, 14),
+            "region cells: 84 of 84 measured (320, 341 and 385 x 640 and 1280 x 800 CSS px, "
+            f"{S0} and {S2}): regions 140, honeypots without a box 14")
+        self.assertEqual(sitecheck.REFLOW_REGION_CELLS_NOT_RUN,
+                         "region cells: not run (--no-region-cells)")
+
+    def test_summary_follows_the_constants(self):
+        with mock.patch.object(sitecheck, "REFLOW_REGION_CELLS", (
+                (320, 640, 0), (400, 640, 0), (1000, 700, 0))):
+            self.assertIn("(320 and 400 x 640 and 1000 x 700 CSS px, with the script running)",
+                          sitecheck.region_cells_summary(1, 2, 3, 4))
+
+
+class Sections(unittest.TestCase):
+    def test_section_script(self):
+        # The two states of the script: one section shown, all hidden.
+        shown = sitecheck.reflow_section_script("search-none")
+        self.assertIn('var shown = "search-none"', shown)
+        self.assertIn("var shown = null", sitecheck.reflow_section_script(None))
+        for sid, _ in sitecheck.SEARCH_SECTIONS:
+            self.assertIn(f'"{sid}"', shown)
+
+    def run_checks(self, state, sections):
+        """The calls region_checks makes in one cell."""
+        calls = []
+
+        class Tools:
+            def send(self, method, params=None, session=None, budget=None):
+                found = re.search(r'var shown = ("[a-z-]+"|null)', params["expression"])
+                calls.append(("section", found.group(1).strip('"')))
+                return {"result": {"value": {}}}
+
+        def hits(tools, session, findings, where, revealed=None):
+            calls.append(("hits", where, revealed))
+            return 2 if revealed is None else 1
+
+        def honeypots(tools, session, findings, where, text, want):
+            calls.append(("honeypots", where, text, want))
+            return want
+
+        with mock.patch.object(sitecheck, "reflow_hits", hits), \
+                mock.patch.object(sitecheck, "reflow_honeypots", honeypots):
+            counts = sitecheck.region_checks(
+                Tools(), "s", sitecheck.Findings(),
+                lambda *a: calls.append(("copy", *a)), "cell", state, 3, sections)
+        return calls, counts
+
+    def test_page_without_regions(self):
+        with mock.patch.object(sitecheck, "reflow_value", lambda *a, **k: {}):
+            findings = sitecheck.Findings()
+            self.assertEqual(sitecheck.reflow_hits(None, "s", findings, "w"), 0)
+            self.assertEqual(findings.items, [])
+
+    def test_sections_in_s0_only(self):
+        calls, counts = self.run_checks(0, True)
+        self.assertEqual(calls, [
+            ("copy", "cell", S0, True), ("honeypots", "cell", S0, 3), ("hits", "cell", None),
+            ("section", "search-answer"), ("hits", "cell, #search-answer revealed",
+                                           "search-answer"),
+            ("section", "search-partial"), ("hits", "cell, #search-partial revealed",
+                                            "search-partial"),
+            ("section", "search-none"), ("hits", "cell, #search-none revealed", "search-none"),
+            ("section", "null")])
+        self.assertEqual(counts, (5, 3))
+        calls, counts = self.run_checks(2, True)
+        self.assertEqual(calls, [("copy", "cell", S2, False), ("honeypots", "cell", S2, 3),
+                                 ("hits", "cell", None)])
+        self.assertEqual(counts, (2, 3))
+
+    def test_no_sections_without_search_results(self):
+        calls, counts = self.run_checks(0, False)
+        self.assertEqual(calls, [("copy", "cell", S0, True), ("honeypots", "cell", S0, 3),
+                                 ("hits", "cell", None)])
+        self.assertEqual(counts, (2, 3))
+
+
+class Shown(unittest.TestCase):
+    ABSENT = {"kind": "the What to do now panel", "label": "section.panel-warn", "absent": True}
+
+    def hits(self, regions):
+        answers = iter([regions])
+        findings = sitecheck.Findings()
+        with mock.patch.object(sitecheck, "reflow_value",
+                               lambda *a, **k: next(answers, {})):
+            count = sitecheck.reflow_hits(None, "s", findings, "w")
+        return count, texts(findings)
+
+    def test_absent_entry_is_a_finding(self):
+        _, items = self.hits([self.ABSENT])
+        self.assertEqual(items, [
+            "w: (shown) the What to do now panel ('section[.]panel-warn') has no box in this "
+            "cell (display none on it or an ancestor, or display contents), so nothing of it "
+            "can be seen, tapped or captured; a pinned region shows in every cell"])
+
+    def test_absent_not_counted(self):
+        empty = {"kind": "/a-z/ entries (.index-list)", "label": "ul.index-list", "index": 0,
+                 "controls": 0, "misses": [], "over": [], "pseudo": [], "top": 0, "height": 0,
+                 "left": 0, "width": 40, "content": False}
+        count, items = self.hits([empty, self.ABSENT, dict(self.ABSENT)])
+        self.assertEqual(count, 1)
+        self.assertEqual(len(items), 2, items)
+
+    def test_empty_region_with_box(self):
+        # The production /a-z/ list before M5: a box of height 0 is a box.
+        empty = {"kind": "/a-z/ entries (.index-list)", "label": "ul.index-list", "index": 0,
+                 "controls": 0, "misses": [], "over": [], "pseudo": [], "top": 0, "height": 0,
+                 "left": 0, "width": 40, "content": False}
+        self.assertEqual(self.hits([empty]), (1, []))
+
+    def test_script_pushes_absent(self):
+        script = sitecheck.REFLOW_HIT_SCRIPT
+        self.assertIn("absent.push({kind: kind, label: label(el), absent: true})", script)
+        self.assertIn("return out.concat(absent);", script)
+
+
 class Decoder(unittest.TestCase):
     def check(self, data):
         want = outcome(sitecheck.png_rows, data)
@@ -217,6 +511,16 @@ class Compare(unittest.TestCase):
             self.assertIsNone(sitecheck.pixel_canvas(b64(flat()), "#ffffff"))
             self.assertIsNotNone(sitecheck.pixel_pattern(b64(flat())))
             self.assertEqual(sitecheck.region_difference(b64(flat()), b64(flat())), 0)
+
+
+class Parser(unittest.TestCase):
+    def test_reflow_runs_the_region_cells_by_default(self):
+        args = sitecheck.build_parser().parse_args(["reflow", "--chrome", "c", "public"])
+        self.assertIs(args.no_region_cells, False)
+        args = sitecheck.build_parser().parse_args(
+            ["reflow", "--chrome", "c", "--no-region-cells", "public"])
+        self.assertIs(args.no_region_cells, True)
+        self.assertIs(args.no_reveal_cells, False)
 
 
 if __name__ == "__main__":
