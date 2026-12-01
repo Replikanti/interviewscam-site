@@ -118,6 +118,7 @@ import html.entities
 import html.parser
 import http.server
 import ipaddress
+import itertools
 import json
 import math
 import os
@@ -17320,6 +17321,96 @@ def png_rows(data):
     return width, height, channels, rows
 
 
+def png_rows_bulk(data):
+    """png_rows with whole-row steps (Replikanti/interviewscam#74): the same
+    checks, the same refusals and the same pixels, the rows as a tuple of
+    immutable bytes, so a cached image cannot be changed by a caller. Filter
+    0 is copied, 1 is a running sum per channel, 2 one addition of the two
+    rows as integers that keeps every carry inside its byte, 3 and 4 a byte
+    loop. One difference, on the strict side: a last row that is cut short
+    is always refused (png_rows reads one whose filter is 0 when at most a
+    pixel of it is missing). tests/reflow/test_region_cells.py holds it
+    against png_rows. Both decoders stay until Replikanti/interviewscam#79
+    is closed: case (7) reads its captures with png_rows, whose time is part
+    of what that issue measures."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise UsageError("reflow: a screenshot is not a PNG")
+    pos, idat, head = 8, [], None
+    while pos + 8 <= len(data):
+        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + size]
+        pos += 12 + size
+        if kind == b"IHDR":
+            head = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat.append(body)
+        elif kind == b"IEND":
+            break
+    if head is None or head[2] != 8 or head[3] not in (2, 6) or head[6]:
+        raise UsageError(f"reflow: a screenshot PNG is not 8-bit RGB or RGBA, "
+                         f"non-interlaced ({head})")
+    width, height, channels = head[0], head[1], 4 if head[3] == 6 else 3
+    raw, stride, rows = zlib.decompress(b"".join(idat)), width * channels, []
+    low = int.from_bytes(b"\x7f" * stride)
+    high = int.from_bytes(b"\x80" * stride)
+    prev = bytes(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, line = raw[start], raw[start + 1:start + 1 + stride]
+        if kind > 4 and stride:
+            raise UsageError(f"reflow: a screenshot PNG has filter {kind}")
+        if len(line) != stride:
+            raise IndexError("a screenshot PNG holds less data than its size needs")
+        if kind == 1:
+            out = bytearray(stride)
+            for c in range(channels):
+                out[c::channels] = bytes(v & 255 for v in itertools.accumulate(line[c::channels]))
+            line = bytes(out)
+        elif kind == 2:
+            a, b = int.from_bytes(line), int.from_bytes(prev)
+            line = (((a & low) + (b & low)) ^ ((a ^ b) & high)).to_bytes(stride)
+        elif kind == 3:
+            out = bytearray(channels)
+            for i, v in enumerate(line):
+                out.append((v + (out[i] + prev[i]) // 2) & 255)
+            line = bytes(out[channels:])
+        elif kind == 4:
+            # out and up run a pixel of zeros ahead of the row, so index i
+            # is the byte to the left and above to the left.
+            out, up = bytearray(channels), bytes(channels) + prev
+            for i, v in enumerate(line):
+                left, above, corner = out[i], prev[i], up[i]
+                pa, pb = above - corner, left - corner
+                pc = abs(pa + pb)
+                pa, pb = abs(pa), abs(pb)
+                out.append((v + (left if pa <= pb and pa <= pc
+                                 else above if pb <= pc else corner)) & 255)
+            line = bytes(out[channels:])
+        rows.append(line)
+        prev = line
+    return width, height, channels, tuple(rows)
+
+
+# The decoder of the region captures (reflow_hits), by the bytes of the
+# image: a slice decodes 8 captures, and between the blank capture on black
+# of one slice and the next one's at most 7 other images are read, so 8 is
+# the smallest size at which the equal blank captures of neighbouring slices
+# decode once (ADR-0003 Numbers).
+region_png_rows = functools.lru_cache(maxsize=8)(png_rows_bulk)
+
+
+def region_difference(first, second):
+    """png_difference on the region captures' decoder. The images are always
+    decoded, also when their texts are equal, so two identical malformed
+    captures are refused as one is."""
+    a = region_png_rows(base64.b64decode(first))
+    b = region_png_rows(base64.b64decode(second))
+    if a[:3] != b[:3]:
+        return 255
+    return max((max(abs(x - y) for x, y in zip(ra, rb)) for ra, rb in zip(a[3], b[3])
+                if ra != rb), default=0)
+
+
 def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
     """None when two screenshots (base64 PNG) are the same image, else the
     count of differing pixels and their bounding box (the pinned regions'
@@ -17332,8 +17423,8 @@ def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
     px-tolerance-at and px-tolerance-above pin the bound itself with solid
     colours 8 and 9 off the ground (Replikanti/interviewscam#39). reflow_hits
     calls it only on a slice whose hidden capture isolation_problems proved."""
-    a = png_rows(base64.b64decode(first))
-    b = png_rows(base64.b64decode(second))
+    a = region_png_rows(base64.b64decode(first))
+    b = region_png_rows(base64.b64decode(second))
     if a[:3] != b[:3]:
         return f"the images differ in size, {a[0]} x {a[1]} and {b[0]} x {b[1]}"
     width, channels = a[0], a[2]
@@ -17768,7 +17859,7 @@ def pixel_canvas(shot, colour, tolerance=REFLOW_PAINT_TOLERANCE):
     alone (Replikanti/interviewscam#39 fix rounds 1 and 2). That finds a
     visible part's own paint; a filter or blend of what lies below it is
     read on the stripes by pixel_pattern (Replikanti/interviewscam#58)."""
-    width, _height, channels, rows = png_rows(base64.b64decode(shot))
+    width, _height, channels, rows = region_png_rows(base64.b64decode(shot))
     want = bytes.fromhex(colour.lstrip("#"))
     plain = (want + b"\xff" * (channels - 3)) * width
     count, xs, ys, most = 0, [], [], 0
@@ -17801,7 +17892,7 @@ def pixel_pattern(shot, colours=REFLOW_BLANK_PATTERN, tolerance=REFLOW_PAINT_TOL
     found (Replikanti/interviewscam#58). A row that passes costs no Python
     loop per pixel: each column class x mod n and channel is one strided
     slice, mapped by bytes.translate to 0 (within tolerance) or 1."""
-    width, _height, channels, rows = png_rows(base64.b64decode(shot))
+    width, _height, channels, rows = region_png_rows(base64.b64decode(shot))
     want = [bytes.fromhex(c.lstrip("#")) for c in colours]
     n, step = len(want), len(want) * channels
     tables = {v: bytes(0 if abs(b - v) <= tolerance else 1 for b in range(256))
@@ -19031,10 +19122,10 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                                "compared; the region must hold still")
                 saved = state.get("saved") if mode == "hide" else saved
             if problem is None:
-                if png_difference(shots[0], shots[2]) > REFLOW_PAINT_TOLERANCE:
+                if region_difference(shots[0], shots[2]) > REFLOW_PAINT_TOLERANCE:
                     problem = (f"(paint) {what} changes by itself between two screenshots "
                                "with the same style, so its paint cannot be compared")
-                elif (paint := png_difference(shots[0], shots[1])) <= REFLOW_PAINT_TOLERANCE:
+                elif (paint := region_difference(shots[0], shots[1])) <= REFLOW_PAINT_TOLERANCE:
                     problem = (f"(paint) {what} paints no visible pixel in its box from "
                                f"y {y - top:.0f} px (the slice looks the same at opacity 0, "
                                f"largest difference {paint} of 255, tolerance "
