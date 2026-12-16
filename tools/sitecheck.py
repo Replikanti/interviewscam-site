@@ -4523,7 +4523,7 @@ def apart_runs():
     return re.compile(f"([^{marks[1:]})({marks}+)")
 
 
-def apart_marks(text):
+def apart_marks(text, kana_lookalikes=True):
     """text with every combining mark that the end run would not take after
     its base (end_marks of the base's script_word) read as APART, a
     separator, except a mark the confusables table reads as a name
@@ -4539,15 +4539,16 @@ def apart_marks(text):
     invisibles: a Hangul filler (U+3164) or a musical format character
     (U+1D173) in front of a mark no longer lends it its script (fix round
     2, review run 2 finding 2). An invisible that is no mark stays as it
-    is; one that is a mark (U+FE0F, U+180B) is read as a mark. A kana
-    sound mark after a look-alike of a kana letter stays too
-    (kana_prototypes). In the
-    readings a Hangul filler is APART already (_skeleton), so it is the
-    base of the marks after it (Replikanti/interviewscam#68 fix round 1)."""
+    is; one that is a mark (U+FE0F, U+180B) is read as a mark. With
+    kana_lookalikes, a kana sound mark after a look-alike of a kana letter
+    stays too (kana_prototypes); without it, it reads as APART there. In
+    the readings a Hangul filler is APART already (_skeleton), so it is
+    the base of the marks after it (Replikanti/interviewscam#68 fix round
+    1)."""
     def move(m):
         takes = end_mark_test(script_word(m.group(1)))
         keep = marks_as_name_text()
-        voiced = m.group(1) in kana_prototypes()
+        voiced = kana_lookalikes and m.group(1) in kana_prototypes()
         return m.group(1) + "".join(
             c if unicodedata.category(c)[0] != "M" or takes(c) or ord(c) in keep
             or (voiced and ord(c) in KANA_VOICING) else APART
@@ -4562,7 +4563,16 @@ def kana_prototypes():
     kana sound mark (KANA_VOICING) such a character stands for the kana
     letter, so apart_marks leaves the mark to the table as after the kana
     letter itself; "力" + U+3099 + "ク" is "ガク" to a reader
-    (Replikanti/interviewscam#68 fix round 1, review run 1 finding 2)."""
+    (Replikanti/interviewscam#68 fix round 1, review run 1 finding 2).
+    Twelve of them are CJK ideographs, which also stand for themselves:
+    in "王力" + U+3099 + "宏" the mark sits on a kanji of a name, so a
+    reader sees "王力宏" with a stray mark. Which one the text means
+    depends on its context, so the readings fail closed by reading it
+    both ways: R1 and R3 (and V1, V3) leave the mark to the table, the
+    kana letter, and R2 (and V2) reads it as APART, the stray mark
+    (_skeleton; fix round 2, review run 2 finding 1). R1 and R3 must
+    agree, because R1 is R3 with every stroke read as "l"
+    (reading_folds)."""
     return frozenset(target for cp, target in confusable_tables()[0].items()
                      if script_word(chr(cp)) in KANA_SCRIPTS and len(target) == 1)
 
@@ -5209,7 +5219,10 @@ def caps_l(text):
     U+2060) inside the word, since it draws no gap and the readings drop
     it, so "Ml" + U+200B + "LA" is one (finding 3, a gap on the base too),
     or as a word end, as on the base, so "MlLA" + U+200B + "placeholder"
-    stays one."""
+    stays one. Each way scans each word once: the hits come in text order,
+    so a hit inside the word the last scan of that way found is skipped,
+    and the cost stays linear in the text (fix round 2, review run 2
+    finding 2: a rescan per hit took 25.6 s on a 2,000-character token)."""
     hits = [m.start() for m in CAPS_L.finditer(text)]
     if not hits:
         return text
@@ -5221,8 +5234,11 @@ def caps_l(text):
         if ord(c) in INVISIBLE:
             return not invisible_ends
         return c.isalpha()
-    for at in hits:
-        for filler_ends, invisible_ends in itertools.product((True, False), repeat=2):
+    for filler_ends, invisible_ends in itertools.product((True, False), repeat=2):
+        b = 0
+        for at in hits:
+            if at < b:
+                continue
             a = at
             while a > 0 and inside(text[a - 1], filler_ends, invisible_ends):
                 a -= 1
@@ -5691,7 +5707,9 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     U+0345 never reaches the case fold. With visual, the text is read in
     the order a browser draws it first (visual_order). With apart, a mark
     a name's end run would not take after its base reads as APART
-    (apart_marks), after visual_order, so the separator changes no bidi
+    (apart_marks; with capital_i also a kana sound mark after a look-alike
+    of a kana letter, so R2 reads it as a stray mark where R1 and R3 read
+    the kana letter, kana_prototypes), after visual_order, so the separator changes no bidi
     class, and so does a Hangul filler (FILLERS_AS_APART;
     Replikanti/interviewscam#68), before apart_marks, so a mark after a
     filler takes the APART as its base and reads as APART too: the mark
@@ -5704,7 +5722,7 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     if visual:
         text = visual_order(text)
     if apart:
-        text = apart_marks(text.translate(FILLERS_AS_APART))
+        text = apart_marks(text.translate(FILLERS_AS_APART), kana_lookalikes=not capital_i)
     normalize = unicodedata.normalize
     s = normalize("NFD", normalize("NFD", text).translate(INVISIBLE).translate(first))
     if marks:

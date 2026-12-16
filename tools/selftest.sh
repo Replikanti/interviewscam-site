@@ -5237,7 +5237,8 @@ row("name-table-mark-sets", got == want,
 # table's look-alike of a kana letter (kana_prototypes: U+529B for カ);
 # after a Latin letter (the per-member list) and after a CJK ideograph that
 # stands for no kana letter (U+5C71) it reads as APART (fix round 1, review
-# run 1 finding 2).
+# run 1 finding 2); without kana_lookalikes (R2) it reads as APART after a
+# look-alike too, never after a kana letter (fix round 2).
 try:
     lat, keep = sc.end_mark_test("LATIN"), name_text_marks()
     got = ([f"U+{cp:04X}" for cp in sorted(sc.marks_as_text())
@@ -5247,13 +5248,15 @@ try:
            [b + m for b in ("ア", "カ", "が", "は", "力", "八") for m in ("\u3099", "\u309a")
             if sc.apart_marks(b + m) != b + m],
            sc.apart_marks("山゙") == "山" + sc.APART,
+           sc.apart_marks("力\u3099", kana_lookalikes=False) == "力" + sc.APART
+           and sc.apart_marks("カ\u3099", kana_lookalikes=False) == "カ\u3099",
            sorted(sc.KANA_VOICING) == [0x3099, 0x309A],
            sc.KANA_SCRIPTS == {"KATAKANA", "HIRAGANA"})
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("name-table-mark-apart", got == ([], True, [], True, True, True),
-    f"got (members read wrong, after U+30FC, kana bases read wrong, after U+5C71, voicing set, "
-    f"kana scripts) {got!r}")
+row("name-table-mark-apart", got == ([], True, [], True, True, True, True),
+    f"got (members read wrong, after U+30FC, kana bases read wrong, after U+5C71, look-alike for R2, "
+    f"voicing set, kana scripts) {got!r}")
 # Case 1: every separator member the Latin end run does not take, at an
 # initial ("Avery J" + m + ". Exampleton", "A" + m + ". Page") and inside a
 # token ("Avery Exam" + m + "pleton x"), is found past R0 and by R5 as the
@@ -5389,19 +5392,85 @@ row("name-hangul-filler-before-mark", got == ([], "a" + sc.APART * 2 + "b"),
 # its kana letter (U+3099 and U+309A, KANA_VOICING) belongs to it, so R5
 # and the readings find the composed name in the decomposed text, also
 # after the table's look-alike of the letter (U+529B for カ, U+516B for ハ)
-# and with U+20D2 after the mark, which keeps R0 from the name.
+# and with U+20D2 after the mark, which keeps R0 from the name. Fix round
+# 2 (review run 2 finding 1): after a look-alike R1 and R3 read the kana
+# letter and R2 the stray mark, so "力" + U+3099 + "ク" is found by R2 too,
+# and "王力" + U+3099 + "宏" and "八" + U+3099 + "木健", a mark on a kanji
+# of a Chinese or Japanese name, are found by R2 (missed on the base).
 try:
-    want = {"ガク": ([3], 1), "ゴトウ": ([3], 1), "パク": ([1, 2, 3], 1)}
-    got = [(n, t, hits(n, t), sc.r5_reading(sc.r5_patterns(n), t))
-           for n, t in (("ガク", "Ask \u529b\u3099\u30af x"), ("ガク", "Ask \u30ab\u3099\u20d2\u30af x"),
-                        ("ゴトウ", "Ask \u30b3\u3099\u20d2\u30c8\u30a6 x"),
-                        ("パク", "Ask \u516b\u309a\u30af x"), ("パク", "Ask \u30cf\u309a\u20d2\u30af x"))]
-    got = ([r for r in got if r[2:] != want[r[0]]],
+    cases = {("ガク", "Ask \u529b\u3099\u30af x"): ([2, 3], 1),
+             ("ガク", "Ask \u30ab\u3099\u20d2\u30af x"): ([3], 1),
+             ("ゴトウ", "Ask \u30b3\u3099\u20d2\u30c8\u30a6 x"): ([3], 1),
+             ("パク", "Ask \u516b\u309a\u30af x"): ([1, 2, 3], 1),
+             ("パク", "Ask \u30cf\u309a\u20d2\u30af x"): ([1, 2, 3], 1),
+             ("王力宏", "Ask \u738b\u529b\u3099\u5b8f x"): ([2], 2),
+             ("王力宏", "Ask \u738b\u529b\u309a\u5b8f x"): ([1, 2, 3], 1),
+             ("八木健", "Ask \u516b\u3099\u6728\u5065 x"): ([2], 2),
+             ("八木健", "Ask \u516b\u309a\u6728\u5065 x"): ([1, 2, 3], 1)}
+    got = [(n, t, hits(n, t), sc.r5_reading(sc.r5_patterns(n), t)) for n, t in cases]
+    got = ([r for r in got if r[2:] != cases[r[:2]]],
            hits("ガク", "Ask \u30ab\u3099\u30af x"), hits("がく", "Ask \u304b\u3099\u304f x"))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-kana-voiced-decomposed", got == ([], [0, 3], [0, 3]),
     f"got (read wrong, R0 composes, hiragana) {got!r}")
+# Fix round 2, review run 2 finding 1, per look-alike: every CJK ideograph
+# the table reads a kana letter as (12 under the pinned data, derived from
+# the table, the count printed), with U+3099 and with U+309A, inside a
+# kanji name ("王" + p + mark + "宏") and, where the kana letter composes
+# with the mark, as the voiced kana of a kana name (p + mark + "ク" for that
+# kana + "ク"): each found by some reading and by R5. R2 reads the mark as
+# APART after the look-alike, R1 and R3 leave it to the table; after a kana
+# letter all three leave it.
+try:
+    table = sc.confusable_tables()[0]
+    protos = sorted((t, chr(cp)) for cp, t in table.items()
+                    if sc.script_word(chr(cp)) in ("KATAKANA", "HIRAGANA") and len(t) == 1
+                    and sc.script_word(t) == "CJK")
+    bad, kana = [], 0
+    for p, k in protos:
+        for m in ("\u3099", "\u309a"):
+            pairs = [("王" + p + "宏", "Ask 王" + p + m + "宏 x")]
+            if len(unicodedata.normalize("NFC", k + m)) == 1:
+                kana += 1
+                pairs.append((unicodedata.normalize("NFC", k + m) + "ク", "Ask " + p + m + "ク x"))
+            bad += [(n, f"U+{ord(m):04X}") for n, t in pairs
+                    if not hits(n, t) or sc.r5_reading(sc.r5_patterns(n), t) is None]
+            if sc.APART not in sc.name_fold("x" + p + m + "y", 2) or \
+                    sc.APART in sc.name_fold("x" + p + m + "y", 3):
+                bad.append((p, f"U+{ord(m):04X}", "readings"))
+    got = (bad, all(p in sc.kana_prototypes() for p, _ in protos), len(protos) >= 12, kana > 0,
+           sc.APART in sc.name_fold("xカ\u3099y", 2))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got, protos, kana = repr(exc), [], 0
+row("name-kana-lookalike-both-ways", got == ([], True, True, True, False),
+    f"{len(protos)} ideographs, {kana} voiced kana" if got == ([], True, True, True, False)
+    else f"got (not found, in kana_prototypes, count, kana pairs, R2 after a kana letter) {got!r}")
+# Fix round 2, review run 2 finding 2: caps_l scans each word once per way,
+# so its work is linear in the text. Counted, not timed: a str subclass
+# counts every index and slice caps_l takes of the text; a token four times
+# as long may cost at most 4.5 times the reads (a rescan per hit, as in
+# the fix round 1 head, costs about 16 times), and at most 12 reads per
+# character; every "l" of the token still reads as a stroke.
+try:
+    class Counted(str):
+        reads = 0
+
+        def __getitem__(self, i):
+            Counted.reads += 1
+            return str.__getitem__(self, i)
+    reads = []
+    for n in (250, 1000):
+        Counted.reads = 0
+        text = "Ask " + "Al" * n + " x"
+        out = sc.caps_l(Counted(text))
+        reads.append((Counted.reads, len(text)))
+    got = (reads[1][0] <= 4.5 * reads[0][0], reads[1][0] <= 12 * reads[1][1],
+           out == "Ask " + ("A" + sc.STROKE) * 1000 + " x")
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got, reads = repr(exc), []
+row("name-caps-l-linear", got == (True, True, True),
+    f"reads {reads}" if got == (True, True, True) else f"got (ratio, per character, output) {got!r}, reads {reads}")
 # Planning side path C1: an APART with whitespace on both sides reads as
 # that whitespace (skeleton_fold), so the run collapses into the one space
 # of a name. The skeleton reads the precomposed "ガ" as U+529B and a space,
