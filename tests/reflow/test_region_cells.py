@@ -772,7 +772,9 @@ PAINT_TOKENS = {"--focus-outline-offset": "2px", "--focus-outline-width": "3px",
                 "--underline-thickness": "1px"}
 TOKEN_USE = re.compile(r"var\(\s*(--[\w-]+)")
 # A minus sign that starts a number, in any declaration, :root tokens included.
-NEGATIVE = re.compile(r"(?<![\w-])-(?=[\d.])")
+# A digit before it does not make it a name: Chrome reads `0-30rem` as the two
+# values `0` and `-30rem`, and the pinned minify keeps that spelling.
+NEGATIVE = re.compile(r"(?<![A-Za-z_-])-(?=[\d.])")
 # Every fixed main size: a height, a flex basis (a height in a column) and the
 # flex directions that make one. Today's are icons, tiles, the checkbox, the
 # skip link and row items; none holds a record's text in a column.
@@ -945,12 +947,14 @@ class Premises(unittest.TestCase):
 
     def test_negative_values_refused(self):
         for extra in (".artifact-list{margin-top:-30rem}", ".lead{margin:0 0 -.5rem}",
-                      ".bullets{letter-spacing:-1px}"):
+                      ".bullets{letter-spacing:-1px}", "main{margin:0 0-30rem 0}",
+                      ".lead{margin:0 0-.5rem}"):
             with self.subTest(extra=extra):
                 self.assertEqual(negative_problems(self.REAL + extra), [extra])
         find = "--space-x3:0.75rem"
         self.assertEqual(self.REAL.count(find), 1)
         self.assertEqual(len(negative_problems(self.REAL.replace(find, "--space-x3:-0.75rem"))), 1)
+        self.assertEqual(len(negative_problems(self.REAL.replace(find, "--space-x3:0-0.75rem"))), 1)
 
     def test_sizes_refuse_a_fixed_main_size(self):
         for extra in (".artifact{height:1px}", ".artifact-list li{flex:0 0 1px}",
