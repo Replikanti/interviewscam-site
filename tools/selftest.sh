@@ -5349,22 +5349,27 @@ row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {
 # "LA" and "Rl" + x + "LEY" keep their "l" a stroke, found in R3 and by R5.
 # Per member of INVISIBLE (the fillers included) at caps_l itself: the "l"
 # before it, after it, with it on the left ("L" + x + "Al": the left scan
-# steps over it) and with it as a word end ("MlLA" + x + "x"); the three
-# named members end to end.
+# steps over it), on both sides ("M" + x + "l" + x + "LA": no capital
+# touches the "l", so CAPS_L must find it past the invisibles) and with it
+# as a word end ("MlLA" + x + "x"); the three named members and U+3164 end
+# to end, the last two on both sides of the "l" (missed on the base).
 try:
     M, Rl = "Mila Placeholder", "Riley Placeholder"
     caps = [f"U+{cp:04X}" for cp in sorted(sc.INVISIBLE) for x in (chr(cp),)
             if sc.caps_l("Ml" + x + "LA")[1] != sc.STROKE or sc.caps_l("M" + x + "lA")[2] != sc.STROKE
-            or sc.caps_l("L" + x + "Al")[-1] != sc.STROKE or sc.caps_l("MlLA" + x + "x")[1] != sc.STROKE]
+            or sc.caps_l("L" + x + "Al")[-1] != sc.STROKE or sc.caps_l("M" + x + "l" + x + "LA")[2] != sc.STROKE
+            or sc.caps_l("MlLA" + x + "x")[1] != sc.STROKE]
     ends = [(hits(n, t), sc.r5_reading(sc.r5_patterns(n), t))
             for x in ("\u200b", "\u00ad", "\u2060")
             for n, t in ((M, "Ask x Ml" + x + "LA PLACEHOLDER x"), (Rl, "Ask x Rl" + x + "LEY PLACEHOLDER x"),
                          ("Riko", "Ask x Rl" + x + "KO x"), (Rl, "Ask x R" + x + "lLEY PLACEHOLDER x"))]
+    ends += [(hits(M, t), sc.r5_reading(sc.r5_patterns(M), t))
+             for x in ("\u200b", "\u00ad", "\u2060", "\u3164") for t in ("Ask x M" + x + "l" + x + "LA PLACEHOLDER x",)]
     got = (caps, ends, len(sc.INVISIBLE) > 4000, sc.caps_l("Ml\u200bla"), hits("Ali", "Al\u200bl x"))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("name-caps-l-past-invisibles", got == ([], [([3], 3)] * 12, True, "Ml\u200bla", []),
-    f"{len(sc.INVISIBLE)} members" if got == ([], [([3], 3)] * 12, True, "Ml\u200bla", [])
+row("name-caps-l-past-invisibles", got == ([], [([3], 3)] * 16, True, "Ml\u200bla", []),
+    f"{len(sc.INVISIBLE)} members" if got == ([], [([3], 3)] * 16, True, "Ml\u200bla", [])
     else f"got (members read wrong, found, members counted, lower case, Ali) {got!r}")
 # Fix round 1, QA finding B3: a filler reads as APART before apart_marks
 # runs, so a mark after it takes the APART as its base and reads as APART
