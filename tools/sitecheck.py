@@ -188,6 +188,17 @@ DEFAULT_IGNORABLE = (
     (0xE0000, 0xE0FFF),
 )
 INVISIBLE = dict.fromkeys(c for lo, hi in DEFAULT_IGNORABLE for c in range(lo, hi + 1))
+# The Hangul fillers (U+115F, U+1160, U+3164, U+FFA0): Default_Ignorable
+# letters (Lo) that a browser draws as a wide blank, 37 to 40 px at a
+# 40 px font in every family measured in headless Chrome, while every
+# other Default_Ignorable code point but U+180F and U+1BCA0 to U+1BCA3
+# (a .notdef box) adds at most 0.8 px (Replikanti/interviewscam#68,
+# ADR-0004 Numbers). A literal, because the set is a measurement of fonts,
+# not a Unicode property. INVISIBLE keeps them: the host fold, IGNORED, the
+# search oracle's ignorables and the name reading R0 still drop them; only
+# the readings past R0 read one as APART (FILLERS_AS_APART), a separator
+# as a space is, so a name glued by a filler to the next word is found.
+HANGUL_FILLERS = (0x115F, 0x1160, 0x3164, 0xFFA0)
 TO_DOT = str.maketrans(dict.fromkeys(DOT_CHARS, "."))
 # The bidi controls, Unicode's Bidi_Control property (PropList.txt): the
 # Arabic letter mark, the two marks, the five embeddings and overrides and
@@ -4463,12 +4474,31 @@ def defer_apart_marks(text):
 def marks_as_text():
     """The combining marks a confusables table maps to a text with a
     character that is no mark (48 under the pinned data: U+0C02, the Telugu
-    anusvara, reads as "o"). The table reads them, so apart_marks leaves
-    them to it."""
+    anusvara, reads as "o"). apart_marks leaves to the table only those of
+    them whose text holds a name character (marks_as_name_text)."""
     tables = (*confusable_tables(), stroke_table())
     return frozenset(cp for table in tables for cp, value in table.items()
                      if unicodedata.category(chr(cp))[0] == "M"
                      and any(unicodedata.category(c)[0] != "M" for c in value))
+
+
+@functools.cache
+def marks_as_name_text():
+    """The members of marks_as_text whose table text (R1, the capital table
+    or the stroke table) holds a character a name is made of: a letter or
+    digit other than a modifier letter (Lm), or the period (19 of the 48
+    under the pinned data: U+0C02 reads as "o", U+0B03 as "8", U+ABEC as
+    "."). The table reads them as that letter or as an initial's period, so
+    apart_marks leaves them to it. The others read as no name character
+    (U+3099 as U+FF9E, an Lm that the skeleton reads as a space; the
+    visarga as ":"; a target the runtime's Unicode database does not know)
+    and hid an initial or a name from every reading
+    (Replikanti/interviewscam#68), so they read as APART like any mark
+    drawn apart."""
+    tables = (*confusable_tables(), stroke_table())
+    return frozenset(cp for cp in marks_as_text()
+                     if any(c == "." or (c.isalnum() and unicodedata.category(c) != "Lm")
+                            for t in tables if cp in t for c in t[cp]))
 
 
 @functools.cache
@@ -4482,9 +4512,11 @@ def apart_runs():
 def apart_marks(text):
     """text with every combining mark that the end run would not take after
     its base (end_marks of the base's script_word) read as APART, a
-    separator, except a mark the confusables table reads as text
-    (marks_as_text); a run with no base, at the start of the text, is left
-    alone. The readings past R0 drop the marks, so before this a mark drawn
+    separator, except a mark the confusables table reads as a name
+    character (marks_as_name_text: a letter, a digit or the period); a
+    mark it reads as anything else is a separator mark and reads as APART
+    too (Replikanti/interviewscam#68). A run with no base, at the start of
+    the text, is left alone. The readings past R0 drop the marks, so before this a mark drawn
     apart from a name joined it to the next letter there
     (Replikanti/interviewscam#56 fix round 1, review findings 1 and 2).
     The base is the last character before the mark that is neither a mark
@@ -4495,7 +4527,7 @@ def apart_marks(text):
     is; one that is a mark (U+FE0F, U+180B) is read as a mark."""
     def move(m):
         takes = end_mark_test(script_word(m.group(1)))
-        keep = marks_as_text()
+        keep = marks_as_name_text()
         return m.group(1) + "".join(
             c if unicodedata.category(c)[0] != "M" or takes(c) or ord(c) in keep else APART
             for c in m.group(2))
@@ -5087,8 +5119,13 @@ CJK_STROKE = "\u4e28"
 # past R0 it separates a name from the next letter as a space would, and
 # inside a name's token stroke_pattern lets it stand between any two
 # characters, so a mark typed into a name does not split it. In the text
-# itself it is read as U+FFFD first, as the strokes are.
+# itself it is read as U+FFFD first, as the strokes are. From
+# Replikanti/interviewscam#68 it also stands for a mark the confusables
+# table reads as no name character (apart_marks, marks_as_name_text) and
+# for a Hangul filler, which a browser draws as a wide blank
+# (HANGUL_FILLERS, FILLERS_AS_APART).
 APART = "\ue004"
+FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
 # digits in the name readings (fix rounds 2 and 4): the table reads "1" as
@@ -5125,7 +5162,9 @@ def caps_l(text):
     """text with every written "l" of a word of Latin letters whose other
     letters are all capitals, at least CAPS_L_MIN of them ("RlLEY",
     "lVAN"), read as STROKE: there a reader takes it for a capital I. Two
-    capitals, so "Il" stays two letters."""
+    capitals, so "Il" stays two letters. A Hangul filler (HANGUL_FILLERS)
+    is a letter (Lo) but draws as a blank, so it ends a word as a space
+    does (Replikanti/interviewscam#68)."""
     hits = [m.start() for m in CAPS_L.finditer(text)]
     if not hits:
         return text
@@ -5133,13 +5172,13 @@ def caps_l(text):
     done = set()
     for at in hits:
         a = at
-        while a > 0 and text[a - 1].isalpha():
+        while a > 0 and text[a - 1].isalpha() and ord(text[a - 1]) not in HANGUL_FILLERS:
             a -= 1
         if a in done:
             continue
         done.add(a)
         b = at
-        while b < len(text) and text[b].isalpha():
+        while b < len(text) and text[b].isalpha() and ord(text[b]) not in HANGUL_FILLERS:
             b += 1
         others = text[a:b].replace("l", "")
         if sum(c.isupper() for c in others) >= CAPS_L_MIN and \
@@ -5604,7 +5643,9 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     the order a browser draws it first (visual_order). With apart, a mark
     a name's end run would not take after its base reads as APART
     (apart_marks), after visual_order, so the separator changes no bidi
-    class."""
+    class, and so does a Hangul filler (FILLERS_AS_APART, after
+    apart_marks, so a mark after a filler still takes the letter before it
+    as its base; Replikanti/interviewscam#68)."""
     table, capital = confusable_tables()
     if stroke:
         table = stroke_table()
@@ -5612,7 +5653,7 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     if visual:
         text = visual_order(text)
     if apart:
-        text = apart_marks(text)
+        text = apart_marks(text).translate(FILLERS_AS_APART)
     normalize = unicodedata.normalize
     s = normalize("NFD", normalize("NFD", text).translate(INVISIBLE).translate(first))
     if marks:
@@ -5639,14 +5680,18 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
     dropped, so "Ri" + U+0307 + "ley", whose dot above replaces the dot of
     the i, reads "riley", and "Zoë" reads as "Zoe"), every modifier letter
     (Lm) left over as a space (the table maps the tatweel U+0640 and NKo
-    U+07FA to "_" itself), NFC, whitespace collapsed. name_fold matches the
-    persona names with it (Replikanti/interviewscam#28 PR 2)."""
+    U+07FA to "_" itself), a run of APART with whitespace on both sides
+    read as that whitespace (Replikanti/interviewscam#68: the skeleton
+    reads "ガ" as U+529B and a space, so a separator after it and a space
+    kept "ガク" from its one space), NFC, whitespace collapsed. name_fold
+    matches the persona names with it (Replikanti/interviewscam#28 PR 2)."""
     text = DIGIT_RUN.sub(lambda m: m.group().translate(DIGIT_HOLD),
                          text.translate(STROKE_FORGERY))
     if stroke:
         text = caps_l(text)
     folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
     folded = folded.translate(DIGIT_RELEASE)
+    folded = re.sub(rf"(?<=\s){APART}+(?=\s)", "", folded)
     return " ".join(unicodedata.normalize("NFC", folded).split())
 
 
