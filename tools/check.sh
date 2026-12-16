@@ -115,9 +115,10 @@ links_check() {
 }
 
 # reflow_check <absolute dir> [no-search] [no-cells] [no-style]
-# [no-regions]: load every HTML page under dir at 320 CSS px in the runner's Google Chrome
-# (ADR-0003 part 6), and run the search of Home with queries from the
-# tree's feed (case (8), ADR-0005 part 6). Only ever called in CI. The
+# [no-regions | wide-regions]: load every HTML page under dir at 320 CSS
+# px in the runner's Google Chrome (ADR-0003 part 6), and run the search
+# of Home with queries from the tree's feed (case (8), ADR-0005 part 6).
+# Only ever called in CI. The
 # words after dir come in any order: no-search (the
 # self-test's reflow fixtures without a search.txt only) leaves out case
 # (8); no-cells (the self-test's hand-made reflow fixtures only) leaves
@@ -125,9 +126,11 @@ links_check() {
 # (Replikanti/interviewscam#61); no-style (the hand-made reflow fixtures
 # only, which bring their own CSS) leaves out case (7)'s pinned computed
 # style (Replikanti/interviewscam#63); no-regions (the self-test's
-# hand-made reflow fixtures and records mode only) leaves out the region
-# cells (Replikanti/interviewscam#74). Any other word is a usage error.
-# Both builds always run all four.
+# hand-made reflow fixtures only) leaves out the region cells
+# (Replikanti/interviewscam#74); wide-regions (records mode only) runs them
+# in the base cell and the two wide cells (--wide-region-cells,
+# Replikanti/interviewscam#82, ADR-0007 part 1). Any other word is a usage
+# error. Both builds always run every cell.
 reflow_check() {
   local chrome dir="$1" word args=()
   shift
@@ -137,8 +140,9 @@ reflow_check() {
       no-cells) args+=(--no-reveal-cells) ;;
       no-style) args+=(--no-style-baseline) ;;
       no-regions) args+=(--no-region-cells) ;;
+      wide-regions) args+=(--wide-region-cells) ;;
       *)
-        echo "FAIL: reflow_check: unknown word '$word' (no-search, no-cells, no-style, no-regions)" >&2
+        echo "FAIL: reflow_check: unknown word '$word' (no-search, no-cells, no-style, no-regions, wide-regions)" >&2
         return 2
         ;;
     esac
@@ -642,13 +646,17 @@ step_records_render() {
     "$CHECK_ROOT/tests/fixtures"
 }
 
-# no-regions (Replikanti/interviewscam#74): a record is text, and every
-# stylesheet, script and template is pinned in the public repo, whose check
-# runs every region cell on the fixture pages; the private minutes are
-# metered (ADR-0007 Numbers).
+# wide-regions (Replikanti/interviewscam#82, ADR-0007 part 1): the region
+# checks in the base cell and at 1280 x 800 CSS px in both script states on
+# every page of the records build. A record's text has the fewest lines at
+# the wide viewport and the most in the base cell. The five narrow cells
+# stay with the public check, which runs them on the fixture pages, while
+# the four stylesheet premises of tests/reflow/test_region_cells.py hold;
+# premise (d) refuses a cover whose landing width a record's text sets. The
+# private minutes are metered (ADR-0007 Numbers).
 step_records_reflow() {
   warm_chrome_finish
-  reflow_check "$CHECK_ROOT/public" no-regions
+  reflow_check "$CHECK_ROOT/public" wide-regions
 }
 
 step_records_html() { html_check "$CHECK_ROOT/public"; }
