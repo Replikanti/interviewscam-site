@@ -76,7 +76,7 @@ RECORDS_NOT_RUN_LINE="NOT RUN (records mode): machinery only, held by the pinned
 source "$CHECK_ROOT/tools/fetch-tools.sh"
 
 HTML_NOT_RUN_LINE='NOT RUN: HTML validation (Nu Html Checker) was NOT run locally. It runs only in CI (required check job). A local green does not mean the HTML is valid.'
-REFLOW_NOT_RUN_LINE='NOT RUN: reflow at 320 CSS px (sitecheck reflow) was NOT run locally, and with it its hidden-state cases (the Copy button hidden without its script, the search results hidden until a query, the skip link shown, styled as pinned (its computed style against a baseline from the built site) and legible on keyboard focus at 320, 341 and 385 CSS px, with the script running and with scripting off, the honeypot of the intake forms without a box), the hit test and paint check of the pinned regions (the intake forms and the result sections of /not-sent/ among them), and case (8), the search typed and submitted on Home against the oracle. It runs only in CI, in the runner'"'"'s Google Chrome. A local green does not mean the pages reflow or hide and reveal as they should, or that the search answers.'
+REFLOW_NOT_RUN_LINE='NOT RUN: reflow at 320 CSS px (sitecheck reflow) was NOT run locally, and with it its hidden-state cases (the Copy button hidden without its script, the search results hidden until a query, the skip link shown, styled as pinned (its computed style against a baseline from the built site) and legible on keyboard focus at 320, 341 and 385 CSS px, with the script running and with scripting off, the honeypot of the intake forms without a box), the hit test and paint check of the pinned regions (the intake forms and the result sections of /not-sent/ among them), all of these at 320, 341, 385 and 1280 CSS px, with the script running and with scripting off, and case (8), the search typed and submitted on Home against the oracle. It runs only in CI, in the runner'"'"'s Google Chrome. A local green does not mean the pages reflow or hide and reveal as they should, or that the search answers.'
 
 in_github_actions() { [[ "${GITHUB_ACTIONS:-}" == true ]]; }
 
@@ -114,8 +114,8 @@ links_check() {
     -- "$dir"
 }
 
-# reflow_check <absolute dir> [no-search] [no-cells] [no-style]: load
-# every HTML page under dir at 320 CSS px in the runner's Google Chrome
+# reflow_check <absolute dir> [no-search] [no-cells] [no-style]
+# [no-regions]: load every HTML page under dir at 320 CSS px in the runner's Google Chrome
 # (ADR-0003 part 6), and run the search of Home with queries from the
 # tree's feed (case (8), ADR-0005 part 6). Only ever called in CI. The
 # words after dir come in any order: no-search (the
@@ -124,8 +124,10 @@ links_check() {
 # out case (7)'s cells at 341 and 385 CSS px and with scripting off
 # (Replikanti/interviewscam#61); no-style (the hand-made reflow fixtures
 # only, which bring their own CSS) leaves out case (7)'s pinned computed
-# style (Replikanti/interviewscam#63). Any other word is a usage error.
-# Both builds always run all three.
+# style (Replikanti/interviewscam#63); no-regions (the self-test's
+# hand-made reflow fixtures and records mode only) leaves out the region
+# cells (Replikanti/interviewscam#74). Any other word is a usage error.
+# Both builds always run all four.
 reflow_check() {
   local chrome dir="$1" word args=()
   shift
@@ -134,8 +136,9 @@ reflow_check() {
       no-search) args+=(--no-search) ;;
       no-cells) args+=(--no-reveal-cells) ;;
       no-style) args+=(--no-style-baseline) ;;
+      no-regions) args+=(--no-region-cells) ;;
       *)
-        echo "FAIL: reflow_check: unknown word '$word' (no-search, no-cells, no-style)" >&2
+        echo "FAIL: reflow_check: unknown word '$word' (no-search, no-cells, no-style, no-regions)" >&2
         return 2
         ;;
     esac
@@ -639,9 +642,13 @@ step_records_render() {
     "$CHECK_ROOT/tests/fixtures"
 }
 
+# no-regions (Replikanti/interviewscam#74): a record is text, and every
+# stylesheet, script and template is pinned in the public repo, whose check
+# runs every region cell on the fixture pages; the private minutes are
+# metered (ADR-0007 Numbers).
 step_records_reflow() {
   warm_chrome_finish
-  reflow_check "$CHECK_ROOT/public"
+  reflow_check "$CHECK_ROOT/public" no-regions
 }
 
 step_records_html() { html_check "$CHECK_ROOT/public"; }
