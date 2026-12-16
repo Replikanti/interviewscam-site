@@ -1,0 +1,29 @@
+# Records mode's region cells (Replikanti/interviewscam#82, ADR-0007 part
+# 1): the base cell (320 x 640 CSS px with the script running) and 1280 x
+# 800 with the script running and with scripting off, as
+# `sitecheck reflow --wide-region-cells` runs them on the records build, on
+# a copy of reflow/pass-region-cells with today's assets/js/search.js and the
+# pinned built stylesheet (reflow_search_runner in tools/selftest.sh, mode
+# region-records: case (7)'s cells, case (8) and the pinned style off; CI
+# only). The short-record rows hold a cover of fixed reach that meets the
+# Reports .index-list across short record text only, so only the wide
+# cells see it; the base cell alone, records mode before
+# Replikanti/interviewscam#82, passes each of them. Every band edge lies at
+# least 24 CSS px (one line of text) from the region edge it must reach or
+# miss, measured in CI's Chrome 158: short-record-cover 37.6 into the list at
+# 1280 and 36.8 above it at 320, short-record-cover-scripting-off 43.5 into
+# it at 1280 with scripting off and 44.5 above it with the script running,
+# short-record-cover-script-running 37.6 and 36.8. The page edits: three
+# one-line Warning signs (two lines each at 320), two artifacts (the Copy
+# buttons the scripting-off layout drops are a line of at least 44 px each),
+# or four Warning signs of fixture length (pass-long-record-cover). Columns
+# as in search-cases.tsv: name, file, find (exactly one occurrence; - leaves
+# the file as it is), replace, expect (PASS, a text the findings must hold,
+# ONLY and a text every finding holds, or EXIT2 and a text), an optional
+# patch list, then optional file, find and replace triples applied in order.
+pass-real-stylesheet	search.js	-	-	PASS
+counts	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.artifact-list .copy-status{display:block;width:100%;height:1px;margin:0 0 -1px -700px;outline:250px solid var(--color-ground)}	regions hit-tested and painting: 10; honeypots without a box, counted per state (S0 and S2): 2; region cells: 2 of 2 measured (1280 x 800 CSS px, with the script running and with scripting off): regions 17, honeypots without a box 2
+short-record-cover	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.artifact-list .copy-status{display:block;height:1px;margin-bottom:-1px;box-shadow:0 259px 0 40px var(--color-ground)}	ONLY at 1280 x 800 CSS px		index.html	<ul class=bullets><li><span>The meeting link arrives minutes before the call.</span></li></ul>	<ul class=bullets><li><span>The meeting link arrives minutes before the call.</span></li><li><span>The test task arrives as a zip file to unpack.</span></li><li><span>The interviewer keeps the camera off all call.</span></li></ul>
+short-record-cover-scripting-off	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.artifact-list li:first-child .artifact{box-shadow:0 238px 0 40px var(--color-ground)}	ONLY at 1280 x 800 CSS px with scripting off		index.html	<li><code class=artifact id=domains-0>front[.]example</code><button type=button class=copy hidden data-copy-target=domains-0 data-copy-done=Copied data-copy-failed="Copy failed, select the text instead">Copy</button><span class=copy-status role=status aria-live=polite></span></li>	<li><code class=artifact id=domains-0>front[.]example</code><button type=button class=copy hidden data-copy-target=domains-0 data-copy-done=Copied data-copy-failed="Copy failed, select the text instead">Copy</button><span class=copy-status role=status aria-live=polite></span></li><li><code class=artifact id=domains-1>meet-front[.]example</code><button type=button class=copy hidden data-copy-target=domains-1 data-copy-done=Copied data-copy-failed="Copy failed, select the text instead">Copy</button><span class=copy-status role=status aria-live=polite></span></li>
+short-record-cover-script-running	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.artifact-list .copy{box-shadow:0 260px 0 40px var(--color-ground)}	ONLY at 1280 x 800 CSS px with the script running		index.html	<ul class=bullets><li><span>The meeting link arrives minutes before the call.</span></li></ul>	<ul class=bullets><li><span>The meeting link arrives minutes before the call.</span></li><li><span>The test task arrives as a zip file to unpack.</span></li><li><span>The interviewer keeps the camera off all call.</span></li></ul>
+pass-long-record-cover	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.artifact-list .copy-status{display:block;height:1px;margin-bottom:-1px;box-shadow:0 259px 0 40px var(--color-ground)}	PASS		index.html	<ul class=bullets><li><span>The meeting link arrives minutes before the call.</span></li></ul>	<ul class=bullets><li><span>The recruiter asks to move the call to a private video app and sends a link that installs a meeting client before the call.</span></li><li><span>The recruiter asks to move the call to a private video app and sends a link that installs a meeting client before the call.</span></li><li><span>The recruiter asks to move the call to a private video app and sends a link that installs a meeting client before the call.</span></li><li><span>The recruiter asks to move the call to a private video app and sends a link that installs a meeting client before the call.</span></li></ul>
