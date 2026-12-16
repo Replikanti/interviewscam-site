@@ -355,23 +355,30 @@ class Cells(unittest.TestCase):
 
     def test_timing_per_cell(self):
         # Seconds per cell, load through checks, summed over the pages, with
-        # the most a page took and that page; a load error and a page too
-        # wide for the cell count too.
+        # the most a page took and that page, and the same over the record
+        # pages alone (reports and campaigns, not their section pages); a
+        # load error and a page too wide for the cell count too.
         timing = {}
         cells = sitecheck.REFLOW_WIDE_REGION_CELLS
         self.run_cells(cells=cells, timing=timing, where="public/a/index.html",
                        errors={(1280, 800, False): "net::ERR_FAILED"},
                        clock={(1280, 800, False): 1.5, (1280, 800, True): 2.25})
         self.run_cells(StubTools(wide={1280: 2560}), cells=cells, timing=timing,
-                       where="public/b/index.html",
+                       where="public/reports/b/index.html",
                        clock={(1280, 800, False): 3.0, (1280, 800, True): 1.0})
-        self.run_cells(cells=cells, timing=timing, where="public/c/index.html",
+        self.run_cells(cells=cells, timing=timing, where="public/campaigns/c/index.html",
                        clock={(1280, 800, False): 0.5, (1280, 800, True): 0.25})
+        self.run_cells(cells=cells, timing=timing, where="public/reports/index.html",
+                       clock={(1280, 800, False): 0.125, (1280, 800, True): 0.125})
         self.assertEqual(timing, {
-            (1280, 800, 0): {"seconds": 5.0, "pages": 3, "most": 3.0,
-                             "page": "public/b/index.html"},
-            (1280, 800, 2): {"seconds": 3.5, "pages": 3, "most": 2.25,
-                             "page": "public/a/index.html"}})
+            (1280, 800, 0): {"seconds": 5.125, "pages": 4, "most": 3.0,
+                             "page": "public/reports/b/index.html",
+                             "record_seconds": 3.5, "record_pages": 2, "record_most": 3.0,
+                             "record_page": "public/reports/b/index.html"},
+            (1280, 800, 2): {"seconds": 3.625, "pages": 4, "most": 2.25,
+                             "page": "public/a/index.html",
+                             "record_seconds": 1.25, "record_pages": 2, "record_most": 1.0,
+                             "record_page": "public/reports/b/index.html"}})
         # Without a timing dict nothing is kept, and every cell of the
         # default set gets its own entry.
         timing = {}
@@ -715,6 +722,83 @@ PERCENT_DECLARATIONS = frozenset({
 # Premise (c): a rule keyed on the hidden attribute only hides.
 HIDDEN_KEY = re.compile(r"(?i)\[\s*hidden\b")
 HIDDEN_DECLARATIONS = ("display:none!important",)
+# Premise (d) (review run 1 of Replikanti/interviewscam-site#55, finding 1):
+# nothing a main-content box paints or holds lands away from it at a reach
+# the record's text decides. A paint detached from its box (a shadow pushed
+# down by an offset, an outline-offset, an underline offset), a box pulled
+# out of its flow slot (a negative value; the placed properties are pinned
+# by `site`, SITE_PROPERTY_PLACES, Replikanti/interviewscam#75) or text
+# overflowing a fixed main size (a height, a flex basis in a column) meets a
+# region only in a window of widths the record's text sets, which can lie
+# between the cells (the review's band met the Reports list at 385 only). So every declaration of a property that paints outside the box
+# is today's, (selector, declaration), and so is every length token they
+# read. Their reach is at most 5 CSS px past the box (the focus ring, 3 px
+# wide at 2 px; the card shadow 1 px down with a 2 px blur; underlines 3 px
+# under the baseline, up to 2 px thick), less than one line of text, so no
+# record text lies between a paint and what it meets. No value is negative,
+# and every fixed main size is today's.
+PAINT_PROPERTIES = frozenset({"box-shadow", "text-shadow", "outline", "outline-offset",
+                              "text-decoration", "text-decoration-thickness",
+                              "text-underline-offset"})
+PAINT_DECLARATIONS = frozenset({
+    (".visually-hidden:focus,.visually-hidden:focus-visible", "text-shadow:none!important"),
+    (".visually-hidden:focus,.visually-hidden:focus-visible",
+     "text-decoration-thickness:var(--underline-thickness)!important"),
+    (".visually-hidden:focus,.visually-hidden:focus-visible",
+     "text-underline-offset:var(--underline-offset)!important"),
+    (":focus-visible", "outline:var(--focus-outline-width)solid var(--color-primary)"),
+    (":focus-visible", "outline-offset:var(--focus-outline-offset)"),
+    ("main:focus", "outline:none"),
+    ("a", "text-underline-offset:var(--underline-offset)"),
+    ("a", "text-decoration-thickness:var(--underline-thickness)"),
+    ("a:hover", "text-decoration-thickness:var(--underline-hover-thickness)"),
+    (".brand", "text-decoration:none"),
+    (".cta", "text-decoration:none"),
+    (".pill", "text-decoration:none"),
+    (".pill:hover", "text-decoration:underline"),
+    (".pill[aria-current=page]", "text-decoration:underline"),
+    (".pill[aria-current=page]", "text-decoration-thickness:var(--underline-hover-thickness)"),
+    (".card", "box-shadow:0 var(--shadow-y)var(--shadow-blur)var(--color-shadow)"),
+    (".copy", "text-decoration:underline"),
+    (".copy", "text-underline-offset:var(--underline-offset)"),
+    (".copy", "text-decoration-thickness:var(--underline-thickness)"),
+    (".copy:hover", "text-decoration-thickness:var(--underline-hover-thickness)"),
+})
+# Every token PAINT_DECLARATIONS read but the colours, with its value in the
+# top-level :root rule (the only place `site` lets a token be declared).
+PAINT_TOKENS = {"--focus-outline-offset": "2px", "--focus-outline-width": "3px",
+                "--shadow-blur": "2px", "--shadow-y": "1px",
+                "--underline-hover-thickness": "2px", "--underline-offset": "3px",
+                "--underline-thickness": "1px"}
+TOKEN_USE = re.compile(r"var\(\s*(--[\w-]+)")
+# A minus sign that starts a number, in any declaration, :root tokens included.
+NEGATIVE = re.compile(r"(?<![\w-])-(?=[\d.])")
+# Every fixed main size: a height, a flex basis (a height in a column) and the
+# flex directions that make one. Today's are icons, tiles, the checkbox, the
+# skip link and row items; none holds a record's text in a column.
+SIZE_PROPERTIES = frozenset({"height", "flex", "flex-basis", "flex-direction"})
+SIZE_DECLARATIONS = frozenset({
+    (".visually-hidden", "height:1px!important"),
+    (".visually-hidden:focus,.visually-hidden:focus-visible", "height:auto!important"),
+    (".brand-tile", "flex:none"),
+    (".brand-tile", "height:1.875rem"),
+    (".brand-tile .icon", "height:1.125rem"),
+    (".search-field", "flex:1 1 8rem"),
+    (".search-icon .icon", "height:1.125rem"),
+    (".button-primary", "flex:none"),
+    (".column", "flex:1 1 17.5rem"),
+    (".checklist", "flex-direction:column"),
+    (".tile", "flex:none"),
+    (".tile", "height:1.75rem"),
+    (".tile .icon,.panel-icon .icon", "height:1.125rem"),
+    (".panel-icon", "flex:none"),
+    (".steps", "flex-direction:column"),
+    (".intake .field-check input", "height:var(--target-min)"),
+    (".intake .field-check label", "flex:1 1 10rem"),
+    (".intake .field-check .hint", "flex:1 1 100%"),
+    (".artifact-list", "flex-direction:column"),
+    (".index-meta", "flex-basis:100%"),
+})
 
 
 def media_problems(css):
@@ -737,14 +821,55 @@ def hidden_problems(css):
             and tuple(rule.declarations) != HIDDEN_DECLARATIONS]
 
 
+def declared(css, properties):
+    return [(rule.prelude, declaration) for rule in sitecheck.css_rules(css)
+            for declaration in rule.declarations
+            if sitecheck.css_declaration(declaration)[0] in properties]
+
+
+def paint_problems(css):
+    """Paint declarations outside PAINT_DECLARATIONS, and every value of a
+    token they read that is not PAINT_TOKENS' (a token declared twice is
+    read twice, so either one off fails)."""
+    problems = [f"{selector}{{{declaration}}}" for selector, declaration
+                in declared(css, PAINT_PROPERTIES)
+                if (selector, declaration) not in PAINT_DECLARATIONS]
+    used = {name.lower() for _, declaration in declared(css, PAINT_PROPERTIES)
+            for name in TOKEN_USE.findall(declaration) if not name.startswith("--color-")}
+    seen = set()
+    for rule in sitecheck.css_rules(css):
+        for declaration in rule.declarations:
+            name, value = sitecheck.css_declaration(declaration)
+            if name in used:
+                seen.add(name)
+                if rule.parents or rule.prelude != ":root" or value != PAINT_TOKENS.get(name):
+                    problems.append(f"{rule.prelude}{{{declaration}}}")
+    problems += [f"{name} is not declared" for name in sorted(used - seen)]
+    return problems
+
+
+def negative_problems(css):
+    return [f"{rule.prelude}{{{declaration}}}" for rule in sitecheck.css_rules(css)
+            for declaration in rule.declarations if NEGATIVE.search(declaration)]
+
+
+def size_problems(css):
+    return [f"{selector}{{{declaration}}}" for selector, declaration
+            in declared(css, SIZE_PROPERTIES)
+            if (selector, declaration) not in SIZE_DECLARATIONS]
+
+
 class Premises(unittest.TestCase):
     """The stylesheet premises of records mode's cells (Replikanti/
-    interviewscam#82, ADR-0007 part 1): main-content heights come from text
-    wrapping and fixed sizes, so a cover of fixed reach is worst at 1280
-    (short text) or at 320 (long text), while (a) the media blocks hold only
-    header rules, (b) no percentage sizes anything but a width, and (c)
-    scripting off only removes boxes. A re-pin that breaks one fails here by
-    name; each is also shown to refuse one mutated copy of the sheet."""
+    interviewscam#82, ADR-0007 part 1): (a) the media blocks hold only
+    header rules, (b) no percentage sizes anything but a width, (c)
+    scripting off only removes boxes, and (d) nothing paints or overflows
+    away from its box at a reach the record's text decides (paint outside a
+    box pinned at 5 CSS px at most, no negative value, fixed main sizes
+    pinned). Under (d) a cover meets only a box within 5 px of its source,
+    with no record text between, so the record's text never sets the width
+    at which it does. A re-pin that breaks one fails here by name; each is
+    also shown to refuse mutated copies of the sheet."""
 
     REAL = SHEET.read_text(encoding="utf-8")
 
@@ -780,6 +905,58 @@ class Premises(unittest.TestCase):
                       ".bullets{flex-basis:100%}"):
             with self.subTest(extra=extra):
                 self.assertEqual(percent_problems(self.REAL + extra), [extra])
+
+    def test_paint_stays_at_its_box(self):
+        self.assertEqual(paint_problems(self.REAL), [], REDECIDE)
+        # Every pin is in the sheet, so none is dead.
+        self.assertEqual(set(declared(self.REAL, PAINT_PROPERTIES)), PAINT_DECLARATIONS)
+
+    def test_no_negative_values(self):
+        self.assertEqual(negative_problems(self.REAL), [], REDECIDE)
+
+    def test_main_sizes_are_today_s(self):
+        self.assertEqual(size_problems(self.REAL), [], REDECIDE)
+        self.assertEqual(set(declared(self.REAL, SIZE_PROPERTIES)), SIZE_DECLARATIONS)
+
+    def test_paint_refuses_a_detached_cover(self):
+        # The review's cover (run 1 of Replikanti/interviewscam-site#55): it
+        # passes `site` and premises (a) to (c), and with four long Warning
+        # signs only the 385 x 640 cells catch it; in rem as well.
+        for extra in (".artifact-list li:first-child .artifact"
+                      "{box-shadow:0 572px 0 10px var(--color-ground)}",
+                      ".artifact-list li:first-child .artifact"
+                      "{box-shadow:0 35.75rem 0 .625rem var(--color-ground)}",
+                      ":focus-visible{outline-offset:30rem}",
+                      ".copy{text-underline-offset:30rem}",
+                      ".copy{text-decoration:underline 40rem}",
+                      ".lead{text-shadow:0 30rem red}",
+                      ".card{BOX-SHADOW:0 var(--shadow-y)var(--shadow-blur)var(--color-shadow)}"):
+            with self.subTest(extra=extra):
+                self.assertEqual(len(paint_problems(self.REAL + extra)), 1)
+        # A pinned declaration whose token moves, in place or redeclared.
+        for find, replace in (("--shadow-y:1px", "--shadow-y:572px"),
+                              ("--focus-outline-offset:2px",
+                               "--focus-outline-offset:2px;--focus-outline-offset:30rem")):
+            with self.subTest(replace=replace):
+                self.assertEqual(self.REAL.count(find), 1)
+                self.assertEqual(len(paint_problems(self.REAL.replace(find, replace))), 1)
+        self.assertEqual(paint_problems(self.REAL.replace("--underline-offset:3px;", "")),
+                         ["--underline-offset is not declared"])
+
+    def test_negative_values_refused(self):
+        for extra in (".artifact-list{margin-top:-30rem}", ".lead{margin:0 0 -.5rem}",
+                      ".bullets{letter-spacing:-1px}"):
+            with self.subTest(extra=extra):
+                self.assertEqual(negative_problems(self.REAL + extra), [extra])
+        find = "--space-x3:0.75rem"
+        self.assertEqual(self.REAL.count(find), 1)
+        self.assertEqual(len(negative_problems(self.REAL.replace(find, "--space-x3:-0.75rem"))), 1)
+
+    def test_sizes_refuse_a_fixed_main_size(self):
+        for extra in (".artifact{height:1px}", ".artifact-list li{flex:0 0 1px}",
+                      ".bullets{flex-direction:column}", ".facts div{flex-basis:2rem}"):
+            with self.subTest(extra=extra):
+                self.assertEqual(size_problems(self.REAL + extra), [extra])
 
     def test_hidden_rules_refuse_anything_but_hiding(self):
         for extra in (".copy[hidden]{outline:9px solid red}",

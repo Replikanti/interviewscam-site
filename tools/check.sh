@@ -648,12 +648,12 @@ step_records_render() {
 
 # wide-regions (Replikanti/interviewscam#82, ADR-0007 part 1): the region
 # checks in the base cell and at 1280 x 800 CSS px in both script states on
-# every page of the records build. A record's text is shortest at the wide
-# viewport, where a cover of fixed reach meets a region across the least
-# text, and the base cell holds the long end; the five narrow cells add
-# nothing record-specific while the stylesheet premises of
-# tests/reflow/test_region_cells.py hold, and the public check runs them on
-# the fixture pages. The private minutes are metered (ADR-0007 Numbers).
+# every page of the records build. A record's text has the fewest lines at
+# the wide viewport and the most in the base cell. The five narrow cells
+# stay with the public check, which runs them on the fixture pages, while
+# the four stylesheet premises of tests/reflow/test_region_cells.py hold;
+# premise (d) refuses a cover whose landing width a record's text sets. The
+# private minutes are metered (ADR-0007 Numbers).
 step_records_reflow() {
   warm_chrome_finish
   reflow_check "$CHECK_ROOT/public" wide-regions

@@ -8,7 +8,10 @@
 # only). The short-record rows hold a cover of fixed reach that meets the
 # Reports .index-list across short record text only, so only the wide
 # cells see it; the base cell alone, records mode before
-# Replikanti/interviewscam#82, passes each of them. Every band edge lies at
+# Replikanti/interviewscam#82, passes each of them. Each rule is one that
+# premise (d) of tests/reflow/test_region_cells.py refuses on the pinned
+# sheet, so the rows stand for a re-pin that adds a cover with its pin
+# (ADR-0007 part 1). Every band edge lies at
 # least 24 CSS px (one line of text) from the region edge it must reach or
 # miss, measured in CI's Chrome 158: short-record-cover 37.6 into the list at
 # 1280 and 36.8 above it at 320, short-record-cover-scripting-off 43.5 into

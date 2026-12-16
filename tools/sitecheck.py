@@ -17567,9 +17567,11 @@ REFLOW_REGION_CELLS = tuple(
 # The cells records mode runs after the base cell (Replikanti/interviewscam#82,
 # ADR-0007 part 1, `--wide-region-cells`): the wide viewport in both script
 # states, the wide end of a record's text geometry (widest column, fewest
-# lines), while the base cell holds the narrow end. The stylesheet premises
-# that leave the five narrow cells nothing record-specific to add are
-# tests/reflow/test_region_cells.py's Premises.
+# lines), while the base cell holds the narrow end. The five narrow cells
+# stay with the public check while the four stylesheet premises of
+# tests/reflow/test_region_cells.py (Premises) hold; premise (d) refuses the
+# covers whose landing width a record's text sets, which no set of cells
+# catches (review run 1 of Replikanti/interviewscam-site#55).
 REFLOW_WIDE_REGION_CELLS = tuple(c for c in REFLOW_REGION_CELLS[1:] if c[:2] == REFLOW_WIDE)
 # The proof that a cell's state applied: the viewport and, per prelude,
 # whether its media query matches.
@@ -19280,13 +19282,20 @@ def region_checks(tools, session, findings, copy_state, cell, state, honeypots, 
 
 def region_cell_time(timing, key, where, started):
     """Adds the seconds since started to timing[key] (the region cell key):
-    the total, the pages, the most one page took and that page."""
+    the total, the pages, the most one page took and that page, and the same
+    four over the record pages alone (PREVIEW_RECORD_PAGE), which ADR-0007
+    part 1 prices apart from the fixed pages (review run 1 of
+    Replikanti/interviewscam-site#55, finding 2)."""
     seconds = time.monotonic() - started
-    entry = timing.setdefault(key, {"seconds": 0.0, "pages": 0, "most": 0.0, "page": None})
-    entry["seconds"] += seconds
-    entry["pages"] += 1
-    if entry["page"] is None or seconds > entry["most"]:
-        entry["most"], entry["page"] = seconds, where
+    entry = timing.setdefault(key, {"seconds": 0.0, "pages": 0, "most": 0.0, "page": None,
+                                    "record_seconds": 0.0, "record_pages": 0,
+                                    "record_most": 0.0, "record_page": None})
+    prefixes = ("",) + (("record_",) if PREVIEW_RECORD_PAGE.fullmatch(where) else ())
+    for prefix in prefixes:
+        entry[prefix + "seconds"] += seconds
+        entry[prefix + "pages"] += 1
+        if entry[prefix + "page"] is None or seconds > entry[prefix + "most"]:
+            entry[prefix + "most"], entry[prefix + "page"] = seconds, where
 
 
 def region_cells(tools, session, findings, load, url, where, checks,
@@ -20291,10 +20300,15 @@ def cmd_reflow(args):
             for key in region_set:
                 if key in cell_timing:
                     entry = cell_timing[key]
+                    record = (f"record pages {entry['record_seconds']:.1f} s on "
+                              f"{entry['record_pages']}")
+                    if entry["record_pages"]:
+                        record += (f", at most {entry['record_most']:.2f} s "
+                                   f"({entry['record_page']})")
                     print(f"reflow: region cell {key[0]} x {key[1]} CSS px "
                           f"{REFLOW_STATES[key[2]]}: {entry['seconds']:.1f} s on "
                           f"{entry['pages']} pages, at most {entry['most']:.2f} s "
-                          f"({entry['page']})", file=sys.stderr, flush=True)
+                          f"({entry['page']}); {record}", file=sys.stderr, flush=True)
         for error in sorted(set(SiteHandler.errors)):
             findings.add("public", f"the local server answered {error}; a page was "
                          "measured without one of its files")
