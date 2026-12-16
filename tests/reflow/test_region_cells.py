@@ -18,6 +18,8 @@ browser. The reflow-region-cells rows pin what Chrome does in each cell.
 
 import base64
 import importlib.util
+import inspect
+import json
 import random
 import re
 import struct
@@ -124,9 +126,33 @@ class Constants(unittest.TestCase):
                 self.assertRegex(rows[0], rf"(?<![\d.,]){re.escape(text)}(?![\d,]|\.\d)")
         self.assertEqual(sitecheck.region_png_rows.cache_parameters()["maxsize"], 8)
 
-    def test_cell_script_reads_the_page_width(self):
+    def test_region_cell_script_reads_the_page_width(self):
         self.assertIn("page: document.documentElement.scrollWidth",
-                      sitecheck.REFLOW_CELL_SCRIPT)
+                      sitecheck.REFLOW_REGION_CELL_SCRIPT)
+
+    def test_case_seven_cells_do_not_read_the_page_width(self):
+        # Replikanti/interviewscam#79: case (7)'s cells evaluate the script
+        # they evaluated before Replikanti/interviewscam#74, byte for byte;
+        # a read of scrollWidth would force a layout between the load and
+        # the Tab press of the path that issue measures.
+        queries = json.dumps([p.removeprefix("@media") for p in sitecheck.SITE_MEDIA_PRELUDES])
+        self.assertEqual(sitecheck.REFLOW_CELL_SCRIPT,
+                         "\n(() => ({w: innerWidth, h: innerHeight,\n"
+                         f"         media: {queries}.map((q) => matchMedia(q).matches)}}))()\n")
+        self.assertNotIn("scrollWidth", sitecheck.REFLOW_CELL_SCRIPT)
+        self.assertEqual(sitecheck.REFLOW_REGION_CELL_SCRIPT.replace(
+            " page: document.documentElement.scrollWidth,", ""), sitecheck.REFLOW_CELL_SCRIPT)
+        # Case (7)'s cell loop in cmd_reflow proves its cells with
+        # REFLOW_CELL_SCRIPT, and only region_cells evaluates the width read.
+        reflow = inspect.getsource(sitecheck.cmd_reflow)
+        self.assertNotIn("REFLOW_REGION_CELL_SCRIPT", reflow)
+        loop = reflow[reflow.index("for width, state in REFLOW_REVEAL_CELLS[1:]"):]
+        loop = loop[:loop.index("n_cells += 1")]
+        self.assertEqual(re.findall(r"reflow_value\(\s*tools, session, (\w+)", loop),
+                         ["REFLOW_CELL_SCRIPT"])
+        users = [name for name, value in vars(sitecheck).items() if inspect.isfunction(value)
+                 and "REFLOW_REGION_CELL_SCRIPT" in inspect.getsource(value)]
+        self.assertEqual(users, ["region_cells"])
 
 
 class Width(unittest.TestCase):
@@ -167,7 +193,7 @@ class StubTools:
             self.log.append(("scripting off", self.off))
             return {}
         assert method == "Runtime.evaluate"
-        assert params["expression"] == sitecheck.REFLOW_CELL_SCRIPT
+        assert params["expression"] == sitecheck.REFLOW_REGION_CELL_SCRIPT
         width, height = self.size
         self.log.append(("cell", width, height))
         value = {"w": width, "h": height, "media": MEDIA[width],

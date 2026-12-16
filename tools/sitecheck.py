@@ -17565,9 +17565,18 @@ REFLOW_REGION_CELLS = tuple(
     (width, REFLOW_HEIGHT, state) for width, state in REFLOW_REVEAL_CELLS) + tuple(
     (*REFLOW_WIDE, state) for state in REFLOW_REVEAL_STATES)
 # The proof that a cell's state applied: the viewport and, per prelude,
-# whether its media query matches; and the width of the page, which the
-# region cells read first (region_width_problem; the reveal cells do not).
+# whether its media query matches.
 REFLOW_CELL_SCRIPT = r"""
+(() => ({w: innerWidth, h: innerHeight,
+         media: %(queries)s.map((q) => matchMedia(q).matches)}))()
+""" % {"queries": json.dumps([p.removeprefix("@media") for p in SITE_MEDIA_PRELUDES])}
+# The same proof for the region cells, plus the width of the page, which
+# they read first (region_width_problem). A script of its own, so that case
+# (7)'s cells evaluate exactly what they did before Replikanti/
+# interviewscam#74: a read of scrollWidth forces a layout between the load
+# and the Tab press, and Replikanti/interviewscam#79 measures that path as
+# it was.
+REFLOW_REGION_CELL_SCRIPT = r"""
 (() => ({w: innerWidth, h: innerHeight, page: document.documentElement.scrollWidth,
          media: %(queries)s.map((q) => matchMedia(q).matches)}))()
 """ % {"queries": json.dumps([p.removeprefix("@media") for p in SITE_MEDIA_PRELUDES])}
@@ -19277,7 +19286,7 @@ def region_cells(tools, session, findings, load, url, where, checks):
         if error:
             findings.add(where, f"did not load at {size}: {error}")
             continue
-        seen = reflow_value(tools, session, REFLOW_CELL_SCRIPT, cell)
+        seen = reflow_value(tools, session, REFLOW_REGION_CELL_SCRIPT, cell)
         problem = region_width_problem(width, seen)
         if problem:
             findings.add(cell, problem)
