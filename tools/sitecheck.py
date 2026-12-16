@@ -4418,6 +4418,14 @@ def script_word(ch):
     return words[0] if words else ""
 
 
+# The kana sound marks a kana letter takes (end_marks): the combining
+# voiced and semi-voiced sound marks, which compose with a kana letter
+# into one (カ + U+3099 is ガ, ハ + U+309A is パ), and the script_word of
+# the kana letters (Replikanti/interviewscam#68 fix round 1).
+KANA_VOICING = frozenset((0x3099, 0x309A))
+KANA_SCRIPTS = frozenset(("KATAKANA", "HIRAGANA"))
+
+
 @functools.cache
 def end_marks(script):
     """The regex character class of the marks a name's end run takes after
@@ -4428,9 +4436,15 @@ def end_marks(script):
     draws apart from the name, so the name ends before it, as on the base
     of Replikanti/interviewscam#49 (fix round 1, review finding 1), and so
     does an Inherited mark outside INHERITED_NAME_MARKS, which some fonts
-    draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2)."""
+    draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2). After a
+    kana letter (script_word KATAKANA or HIRAGANA) the run also takes the
+    voiced and semi-voiced sound marks U+3099 and U+309A (KANA_VOICING),
+    whose script_word is KATAKANA-HIRAGANA: カ + U+3099 is canonically ガ,
+    so the decomposed text must read as the composed name does
+    (Replikanti/interviewscam#68 fix round 1, review run 1 finding 2)."""
     return mark_class(cp for cp in mark_code_points()
                       if cp in INHERITED_NAME_MARKS
+                      or (script in KANA_SCRIPTS and cp in KANA_VOICING)
                       or (script and script_word(chr(cp)) == script
                           and not any(lo <= cp <= hi for lo, hi in INHERITED_MARK_BLOCKS)))
 
@@ -4516,22 +4530,41 @@ def apart_marks(text):
     character (marks_as_name_text: a letter, a digit or the period); a
     mark it reads as anything else is a separator mark and reads as APART
     too (Replikanti/interviewscam#68). A run with no base, at the start of
-    the text, is left alone. The readings past R0 drop the marks, so before this a mark drawn
-    apart from a name joined it to the next letter there
-    (Replikanti/interviewscam#56 fix round 1, review findings 1 and 2).
+    the text, is left alone. The readings past R0 drop the marks, so
+    before this a mark drawn apart from a name joined it to the next
+    letter there (Replikanti/interviewscam#56 fix round 1, review findings
+    1 and 2).
     The base is the last character before the mark that is neither a mark
     nor an invisible, the letter R0 sees once fold_words drops the
     invisibles: a Hangul filler (U+3164) or a musical format character
     (U+1D173) in front of a mark no longer lends it its script (fix round
     2, review run 2 finding 2). An invisible that is no mark stays as it
-    is; one that is a mark (U+FE0F, U+180B) is read as a mark."""
+    is; one that is a mark (U+FE0F, U+180B) is read as a mark. A kana
+    sound mark after a look-alike of a kana letter stays too
+    (kana_prototypes). In the
+    readings a Hangul filler is APART already (_skeleton), so it is the
+    base of the marks after it (Replikanti/interviewscam#68 fix round 1)."""
     def move(m):
         takes = end_mark_test(script_word(m.group(1)))
         keep = marks_as_name_text()
+        voiced = m.group(1) in kana_prototypes()
         return m.group(1) + "".join(
-            c if unicodedata.category(c)[0] != "M" or takes(c) or ord(c) in keep else APART
+            c if unicodedata.category(c)[0] != "M" or takes(c) or ord(c) in keep
+            or (voiced and ord(c) in KANA_VOICING) else APART
             for c in m.group(2))
     return apart_runs().sub(move, text)
+
+
+@functools.cache
+def kana_prototypes():
+    """The characters the confusables table reads a kana letter as, one
+    each (カ as U+529B 力, ハ as U+516B 八, ト as U+535C 卜): before a
+    kana sound mark (KANA_VOICING) such a character stands for the kana
+    letter, so apart_marks leaves the mark to the table as after the kana
+    letter itself; "力" + U+3099 + "ク" is "ガク" to a reader
+    (Replikanti/interviewscam#68 fix round 1, review run 1 finding 2)."""
+    return frozenset(target for cp, target in confusable_tables()[0].items()
+                     if script_word(chr(cp)) in KANA_SCRIPTS and len(target) == 1)
 
 
 @functools.cache
@@ -5138,8 +5171,11 @@ STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "
 DIGIT_RUN = re.compile(r"(?<![^\W_])[0-9]{2,}(?![^\W_])")
 DIGIT_HOLD = str.maketrans({str(d): chr(0xE010 + d) for d in range(10)})
 DIGIT_RELEASE = str.maketrans({chr(0xE010 + d): str(d) for d in range(10)})
-# Rule (a) of caps_l: a written "l" next to a Latin capital.
-CAPS_L = re.compile(r"[A-Z]l|l[A-Z]")
+# Rule (a) of caps_l: a written "l" next to a Latin capital, also with
+# invisibles between them (INVISIBLE, the Hangul fillers included), which
+# draw no gap or a blank the readings past R0 read through
+# (Replikanti/interviewscam#68 fix round 1).
+CAPS_L = re.compile(f"[A-Z]{mark_class(sorted(INVISIBLE))}*l|l{mark_class(sorted(INVISIBLE))}*[A-Z]")
 CAPS_L_MIN = 2
 _STROKE_TABLE = None
 
@@ -5162,30 +5198,43 @@ def caps_l(text):
     """text with every written "l" of a word of Latin letters whose other
     letters are all capitals, at least CAPS_L_MIN of them ("RlLEY",
     "lVAN"), read as STROKE: there a reader takes it for a capital I. Two
-    capitals, so "Il" stays two letters. A Hangul filler (HANGUL_FILLERS)
-    is a letter (Lo) but draws as a blank, so it ends a word as a space
-    does (Replikanti/interviewscam#68)."""
+    capitals, so "Il" stays two letters. The word is read four ways and
+    the "l" is a stroke when any of them qualifies: a Hangul filler
+    (HANGUL_FILLERS, a letter, Lo, that draws as a blank) as a word end, so
+    "x" + U+3164 + "MlLA" is a word of capitals
+    (Replikanti/interviewscam#68 D4), or inside the word, as the readings
+    past R0 read it inside a token, so "Ml" + U+3164 + "LA" is one too
+    (fix round 1, review run 1 finding 1: the word end alone lost a name
+    the base found); and every other invisible (INVISIBLE: U+200B, U+00AD,
+    U+2060) inside the word, since it draws no gap and the readings drop
+    it, so "Ml" + U+200B + "LA" is one (finding 3, a gap on the base too),
+    or as a word end, as on the base, so "MlLA" + U+200B + "placeholder"
+    stays one."""
     hits = [m.start() for m in CAPS_L.finditer(text)]
     if not hits:
         return text
     chars = list(text)
-    done = set()
+
+    def inside(c, filler_ends, invisible_ends):
+        if ord(c) in HANGUL_FILLERS:
+            return not filler_ends
+        if ord(c) in INVISIBLE:
+            return not invisible_ends
+        return c.isalpha()
     for at in hits:
-        a = at
-        while a > 0 and text[a - 1].isalpha() and ord(text[a - 1]) not in HANGUL_FILLERS:
-            a -= 1
-        if a in done:
-            continue
-        done.add(a)
-        b = at
-        while b < len(text) and text[b].isalpha() and ord(text[b]) not in HANGUL_FILLERS:
-            b += 1
-        others = text[a:b].replace("l", "")
-        if sum(c.isupper() for c in others) >= CAPS_L_MIN and \
-                not any(c.islower() for c in others):
-            for k in range(a, b):
-                if text[k] == "l":
-                    chars[k] = STROKE
+        for filler_ends, invisible_ends in itertools.product((True, False), repeat=2):
+            a = at
+            while a > 0 and inside(text[a - 1], filler_ends, invisible_ends):
+                a -= 1
+            b = at
+            while b < len(text) and inside(text[b], filler_ends, invisible_ends):
+                b += 1
+            others = text[a:b].replace("l", "")
+            if sum(c.isupper() for c in others) >= CAPS_L_MIN and \
+                    not any(c.islower() for c in others):
+                for k in range(a, b):
+                    if text[k] == "l":
+                        chars[k] = STROKE
     return "".join(chars)
 
 
@@ -5643,9 +5692,11 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     the order a browser draws it first (visual_order). With apart, a mark
     a name's end run would not take after its base reads as APART
     (apart_marks), after visual_order, so the separator changes no bidi
-    class, and so does a Hangul filler (FILLERS_AS_APART, after
-    apart_marks, so a mark after a filler still takes the letter before it
-    as its base; Replikanti/interviewscam#68)."""
+    class, and so does a Hangul filler (FILLERS_AS_APART;
+    Replikanti/interviewscam#68), before apart_marks, so a mark after a
+    filler takes the APART as its base and reads as APART too: the mark
+    draws on the filler's blank, not on the letter before it (fix round 1,
+    QA finding B3: "क" + U+115F + U+0947 + "मल्" hid "कमल्")."""
     table, capital = confusable_tables()
     if stroke:
         table = stroke_table()
@@ -5653,7 +5704,7 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     if visual:
         text = visual_order(text)
     if apart:
-        text = apart_marks(text).translate(FILLERS_AS_APART)
+        text = apart_marks(text.translate(FILLERS_AS_APART))
     normalize = unicodedata.normalize
     s = normalize("NFD", normalize("NFD", text).translate(INVISIBLE).translate(first))
     if marks:

@@ -5232,18 +5232,28 @@ row("name-table-mark-sets", got == want,
 # Per member of marks_as_text: after a Latin letter a separator member that
 # the Latin end run does not take reads as APART, every other member stays.
 # U+3099 after U+30FC (whose script word, KATAKANA-HIRAGANA, is its own)
-# stays with the table; after a katakana letter it reads as APART.
+# stays with the table, and so do U+3099 and U+309A after a katakana or a
+# hiragana letter, whose end run takes them (KANA_VOICING), and after the
+# table's look-alike of a kana letter (kana_prototypes: U+529B for カ);
+# after a Latin letter (the per-member list) and after a CJK ideograph that
+# stands for no kana letter (U+5C71) it reads as APART (fix round 1, review
+# run 1 finding 2).
 try:
     lat, keep = sc.end_mark_test("LATIN"), name_text_marks()
     got = ([f"U+{cp:04X}" for cp in sorted(sc.marks_as_text())
             if sc.apart_marks("a" + chr(cp))
             != ("a" + sc.APART if cp not in keep and not lat(chr(cp)) else "a" + chr(cp))],
            sc.apart_marks("ー゙") == "ー゙",
-           sc.apart_marks("ア゙") == "ア" + sc.APART)
+           [b + m for b in ("ア", "カ", "が", "は", "力", "八") for m in ("\u3099", "\u309a")
+            if sc.apart_marks(b + m) != b + m],
+           sc.apart_marks("山゙") == "山" + sc.APART,
+           sorted(sc.KANA_VOICING) == [0x3099, 0x309A],
+           sc.KANA_SCRIPTS == {"KATAKANA", "HIRAGANA"})
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("name-table-mark-apart", got == ([], True, True),
-    f"got (members read wrong, after U+30FC, after a katakana letter) {got!r}")
+row("name-table-mark-apart", got == ([], True, [], True, True, True),
+    f"got (members read wrong, after U+30FC, kana bases read wrong, after U+5C71, voicing set, "
+    f"kana scripts) {got!r}")
 # Case 1: every separator member the Latin end run does not take, at an
 # initial ("Avery J" + m + ". Exampleton", "A" + m + ". Page") and inside a
 # token ("Avery Exam" + m + "pleton x"), is found past R0 and by R5 as the
@@ -5292,10 +5302,14 @@ row("name-table-mark-label", got == ([1, 2, 3], [1, 2, 3], [0, 1, 2, 3]),
 # word glued (R5 too), the filler between the tokens, inside a token,
 # before an apart mark, at the initial, at the head and at the tail, after
 # a right-to-left look-alike (V1 to V3: it is read after visual_order), in
-# a word of capitals (caps_l stops at a filler) and before the label, with
-# and without a space before it; a filler alone holds no name. U+3000
-# (whitespace) and U+2800 (the braille blank) are no members and read as
-# on the base.
+# a word of capitals (caps_l reads a filler as a word end) and before the
+# label, with and without a space before it; a filler alone holds no name.
+# U+3000 (whitespace) and U+2800 (the braille blank) are no members and
+# read as on the base. Fix round 1: caps_l also reads a filler inside the
+# word, so a filler inside a word of capitals keeps its "l" a stroke as on
+# the base (review run 1 finding 1, pins: "Ml" + f + "LA PLACEHOLDER", "Rl"
+# + f + "LEY PLACEHOLDER", "Rl" + f + "KO", in R3 and R5), and "MlLA" + f
+# + "placeholder" reads as the name (QA finding B1).
 try:
     J, M, Rl = "Avery J. Exampleton", "Mila Placeholder", "Riley Placeholder"
     rows = [(f"U+{cp:04X}", hits(A, A + f + "Consulting"),
@@ -5305,10 +5319,15 @@ try:
              hits(A, f + A + " x"), hits(A, A + f),
              hits(Rl, "Riley Placehוסder" + f + "Consulting"),
              3 in hits(M, "Ask x" + f + "MlLA PLACEHOLDER"),
-             labelled(A, A + f + L), labelled(A, A + " " + f + L), hits(A, f))
+             labelled(A, A + f + L), labelled(A, A + " " + f + L), hits(A, f),
+             hits(M, "MlLA" + f + "placeholder"),
+             [(hits(n, t), sc.r5_reading(sc.r5_patterns(n), t))
+              for n, t in ((M, "Ask x Ml" + f + "LA PLACEHOLDER x"),
+                           (Rl, "Ask x Rl" + f + "LEY PLACEHOLDER x"), ("Riko", "Ask x Rl" + f + "KO x"))])
             for cp in FILLERS for f in (chr(cp),)]
     bad = [r for r in rows if r[1:] != ([1, 2, 3], 1, STORED, STORED, [1, 2, 3], STORED, STORED,
-                                        STORED, [4, 5, 6], True, STORED, STORED, [])]
+                                        STORED, [4, 5, 6], True, STORED, STORED, [], [3],
+                                        [([3], 3)] * 3)]
     got = (bad, hits(A, A + "　Consulting"), hits(A, A + "⠀Consulting"))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
@@ -5324,6 +5343,60 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {got!r}")
+# Fix round 1, review run 1 finding 3 (a gap on the base too): an invisible
+# that is no filler (U+200B, U+00AD, U+2060) draws no gap, and the readings
+# drop it, so inside a word of capitals caps_l steps over it: "Ml" + x +
+# "LA" and "Rl" + x + "LEY" keep their "l" a stroke, found in R3 and by R5.
+# Per member of INVISIBLE (the fillers included) at caps_l itself: the "l"
+# before it, after it, with it on the left ("L" + x + "Al": the left scan
+# steps over it) and with it as a word end ("MlLA" + x + "x"); the three
+# named members end to end.
+try:
+    M, Rl = "Mila Placeholder", "Riley Placeholder"
+    caps = [f"U+{cp:04X}" for cp in sorted(sc.INVISIBLE) for x in (chr(cp),)
+            if sc.caps_l("Ml" + x + "LA")[1] != sc.STROKE or sc.caps_l("M" + x + "lA")[2] != sc.STROKE
+            or sc.caps_l("L" + x + "Al")[-1] != sc.STROKE or sc.caps_l("MlLA" + x + "x")[1] != sc.STROKE]
+    ends = [(hits(n, t), sc.r5_reading(sc.r5_patterns(n), t))
+            for x in ("\u200b", "\u00ad", "\u2060")
+            for n, t in ((M, "Ask x Ml" + x + "LA PLACEHOLDER x"), (Rl, "Ask x Rl" + x + "LEY PLACEHOLDER x"),
+                         ("Riko", "Ask x Rl" + x + "KO x"), (Rl, "Ask x R" + x + "lLEY PLACEHOLDER x"))]
+    got = (caps, ends, len(sc.INVISIBLE) > 4000, sc.caps_l("Ml\u200bla"), hits("Ali", "Al\u200bl x"))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-caps-l-past-invisibles", got == ([], [([3], 3)] * 12, True, "Ml\u200bla", []),
+    f"{len(sc.INVISIBLE)} members" if got == ([], [([3], 3)] * 12, True, "Ml\u200bla", [])
+    else f"got (members read wrong, found, members counted, lower case, Ali) {got!r}")
+# Fix round 1, QA finding B3: a filler reads as APART before apart_marks
+# runs, so a mark after it takes the APART as its base and reads as APART
+# too; on the base, and with the filler read after apart_marks, the mark
+# took the letter before the filler as its base and the table read U+0947
+# as U+11B64 and U+0903 as ":", which hid "कमल्" past R0.
+try:
+    got = ([f"U+{cp:04X}" for cp in FILLERS for f in (chr(cp),)
+            if hits("कमल्", "क" + f + "\u0947मल्") != [1, 2, 3]
+            or hits("कमल्", "कम" + f + "\u0903ल्") != [1, 2, 3]],
+           sc.name_fold("a\u3164\u0903b", 1))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-hangul-filler-before-mark", got == ([], "a" + sc.APART * 2 + "b"),
+    f"got (members read wrong, fold) {got!r}")
+# Fix round 1, review run 1 finding 2: a kana sound mark written apart from
+# its kana letter (U+3099 and U+309A, KANA_VOICING) belongs to it, so R5
+# and the readings find the composed name in the decomposed text, also
+# after the table's look-alike of the letter (U+529B for カ, U+516B for ハ)
+# and with U+20D2 after the mark, which keeps R0 from the name.
+try:
+    want = {"ガク": ([3], 1), "ゴトウ": ([3], 1), "パク": ([1, 2, 3], 1)}
+    got = [(n, t, hits(n, t), sc.r5_reading(sc.r5_patterns(n), t))
+           for n, t in (("ガク", "Ask \u529b\u3099\u30af x"), ("ガク", "Ask \u30ab\u3099\u20d2\u30af x"),
+                        ("ゴトウ", "Ask \u30b3\u3099\u20d2\u30c8\u30a6 x"),
+                        ("パク", "Ask \u516b\u309a\u30af x"), ("パク", "Ask \u30cf\u309a\u20d2\u30af x"))]
+    got = ([r for r in got if r[2:] != want[r[0]]],
+           hits("ガク", "Ask \u30ab\u3099\u30af x"), hits("がく", "Ask \u304b\u3099\u304f x"))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-kana-voiced-decomposed", got == ([], [0, 3], [0, 3]),
+    f"got (read wrong, R0 composes, hiragana) {got!r}")
 # Planning side path C1: an APART with whitespace on both sides reads as
 # that whitespace (skeleton_fold), so the run collapses into the one space
 # of a name. The skeleton reads the precomposed "ガ" as U+529B and a space,
@@ -5332,11 +5405,12 @@ row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {
 # then and stays, so it never counts as the space before the label.
 try:
     got = (sc.name_fold("x ⃒ y", 1), hits("ガク", "ガ゙ ク x"), hits("ガク", "ガㅤ ク x"),
-           labelled(A, A + " " + L), hits(A, A + " " + L))
+           labelled(A, A + " " + L), hits(A, A + " " + L),
+           hits("ガク", "ガ\u3099\u3099 ク x"), hits("ガク", "ガ\u3099\u3164 ク x"))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("name-apart-between-spaces", got == ("x y", [3], [3], [], STORED),
-    f"got (fold, U+3099, filler, forged labelled, forged found) {got!r}")
+row("name-apart-between-spaces", got == ("x y", [3], [3], [], STORED, [3], [3]),
+    f"got (fold, U+3099, filler, forged labelled, forged found, two marks, mark and filler) {got!r}")
 # The names of review run 1, each followed by every run of one or two
 # marks of its palette that holds a mark the end run would not take, and
 # a letter: some reading finds the name in every one (the review's probe
