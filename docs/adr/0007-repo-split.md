@@ -48,13 +48,13 @@ Amended 2026-12-22 (Replikanti/interviewscam#7): [ADR-0011](0011-launch.md) adds
 
 ## Decision
 
-The site machinery is public and the records are private. The public repo `Replikanti/interviewscam-site` runs every machinery check on every change, for free. The private repo `Replikanti/interviewscam` holds only records and three workflows (four until PR E), checks out the public repo at a pinned commit whose `check` is green, runs the checks whose inputs include records, and from M6 (Replikanti/interviewscam#7) builds and deploys the Pages artifact.
+The site machinery is public and the records are private. The public repo `Replikanti/interviewscam-site` runs every machinery check on every change, for free. The private repo `Replikanti/interviewscam` holds only records and three workflows (four until PR E, *and four again from the launch bump on, [ADR-0011](0011-launch.md) part 1*), checks out the public repo at a pinned commit whose `check` is green, runs the checks whose inputs include records, and from M6 (Replikanti/interviewscam#7) builds and deploys the Pages artifact.
 
 ### 1. Two repos
 
 **Public `Replikanti/interviewscam-site`** holds everything in today's tree: the templates, assets, data, schemas, checks and workflows, `docs/SPEC.md`, the ADRs, the fixtures and the intake code. Its `content/` holds only the static pages (`content/*.md`).
 
-**Private `Replikanti/interviewscam`** holds only `content/reports/`, `content/campaigns/`, `schema/record-policy.json` (the real `retired_slugs`), its three workflows (four until PR E), `README.md`, `CLAUDE.md` and `.gitignore`. Its issues hold intake triage, plans and the backlog ledger. Raw evidence and reporter identity stay in the operator's mailbox (D5, D7), as before.
+**Private `Replikanti/interviewscam`** holds only `content/reports/`, `content/campaigns/`, `schema/record-policy.json` (the real `retired_slugs`), its three workflows (four until PR E, *and four again from the launch bump on*), `README.md`, `CLAUDE.md` and `.gitignore`. Its issues hold intake triage, plans and the backlog ledger. Raw evidence and reporter identity stay in the operator's mailbox (D5, D7), as before.
 
 **D4, amended.** Pages is still published from the private repo, and the site is built from the public machinery at a pinned commit. The deploy needs no token: the private repo deploys itself, and it reads the public repo, which anyone can read.
 
@@ -87,7 +87,7 @@ In the private column, "every run" means every records-mode job. From PR E those
 | links-external | weekly and on dispatch | weekly and on dispatch (static pages) | weekly and on dispatch (production with sources) |
 | lighthouse | PRs on site paths, push to `main`, dispatch | unchanged | weekly and on dispatch, the dispatch also before a deploy, production pages, after `build` (operator decision 2026-11-18, part 6; a record-only PR was never path-triggered) |
 | Pages artifact (`deploy.yml`) | push to `main`, PRs that change it | removed (PR C) | none until M6: removed in PR E. It uploaded an artifact nothing read while Pages is off, after a third identical `check.sh` run; M6 adds the deploy workflow. *From the launch: on every push to `main` and on dispatch, with its deploy job ([ADR-0011](0011-launch.md) part 1)* |
-| pin rule; records-repo layout and workflow rules | — | — | every run (new); from PR E also the byte identity of the three workflows with the templates, and no other workflow |
+| pin rule; records-repo layout and workflow rules | — | — | every run (new); from PR E also the byte identity of the three workflows (*four from the launch bump on*) with the templates, and no other workflow |
 | public-tree guard | — | every run (new) | on the pinned tree |
 
 Records mode runs `sitecheck reflow` with `--wide-region-cells` (Replikanti/interviewscam#82, 2026-12-16; from 2026-12-01 to then it ran `--no-region-cells`, Replikanti/interviewscam#74): the region checks run in the base cell, as on every reflow run, and in the two cells of `REFLOW_WIDE_REGION_CELLS`, 1280 x 800 CSS px with the script running (S0) and with scripting off (S2), on every page of the records build (`step_records_reflow`, `wiring/records-reflow-argv`).

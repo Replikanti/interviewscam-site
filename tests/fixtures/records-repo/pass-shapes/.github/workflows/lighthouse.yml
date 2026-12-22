@@ -7,7 +7,7 @@ name: lighthouse
 # the public checkout).
 #
 # Not a required check (ADR-0003 part 4). Weekly, and started by hand on
-# the head of every private PR before it merges (ADR-0011 part 3): every
+# the head of every private PR before it merges (ADR-0011 part 3): a
 # merge to main publishes the site, so a breach has to show before the
 # merge, not after it. It never runs next to the publishing jobs, because
 # the job `lighthouse` could replace an artifact of its own run (ADR-0003

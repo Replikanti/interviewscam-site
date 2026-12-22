@@ -23281,7 +23281,8 @@ RECORDS_WORKFLOWS = ("ci.yml", "deploy.yml", "lighthouse.yml", "links-external.y
 # canonical template in RECORDS_TEMPLATE_DIR of the public checkout at the
 # pin, byte for byte, with the pin written where the template holds
 # RECORDS_FIXTURE_PIN. The compare is on bytes: the records rules below
-# hold each workflow's shape but not its triggers, schedule, timeout values
+# hold each workflow's shape but not its triggers (those of deploy.yml
+# excepted, RECORDS_TRIGGERS), schedule, timeout values
 # or comments (a pull_request trigger in lighthouse.yml, a 5-minute cron and
 # timeout-minutes: 360 each passed them), and a byte compare closes that
 # whole class with no parser to fool, CR, BOM and look-alike characters
@@ -23291,9 +23292,9 @@ RECORDS_WORKFLOWS = ("ci.yml", "deploy.yml", "lighthouse.yml", "links-external.y
 RECORDS_FIXTURE_PIN = "0123456789abcdef0123456789abcdef01234567"
 RECORDS_TEMPLATE_DIR = "tests/fixtures/records-repo/pass-shapes/.github/workflows"
 RECORDS_WORKFLOW_SHA256 = {
-    "ci.yml": "d6b31ac99650822dd8d65595571a1dd9334b6cfbd6c9a46f2868b47a0651fb28",
-    "deploy.yml": "2def0b109479491a78b04629efaebb2646a5b716a3a05e6bf0a5abc22e21e272",
-    "lighthouse.yml": "f6da16e441d2bce52e4750d16eaae13029f2af2b2a42c25c8b0fa2c810e714d7",
+    "ci.yml": "85fdc909e3d41eb550b82569e519367611b51c11c70b351782554dd7ded442bd",
+    "deploy.yml": "9ee57609467004431e799e99f0c246c8abafcb52b9f798799f98367e1e1045a3",
+    "lighthouse.yml": "0e8027d89dfab669b33be3da33e07805dc3f0dffa4ca084046a82a4972b545d8",
     "links-external.yml": "e17a103d45b7098d9b87a96b390cdb8d53ceec4d15ac863679b2a9f583f5c638",
 }
 # The run steps of a records repo workflow: check.sh in records mode, from
@@ -23378,9 +23379,16 @@ RECORDS_JOB_PERMISSIONS = {"lighthouse.yml lighthouse": "{}",
 # past it.
 RECORDS_JOB_ENVIRONMENT = {"deploy.yml deploy": "github-pages"}
 # The one workflow that may hold a top-level concurrency:, exactly (ADR-0011
-# part 1): one group, so two deploys never race and the older tree cannot
-# finish last, and no cancelling, so no deploy stops midway.
+# part 1): one group, so two deploys never run side by side, and no
+# cancelling, so no deploy stops midway.
 RECORDS_CONCURRENCY = {"deploy.yml": {"group": "pages", "cancel-in-progress": "false"}}
+# The exact on: block of deploy.yml, line by line without blank lines and
+# comments (ADR-0011 part 1). The byte compare cannot hold it: a mistaken
+# edit of the template changes the template too. A further trigger or branch
+# would start the deploy on a tree that is not main; a filter or a missing
+# push would leave a merged removal public.
+RECORDS_TRIGGERS = {"deploy.yml": ("on:", "  push:", "    branches: [main]",
+                                   "  workflow_dispatch:")}
 # The one env: a records workflow may hold, on a check.sh step outside the
 # job lighthouse: the job token for the pin rule's two API reads (check.sh
 # unsets it right after the pin step).
@@ -23741,7 +23749,8 @@ def records_workflow_rules(rel, text, sha, findings):
     RECORDS_WITH, the workflow and each job hold exactly their permissions
     (RECORDS_PERMISSIONS, RECORDS_JOB_PERMISSIONS), only deploy.yml holds
     a concurrency: and only its job deploy an environment:, both exactly
-    (RECORDS_CONCURRENCY, RECORDS_JOB_ENVIRONMENT, ADR-0011), and no
+    (RECORDS_CONCURRENCY, RECORDS_JOB_ENVIRONMENT, ADR-0011), the on: of
+    deploy.yml is exactly RECORDS_TRIGGERS, and no
     ${{ }} expression stands outside its canonical place."""
     lines = workflow_lines(text)
     lighthouse_file = rel == LIGHTHOUSE_WORKFLOW
@@ -23770,6 +23779,22 @@ def records_workflow_rules(rel, text, sha, findings):
                          f"be exactly `{shown}`, one block at the top level (two deploys at once "
                          "can finish in the wrong order and undo a removal, and a cancelled one "
                          "stops midway; ADR-0011 part 1)")
+    want_on = RECORDS_TRIGGERS.get(name)
+    if want_on:
+        tops, got = top_level("on"), []
+        for line in lines[tops[0]:] if len(tops) == 1 else ():
+            parsed = yaml_line(line)
+            if parsed is None:
+                continue
+            if got and parsed[0] == 0:
+                break
+            got.append(YAML_COMMENT.sub("", line).rstrip(" "))
+        if tuple(got) != want_on:
+            findings.add(f"{rel}:{tops[0] + 1}" if tops else rel, f"on: of {name} must be "
+                         "exactly `push` to `branches: [main]` and `workflow_dispatch`, one "
+                         "block at the top level written as in the template (another trigger or "
+                         "branch would deploy a tree that is not main, a filter or a missing "
+                         "push would leave a merged removal public; ADR-0011 part 1)")
     tops = top_level("permissions")
     perms = (records_mapping(lines, tops[0], len(lines), findings, rel, "permissions:")
              if len(tops) == 1 else None)
