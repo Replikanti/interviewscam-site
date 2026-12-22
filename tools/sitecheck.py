@@ -23387,7 +23387,7 @@ RECORDS_PUBLIC_CHECKOUT = {"persist-credentials": "false", "repository": PUBLIC_
 # request, 24 times the slowest measured call (0.83 s); 3 tries 5 s apart on
 # a connection error or a 5xx only, because a 4xx (a 404, a rate limit) does
 # not clear in seconds; worst case 3 x 20 + 2 x 5 = 70 s, inside the private
-# job's 600 s cap.
+# job's 900 s cap.
 GITHUB_API = "https://api.github.com"
 PIN_API_OVERRIDE = re.compile(r"http://127\.0\.0\.1:[0-9]{1,5}")
 PIN_TIMEOUT = 20

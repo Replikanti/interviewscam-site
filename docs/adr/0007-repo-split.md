@@ -275,7 +275,7 @@ Jobs and billed minutes per event. The plan before PR E counts 2 per records-mod
 
 Re-derived 2026-12-22 (Replikanti/interviewscam#88). T(R) = 132.0 s + 17.1 s × R, with R records and every record priced as a report, no start stall. It replaces T(P) = 62.2 s + 2.5 s × P + W + c × R, whose page rate spread the captures of the report pages in the base cell over all pages, the campaign and static pages included.
 
-**What it is read from.** One private job has run with the two wide cells: the `check` job of run 51017013907 (18 pages, 1 report, 3 campaigns; 122 s, reflow 91.8 s). Every other records-mode job, the weekly ones of 2026-12-21 included, ran an older pin without them. One job with one report cannot give a rate per report by itself. It does not have to: every public `check` loads 16 report pages in the same cells, so the public runs give the shape of the cost, and the private job gives the speed of the private runner (1.07 times the public time on a report page's captures, 1.11 on `/not-sent/`, both at the same commit, public run 50994576811).
+**What it is read from.** One private job has run with the two wide cells: the `check` job of run 51017013907 (18 pages, 1 report, 3 campaigns; 122 s, reflow 91.8 s). Every other records-mode job, the weekly ones of 2026-12-21 included, ran an older pin without them. One job with one report cannot give a rate per report by itself. It does not have to: every public `check` loads 16 report pages in the same cells, so the public runs give the shape of the cost, and the private job gives the speed of the private runner (1.11 times the public time on `/not-sent/`, the same page at the same commit, public run 50994576811).
 
 | Term | Value | Kind and source |
 |---|---|---|
@@ -286,7 +286,7 @@ Re-derived 2026-12-22 (Replikanti/interviewscam#88). T(R) = 132.0 s + 17.1 s × 
 | Captures of a report page, three cells | 12.1 s | 1.5 × c, c = 8.07 s in the two wide cells (part 1, measured, private). The base cell is assumed equal to their mean; on the public fixture tree it is about 3.3 s a report page (derived) against 3.4 s (measured). |
 | Rows a record adds to the lists on the fixed pages | 0.33 s | Derived, an upper bound: W is 19.9 s on the public production tree (no record, no section page) and 23.9 s on the fixture tree (18 records), so 4.0 / 18 × 1.5 cells, the two section pages' own cost included. |
 | Nu Html Checker, a page | 0.2 s | Measured, private: 3.7 s / 18 pages. |
-| `build`, `site` and `render`, a record | 2.1 s | Measured on the public fixture tree at the same commit: 37.9 s for 18 records with adversarial names. The private job spent 3.5 s in these steps in all, so at most 0.9 s on each of its 4 records. 17 green public runs of 2026-12-16 and 22 gave 1.4 to 2.7 s; with 2.7 s, T(16) is 415.2 s and the timeout holds 17 records instead of 18. |
+| `build`, `site` and `render`, a record | 2.1 s | Measured on the public fixture tree at the same commit: 37.9 s for 18 records with adversarial names. The private job spent 3.5 s in these steps in all, so at most 0.9 s on each of its 4 records. The 33 green public `check` runs of 2026-12-16 and 22 gave 1.4 to 2.7 s; with 2.7 s, T(16) is 415.2 s and the timeout holds 17 records instead of 18. |
 
 132.0 = 35.7 + 26.9 + 69.4 and 17.1 = 2.36 + 12.1 + 0.33 + 0.2 + 2.1. A campaign page has no pinned region of its own, so it costs about 5.1 s (2.36 + 0.1 + 0.33 + 0.2 + 2.1). At today's 1 report and 3 campaigns that is 132.0 + 17.1 + 15.3 = 164.4 s against 122 s measured; the difference is L (26.4 s), F (5.5 s) and the `build`, `site`, `render` and list terms.
 
@@ -298,7 +298,7 @@ Re-derived 2026-12-22 (Replikanti/interviewscam#88). T(R) = 132.0 s + 17.1 s × 
 
 A job of T seconds fits a timeout when it holds all three of these:
 
-- (a) 2 × T, the spread of runner speed. The reflow time a page, first answer left out, differed by a factor of 1.31 over the 7 private jobs at the pin before the wide cells on the same 18 pages, and of 1.47 over the 7 at that pin on the same 12 pages. Both round up to the whole factor 2.
+- (a) 2 × T, the spread of runner speed. The reflow time a page, first answer left out, differed by a factor of 1.30 over the 7 private jobs at the pin before the wide cells on the same 18 pages, and of 1.48 over the 7 at that pin on the same 12 pages. Both round up to the whole factor 2.
 - (b) T + 70 s + 294 s, one GitHub incident: the worst case of the pin requests (row "Pin requests") and of the three downloads (ADR-0002 part 8), because one cause slows `api.github.com` and the release downloads together.
 - (c) T + 70 s + 294 s + 87 s in `links-external`: the same with one dead source at lychee's defaults, 4 tries of 20 s (`--timeout 20`, `--max-retries 3`) and waits of 1, 2 and 4 s between them (`--retry-wait-time 1`; that the wait doubles is assumed).
 
