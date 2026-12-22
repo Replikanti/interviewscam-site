@@ -5733,7 +5733,7 @@ FOUND = {
                       "VERIFl\u0415D SCAM", "ver1f1ed scam", "|v\u0435rified scam|", "v\u0435rified\u3164scam",
                       "v\u0435r\u2800ified scam", "v\u0435rified \u2800 scam", "ve\u0301rified sc\u0430m",
                       "\uff56\uff45\uff52\uff49\uff46\uff49\uff45\uff44 \uff53\uff43\u0430\uff4d",
-                      "ver\u07d3\u07caied scam", "v\u0435r\u200bified scam", "v\u0435rified\n  scam",
+                      "ver\u07d3\u07caied scam", "ver\u07d31ied scam", "v\u0435r\u200bified scam", "v\u0435rified\n  scam",
                       "verified sc\u0430ms", "x " * 1500 + "v\u0435rified scam",
                       # a stroke that is no cased letter leaves the edge open
                       "\u2223v\u0435rified scam", "\u01c0v\u0435rified scam", "\u4e28v\u0435rified scam",
