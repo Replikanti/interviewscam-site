@@ -1113,7 +1113,7 @@ def written_variants(text):
 def word_variants(text, reading=0, name=False):
     """The text as written, entity-decoded, Markdown-unescaped and with its
     markup stripped: NFKC, case-folded, invisibles dropped, whitespace
-    collapsed (R5, R14); with a reading other than R0, each variant under
+    collapsed (R5); with a reading other than R0, each variant under
     that reading of NAME_READINGS instead (R5, Replikanti/interviewscam#28
     PR 2). With name, the text is a persona name, which V1 to V3 read in
     its drawn order whether or not that differs from the stored one."""

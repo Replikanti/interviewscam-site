@@ -5650,8 +5650,9 @@ row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:
 # per blank and phrase, the blank for each space, doubled in upper case after
-# "x" + blank, between spaces, before U+200B and between all characters, and
-# no hit after a glued "x"; the two literal sets; separators that are no
+# "x" + blank, between spaces, before U+200B and between all characters,
+# no hit after a glued "x", and four blanks for each space and between all
+# characters; the two literal sets; separators that are no
 # blank and the forged U+E004 stay unread; both of two overlapping phrases;
 # and no two quantifiers next to each other in a pattern (linear cost).
 # verdict-page-* and verdict-record-*: one row per blank and rule, through
@@ -5664,7 +5665,8 @@ try:
            for i, ok in enumerate((
                vp("This " + p.replace(" ", b)) == {p}, vp("x" + b + p.upper().replace(" ", b * 2) + b) == {p},
                vp(p.replace(" ", " " + b + " ")) == {p}, vp(p.replace(" ", b + "\u200b")) == {p},
-               vp(b.join(p)) == {p}, vp("x" + p.replace(" ", b)) == set())) if not ok]
+               vp(b.join(p)) == {p}, vp("x" + p.replace(" ", b)) == set(),
+               vp(p.replace(" ", b * 4)) == {p}, vp((b * 4).join(p)) == {p})) if not ok]
     got = (bad, sorted(sc.BLANKS_AS_APART) == sorted(BLANKS), sc.VERDICT_PHRASES == PHRASES,
            [vp("verified" + c + "scam") for c in ("", "\u200b", "-", "\ue004", "x")],
            [vp(t) for t in ("", " ", *map(chr, BLANKS))], sorted(vp("this is a scam company")),
