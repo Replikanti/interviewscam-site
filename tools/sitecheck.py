@@ -2693,6 +2693,11 @@ FOCUS_VARS = {name: FOCUS_VAR_VALUES[name]
               for declarations in FOCUS_RULES.values()
               for _, value in declarations
               for name in HOVER_VAR.findall(value)}
+# The properties those rules set (Replikanti/interviewscam#78): declared by any
+# other rule, `.pill{outline:none}` for one, they win over :focus-visible by
+# specificity and take the focus ring away while both rules of the list stand.
+FOCUS_PROPERTIES = frozenset(prop for declarations in FOCUS_RULES.values()
+                             for prop, _ in declarations)
 FOCUS_WHY = ("the browser checks focus only the skip link and the search input and "
              "heading, so a rule keyed on :focus can hide text whenever another element "
              "has focus (ADR-0003 part 6, Replikanti/interviewscam#73)")
@@ -2706,12 +2711,20 @@ def focus_rule_problems(rules):
     :\\66 ocus count), wherever the pseudo-class sits. Fails closed: it is
     allowed only at the top level, as the reveal (its declarations are the
     .visually-hidden pins' to judge) or as the same selector as a key of
-    FOCUS_RULES with the same declarations, none !important."""
+    FOCUS_RULES with the same declarations, none !important. A rule that is
+    no :focus rule declares no property of FOCUS_PROPERTIES."""
     problems = []
     for rule in rules:
         selector = css_selector_text(rule.prelude)
         around = [css_selector_text(p) for p in rule.parents]
         if not any(":focus" in text.lower() for text in [selector] + around):
+            for prop, _ in map(css_declaration, rule.declarations):
+                if prop in FOCUS_PROPERTIES:
+                    problems.append(f"{show(selector, 120)}: {prop} is declared only by the "
+                                    f":focus rules of the closed list ({', '.join(FOCUS_RULES)}"
+                                    "); another rule can take the focus ring away from the "
+                                    "elements it matches while the list still holds (WCAG 2.2 "
+                                    "SC 2.4.7, Replikanti/interviewscam#78)")
             continue
         if not rule.parents and all(p.strip() in VH_REVEAL for p in selector.split(",")):
             continue
@@ -2838,27 +2851,30 @@ def css_custom_property_problems(rules):
     return problems, names
 
 
-# Review run 3 of Replikanti/interviewscam#55: css_rules, and the string and
-# comment scanner under it, do not tokenize as a browser does. (1) A browser
-# ends a string at an unescaped newline (a bad string, CSS Syntax 4.3.5), the
-# scanner runs it on to the next matching quote, so a rule can sit between
-# two such strings: the checker reads it as string text, the browser applies
-# it. (2) An unquoted url( holding a ( or a quote or whitespace is a bad url
-# that a browser ends at the first ); css_rules counts the inner ( and stays
-# inside parentheses to a later stray ). The built stylesheet is refused, as a
-# whole and before its rules are read, when it holds either form, so every
-# rule check on it (the :hover list, .visually-hidden, !important, [hidden])
-# reads a sheet both readings agree on. Failing closed costs nothing today:
-# the pinned Hugo's minified stylesheet has 0 newlines and no url( at all
-# (a final newline, after which nothing can follow, is not counted).
+# css_rules, and the string and comment scanner under it, do not tokenize as a
+# browser does, so the built stylesheet is refused, as a whole and before its
+# rules are read, when it holds a form the two cut into tokens differently;
+# every rule check on it then reads a sheet both readings agree on.
+# (1) A newline (Replikanti/interviewscam#55 review run 3): a browser ends a
+# string at an unescaped newline (a bad string, CSS Syntax 4.3.5), the scanner
+# runs it on to the next matching quote, so a rule can sit between two such
+# strings. A final newline, after which nothing can follow, is not counted.
+# (2) The runs /*, <!--, --> and url( (Replikanti/interviewscam#78, which
+# replaces #55's search for a bad unquoted url): after <!-- or #x a browser
+# reads url( another way than CSS_COMMENT_OR_STRING does, so a /* or a quote
+# behind it hid whole rules (`x#url(/*)"*/){a:b}body:active main{...}`), and a
+# comment inside a name (`out/**/line`) is two tokens to a browser and the
+# pinned name to the checker. Refused raw, strings included: a search that
+# first has to find the strings can be misled about where they are. Refusing
+# instead of a tokenizer costs nothing today: the pinned Hugo's minified
+# stylesheet holds none of the four and no newline.
 CSS_NEWLINES = "\n\r\f"
-CSS_URL_START = re.compile(r"(?<![\w-])url\(", re.I)
-CSS_URL_SPACE = " \t\n\r\f"
+CSS_REFUSED_RUNS = re.compile(r"/\*|<!--|-->|url\(", re.I)
 
 
 def css_desync_problems(css):
-    """One finding per form (a newline; a bad unquoted url) that the sheet
-    holds, none when it holds neither."""
+    """One finding per form (a newline; a refused run) that the sheet holds,
+    none when it holds neither."""
     problems = []
     # A newline at the very end of the sheet separates nothing from nothing,
     # so a hand-written fixture file may end with one.
@@ -2870,21 +2886,15 @@ def css_desync_problems(css):
                         "not, so a rule can hide between two such strings; the minified "
                         "stylesheet is one line (ADR-0005 part 6, "
                         "Replikanti/interviewscam#55)")
-    for match in CSS_URL_START.finditer(css):
-        rest = css[match.end():]
-        if rest.lstrip(CSS_URL_SPACE)[:1] in ("'", '"'):
-            continue  # a quoted url is a string, which ends at its quote
-        end = rest.find(")")
-        body = rest[:end if end >= 0 else len(rest)].strip(CSS_URL_SPACE)
-        if end < 0 or any(ch in "('\"\\" or ch in CSS_URL_SPACE or ord(ch) < 0x20
-                          or ord(ch) == 0x7F for ch in body):
-            problems.append(f"the built stylesheet holds an unquoted url( that a browser reads "
-                            f"as a bad url ({show(rest[:60], 60)}): it holds ( a quote, a "
-                            "backslash, whitespace or a control character, or no ), and it "
-                            "ends at the first ), where the checker's parenthesis count does "
-                            "not, so a rule can hide behind it (ADR-0005 part 6, "
-                            "Replikanti/interviewscam#55)")
-            break
+    runs = list(CSS_REFUSED_RUNS.finditer(css))
+    if runs:
+        first = runs[0].start()
+        problems.append(f"the built stylesheet holds {len(runs)} refused run(s), the first "
+                        f"'{runs[0].group(0)}' at offset {first} ({show(css[first:first + 60], 60)}"
+                        "): a comment, <!--, --> or url( is cut into tokens by a browser in "
+                        "another way than by the checker, so a rule can hide behind it or a "
+                        "name split by it can read as a pinned one; the minified stylesheet "
+                        "holds none (Replikanti/interviewscam#78)")
     return problems
 
 
@@ -2940,7 +2950,14 @@ def css_charset_problems(css):
 # and height a state of its own. Exact strings, no normalised query: any
 # spacing, case, unit or equivalent form fails closed. Today's built sheet
 # holds exactly the two preludes, 258 var( and 1 inset(, and 0 such units
-# (ADR-0003 Numbers), so the rules cost it nothing.
+# (ADR-0003 Numbers), so the rules cost it nothing. The walk of (a) also
+# refuses two block forms that css_rules and a browser nest differently
+# (Replikanti/interviewscam#78): a ; that ends no declaration (outside every
+# rule, or directly inside an allowed @media block), which a browser takes
+# into the next rule's selector and so drops that rule, and a block inside a
+# rule, which css_rules reads as a nested rule and a browser may read as part
+# of a value (`--x:root{}`). The sheet has 128 rules at the top level and 9
+# directly inside its two @media blocks, so it needs neither.
 SITE_MEDIA_PRELUDES = ("@media(max-width:24rem)", "@media(max-width:21.25rem)")
 SITE_VALUE_FUNCTIONS = frozenset({"var", "inset"})
 # CSS Values 4 (vw, vh, vi, vb, vmin, vmax and their small, large and
@@ -2970,12 +2987,15 @@ def css_ident_char(ch):
 def css_at_rule_problems(css):
     """Rules (a) and (b) on one stylesheet, comments removed: the at-rules
     outside SITE_MEDIA_PRELUDES and their places, the braces that do not
-    balance or sit inside parentheses, and a string that does not end."""
+    balance or sit inside parentheses, a string that does not end, a
+    semicolon outside every rule and a block inside a rule."""
     text = css_strip_comments(css)
     problems = []
     braces = parens = 0
     openers = []  # the open ( and [ blocks, innermost last
     closed_rule = False  # the previous character is a } that closed a top-level block
+    in_media = False  # inside the block of an allowed @media prelude
+    stray, nested = [], []  # offsets of the ; outside a rule, the { inside one
     unbalanced = None
     i, n = 0, len(text)
     while i < n:
@@ -3003,6 +3023,11 @@ def css_at_rule_problems(css):
                                 + ", ".join(SITE_MEDIA_PRELUDES)
                                 + ", each at the top level right after a rule); "
                                 + CSS_STATES_WHY)
+            else:
+                in_media = True
+        elif ch == ";":
+            if not parens and (braces == 0 or (braces == 1 and in_media)):
+                stray.append(i)
         elif ch in "([":
             # A bracket block nests like a parenthesis block, so a brace
             # inside either is a finding (fix round 1, review run 1
@@ -3020,10 +3045,13 @@ def css_at_rule_problems(css):
             if parens or (ch == "}" and braces == 0):
                 unbalanced = i if unbalanced is None else unbalanced
             elif ch == "{":
+                if braces > (1 if in_media else 0):
+                    nested.append(i)
                 braces += 1
             else:
                 braces -= 1
                 closed_rule = braces == 0
+                in_media = in_media and not closed_rule
         i += 1
     if unbalanced is None and (braces or parens):
         unbalanced = n
@@ -3032,6 +3060,17 @@ def css_at_rule_problems(css):
                         f"inside parentheses or brackets (first at offset {unbalanced}): "
                         "the checker reads its blocks, and with them every at-rule's place, only "
                         "where both readings agree (Replikanti/interviewscam#61)")
+    if stray:
+        problems.append(f"the built stylesheet holds {len(stray)} semicolon(s) outside a rule "
+                        f"(the first at offset {stray[0]}): a browser takes it into the "
+                        "selector of the next rule and drops that rule, where the checker "
+                        "reads the rule (Replikanti/interviewscam#78)")
+    if nested:
+        problems.append(f"the built stylesheet holds {len(nested)} block(s) inside a rule (the "
+                        f"first at offset {nested[0]}): a browser can read it as part of a "
+                        "declaration's value, where the checker reads a nested rule, so a "
+                        "declaration can hide in it or before it "
+                        "(Replikanti/interviewscam#78)")
     return problems
 
 
@@ -3375,6 +3414,78 @@ def css_element_state_problems(css):
     return (css_pseudo_problems(rules) + css_attribute_problems(rules)
             + css_property_problems(rules) + css_property_value_problems(rules)
             + css_property_place_problems(rules) + css_listed_value_problems(rules))
+
+
+def css_token_value_kept(value):
+    """Whether a browser keeps a custom property with this value text: it
+    drops the declaration when a ) or ] closes no open block or a ! stands in
+    it (<declaration-value>, CSS Syntax), so `--space-x2:)0.5rem` defines
+    nothing. !important, which it keeps, is refused too: no token has it."""
+    openers = []
+    for ch in CSS_STRING_LITERAL.sub('""', value):
+        if ch in BLOCK_CLOSERS:
+            openers.append(ch)
+        elif ch == "!" or ch in ")]" and (not openers or ch != BLOCK_CLOSERS[openers.pop()]):
+            return False
+    return True
+
+
+# The inventory of the pinned lists (Replikanti/interviewscam#78, ADR-0003
+# part 6 amendment). The rules above say what the built CSS may hold; a
+# pinned rule, place or token that was deleted was no finding, and without
+# `:focus-visible` no focused element has a ring, without `.search-icon`'s
+# `position:absolute` the icon is laid out in the flow, and without a token
+# every declaration that reads it is invalid. So each member is there: the 5
+# selectors of HOVER_RULES and FOCUS_RULES as one top-level rule each (twice
+# is one more copy to keep right, and the later one wins), the 15 places and
+# the 1 pinned value declared (a place may repeat, #75), and every custom
+# property a var() reads declared (all 57 tokens today; that none is declared
+# twice is #34's rule). A fallback does not excuse a missing token: the sheet
+# has none, and with one the page silently takes another value. A token whose
+# value a browser drops counts as missing (css_token_value_kept).
+def css_inventory_problems(sheets):
+    """The pinned rules, places, values and tokens that the built CSS lacks,
+    and the pinned rules it holds more than once, on the texts of all built
+    stylesheets read together, one finding per member."""
+    rules = [rule for css in sheets for rule in css_rules(css_strip_comments(css))]
+    selectors, places, names, reads = [], set(), set(), {}
+    for rule in rules:
+        selector = css_selector_text(rule.prelude)
+        if not rule.parents:
+            selectors.append(selector)
+        for declaration in rule.declarations:
+            value = declaration.partition(":")[2]
+            if not rule.parents:
+                name = css_declaration_name(declaration)
+                if not name.startswith("--") or css_token_value_kept(value):
+                    names.add(name)
+                places.add((name, selector, value))
+            for token in HOVER_VAR.findall(CSS_STRING_LITERAL.sub('""', value)):
+                reads.setdefault(token, selector)
+    problems = []
+    for selector in [*HOVER_RULES, *FOCUS_RULES]:
+        count = selectors.count(selector)
+        if count != 1:
+            problems.append(f"the built CSS holds the pinned rule {show(selector)} at the top "
+                            f"level {count} time(s), not once (HOVER_RULES, FOCUS_RULES); a "
+                            "rule that is gone leaves its state unstyled, and the lists alone "
+                            "do not see it (Replikanti/interviewscam#78)")
+    for prop, selector, value in sorted(SITE_PROPERTY_PLACES - places):
+        problems.append(f"the pinned declaration {show(f'{prop}:{value}')} of {show(selector)} is "
+                        "in no top-level rule of the built CSS (SITE_PROPERTY_PLACES); a "
+                        "place that is no longer used leaves the table in the same PR "
+                        "(Replikanti/interviewscam#78)")
+    for name in sorted(SITE_PROPERTY_VALUES.keys() - names):
+        problems.append(f"the pinned property {show(name)} is declared in no top-level rule of "
+                        "the built CSS (SITE_PROPERTY_VALUES), so the browser's default holds "
+                        "(Replikanti/interviewscam#78)")
+    for token in sorted(reads.keys() - names):
+        problems.append(f"the custom property {show(token)} is read by var() but declared in no "
+                        f"top-level rule of the built CSS (first read in {show(reads[token], 80)}"
+                        "), or only with a value a browser drops (a !, or a ) or ] that closes "
+                        "nothing); every declaration that reads it is invalid or takes a "
+                        "fallback (Replikanti/interviewscam#78)")
+    return problems
 
 
 class CssRuleResult:
@@ -3838,6 +3949,7 @@ def cmd_site(args):
     stylesheets = {}  # page rel -> the site paths of the stylesheets it applies
     preview_images = {}  # page rel -> (og:image, og:image:alt), site rule (o)
     n_html = 0
+    sheets = []  # the text of every built CSS file, for the inventory
     files = sorted(p for p in public.rglob("*") if p.is_file())
     css_files = {"/" + p.relative_to(public).as_posix() for p in files
                  if p.suffix.lower() == ".css"}
@@ -3962,6 +4074,7 @@ def cmd_site(args):
             for url in css_urls(text):
                 if leaves_origin(url):
                     findings.add(rel, f"third-party request: CSS loads {show(url)} (D9)")
+            sheets.append(text)
             result = css_rule_problems(text)
             vh_definitions += result.definitions
             vh_reveals += result.reveals
@@ -4126,6 +4239,12 @@ def cmd_site(args):
         if len(paths) > 1:
             findings.add("public", f"(l) {len(paths)} built files for the stylesheet {stem} "
                          f"({', '.join(paths)}); at most one file per pinned stylesheet")
+    # The inventory of the pinned lists, on all built CSS together
+    # (Replikanti/interviewscam#78). A hand-made fixture sheet holds none of
+    # the pinned rules, so it runs with the built pins, as every build does.
+    if not args.no_built_pins:
+        for problem in css_inventory_problems(sheets):
+            findings.add("public", f"CSS: {problem} (ADR-0003 part 6)")
     # Counted across ALL built CSS: a second file could otherwise redefine
     # the class with its own, equally !important, rule.
     if vh_definitions > 1:

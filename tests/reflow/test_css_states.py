@@ -17,6 +17,7 @@ browser.
 """
 
 import importlib.util
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -119,6 +120,54 @@ class Blocks(unittest.TestCase):
             with self.subTest(css=css):
                 self.assertTrue(any("braces that do not balance" in p
                                     for p in sitecheck.css_at_rule_problems(css)), css)
+
+    def forms(self, css):
+        """(semicolons, blocks) that the two block forms of
+        Replikanti/interviewscam#78 count in css, each with its first offset."""
+        out = []
+        for what in ("semicolon", "block"):
+            found = [re.search(r"holds (\d+) " + what + r"\(s\) \D+(\d+)\)", p)
+                     for p in sitecheck.css_at_rule_problems(css) if what + "(s)" in p]
+            self.assertLessEqual(len(found), 1)
+            out.append(tuple(map(int, found[0].groups())) if found else None)
+        return tuple(out)
+
+    def test_semicolon_outside_a_rule(self):
+        media = "@media(max-width:24rem){"
+        for css, want in ((";", (1, 0)), ("a{};", (1, 3)), (";;a{}", (2, 0)), ("x;a{}", (1, 1)),
+                          (media + ";a{}}", (1, 24)), (media + "a{};b{}}", (1, 27)),
+                          (media + "a{}};b{}", (1, 28)), (media + "a{};}a{};", (2, 27)),
+                          ("a{;b:c;;}", None), (media + "a{;b:c;}}", None),
+                          (media + "a{}}b{c:d;}", None)):
+            with self.subTest(css=css):
+                self.assertEqual(self.forms(css), (want, None))
+
+    def test_semicolon_inside_string_or_parentheses(self):
+        media = "@media(max-width:24rem){"
+        for css in ('";"', "';'a{}", "a(;)", "a[;]{b:c}", "a[(;)]{b:c}", "a\\;{b:c}",
+                    media + "a[;]{b:c}}", media + 'a[x=";"]{b:c}}'):
+            with self.subTest(css=css):
+                self.assertEqual(self.forms(css), (None, None))
+        # The parenthesis ends, and the next semicolon counts again.
+        self.assertEqual(self.forms("a(;);"), ((1, 4), None))
+
+    def test_block_inside_a_rule(self):
+        media = "@media(max-width:24rem){"
+        for css, want in (("a{b{}}", (1, 3)), ("a{b:c{}d{}}", (2, 5)), ("a{b{c{}}}", (2, 3)),
+                          (media + "a{b{}}}", (1, 27)), (media + "a{}}b{c{}}", (1, 31)),
+                          (media + "a{b{c{}}}}", (2, 27)), ("a{}b{}", None),
+                          (media + "a{}b{}}", None), (media + "a{}}" + media + "b{}}", None)):
+            with self.subTest(css=css):
+                self.assertEqual(self.forms(css), (None, want))
+        # A block at-rule outside the closed list is no @media block.
+        self.assertEqual(self.forms("@media print{a{}}"), (None, (1, 14)))
+        self.assertEqual(self.forms("@media print{;}"), (None, None))
+
+    def test_block_forms_name_the_issue(self):
+        found = sitecheck.css_at_rule_problems(";a{b{}}")
+        self.assertEqual(len(found), 2, found)
+        for item in found:
+            self.assertIn("Replikanti/interviewscam#78", item)
 
 
 class Parser(unittest.TestCase):

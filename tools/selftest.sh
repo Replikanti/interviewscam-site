@@ -31,7 +31,7 @@ FIXTURES="$SELFTEST_ROOT/tests/fixtures"
 # reflow-isolation/case-pin. A PR that adds or removes a case there updates
 # its count in the same diff; removing a module or a case is then an edit
 # under tools/ (a safety-net change), not a quiet deletion.
-REFLOW_ISOLATION_CASES=(test_cells:14 test_css_states:6 test_element_states:12 test_hover_rules:58 test_isolation:116 test_legibility:18 test_page_load:20 test_region_cells:58 test_search_stop:7 test_stacking:4 test_style:56)
+REFLOW_ISOLATION_CASES=(test_cells:14 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:18 test_page_load:20 test_region_cells:58 test_search_stop:7 test_stacking:4 test_style:56)
 # The version the synthetic Lighthouse reports in tests/fixtures/lighthouse/
 # carry. Fixed, not the pin, so a Lighthouse upgrade does not touch them.
 LIGHTHOUSE_FIXTURE_VERSION=13.6.0
@@ -1196,8 +1196,9 @@ PY
 # reflow_search_runner names its rows and table line, its mode cells hands
 # cmd_reflow no_reveal_cells False and no_search True and the default mode
 # the reverse; site_cases_runner's mode css renames an edited stylesheet to
-# the name rule (l) needs for its bytes, relinks it on every page and runs
-# cmd_site with the built pins off, and without the mode does none of it.
+# the name rule (l) needs for its bytes, relinks it on every page and re-pins
+# it for that row alone, with the built pins on, and without the mode does
+# none of it.
 # Called by selftest_blocks, whose counters it updates.
 case_runner_rows() {
   local cr_tmp cr_bad cr_rc cr_out cr_name cr_watchdog_s=130 cr_start_wait_s=150
@@ -1227,6 +1228,7 @@ case_runner_rows() {
 """A stub of tools/sitecheck.py for case-runner: each command answers
 what outcome.txt of the case says. show is the real one (real.txt names
 tools/sitecheck.py), so a raised message is defanged as findings are."""
+import hashlib
 import importlib.util
 import os
 import signal
@@ -1241,6 +1243,7 @@ REFLOW_LAUNCH_TIMEOUT = 1
 _pin = Path(__file__).with_name("pin.txt")
 BUILT_STYLESHEET_SHA256 = {"site": _pin.read_text(encoding="utf-8").strip()
                            if _pin.is_file() else ""}
+_own_pins = dict(BUILT_STYLESHEET_SHA256)
 SKIP_LINK_STYLE_PATH = Path(__file__).with_name("skip-link-style.tsv")
 SKIP_LINK_STYLE_SHA256 = ""
 
@@ -1368,14 +1371,18 @@ def cmd_reflow(args):
 def cmd_site(args):
     """What site_cases_runner handed over: whether every stylesheet's name
     is the one rule (l) needs for its bytes, whether every page names
-    every stylesheet, and the built pins switch."""
+    every stylesheet, the built pins switch, and whose stylesheet pin the
+    module holds: the one of the sheet's bytes, its own, or a stale one."""
     public = Path(args.public)
     css = sorted((public / "css").glob("*.css"))
     names = all("/css/" + p.name == _module.built_style_path(p.name.split(".min.", 1)[0],
                                                              p.read_bytes()) for p in css)
     linked = all(p.name in page.read_text(encoding="utf-8")
                  for page in sorted(public.rglob("*.html")) for p in css)
-    print(f"FAIL: names {names}, linked {linked}, no_built_pins {args.no_built_pins}")
+    pin = BUILT_STYLESHEET_SHA256
+    whose = ("sheet" if [pin.get("site")] == [hashlib.sha256(p.read_bytes()).hexdigest() for p in css]
+             else "own" if pin == _own_pins else "stale")
+    print(f"FAIL: names {names}, linked {linked}, no_built_pins {args.no_built_pins}, pin {whose}")
     return 1
 PY
   printf 'r-raise\toutcome.txt\tpass\traise\tPASS\nr-raise-text\toutcome.txt\tpass\traise\tname_type\nr-type\toutcome.txt\tpass\ttypeerror\tPASS\nr-dot\toutcome.txt\tpass\traisedot\tPASS\nr-next\toutcome.txt\tpass\tok\tPASS\n' \
@@ -2206,24 +2213,26 @@ TXT
   cr_row watchdog-skips-after-hang "$cr_bad${cr_bad:+ output: $(tr '\n' '|' <<<"$cr_got")}"
 
   # site_cases_runner mode css: an edited stylesheet is renamed to the name
-  # rule (l) needs for its new bytes and relinked on every page, and
-  # cmd_site runs with the built pins off; without the mode none of that.
+  # rule (l) needs for its new bytes and relinked on every page, and the
+  # stylesheet pin names those bytes, for that row alone: c2 edits a page and
+  # gets the module's own pin back (Replikanti/interviewscam#78). The built
+  # pins stay on. Without the mode nothing is renamed, relinked or re-pinned.
   mkdir -p "$cr_tmp/site-base/public/css" "$cr_tmp/site-base/public/a"
   printf 'a{}' >"$cr_tmp/site-base/public/css/site.min.0a.css"
   printf '<link rel=stylesheet href=/css/site.min.0a.css>\n' >"$cr_tmp/site-base/public/index.html"
   printf '<link rel=stylesheet href=/css/site.min.0a.css>\n' >"$cr_tmp/site-base/public/a/index.html"
-  printf 'c1\tpublic/css/site.min.0a.css\ta{}\tb{}\tnames True, linked True, no_built_pins True\n' >"$cr_tmp/css.tsv"
-  printf 'c1\tpublic/css/site.min.0a.css\ta{}\tb{}\tnames False, linked True, no_built_pins False\n' >"$cr_tmp/css-off.tsv"
+  printf 'c1\tpublic/css/site.min.0a.css\ta{}\tb{}\tnames True, linked True, no_built_pins False, pin sheet\nc2\tpublic/a/index.html\trel=stylesheet\trel="stylesheet"\tnames False, linked True, no_built_pins False, pin own\n' >"$cr_tmp/css.tsv"
+  printf 'c1\tpublic/css/site.min.0a.css\ta{}\tb{}\tnames False, linked True, no_built_pins False, pin own\n' >"$cr_tmp/css-off.tsv"
   cr_bad=""
   cr_got="$(site_cases_runner "$cr_tmp/stub.py" "$cr_tmp/css.tsv" "$cr_tmp/site-base" \
     "$cr_tmp/schema" x css 2>&1)"
-  [[ "$cr_got" == "$(printf 'ok   x/c1 (failed as expected: names True, linked True, no_built_pins True)\nok   x/table (1 rows)')" ]] \
+  [[ "$cr_got" == "$(printf 'ok   x/c1 (failed as expected: names True, linked True, no_built_pins False, pin sheet)\nok   x/c2 (failed as expected: names False, linked True, no_built_pins False, pin own)\nok   x/table (2 rows)')" ]] \
     || cr_bad+=" mode css: $(tr '\n' '|' <<<"$cr_got");"
   cr_got="$(site_cases_runner "$cr_tmp/stub.py" "$cr_tmp/css-off.tsv" "$cr_tmp/site-base" \
     "$cr_tmp/schema" x 2>&1)"
-  [[ "$cr_got" == "$(printf 'ok   x/c1 (failed as expected: names False, linked True, no_built_pins False)\nok   x/table (1 rows)')" ]] \
+  [[ "$cr_got" == "$(printf 'ok   x/c1 (failed as expected: names False, linked True, no_built_pins False, pin own)\nok   x/table (1 rows)')" ]] \
     || cr_bad+=" no mode: $(tr '\n' '|' <<<"$cr_got");"
-  cr_row site-css-mode-renames-and-relinks "$cr_bad"
+  cr_row site-css-mode-renames-relinks-and-repins "$cr_bad"
   rm -rf "$cr_tmp"
 }
 
@@ -2817,12 +2826,16 @@ PY
 # a row whose file is a public/css/*.css file of the copy has that file
 # renamed after the edits to the name rule (l) needs for its new bytes
 # (<stem>.min.<SHA-256>.css, built_style_path), the old name replaced by the
-# new one in every .html file of the copy, and cmd_site runs with the
-# built pins off, so an edited stylesheet can PASS.
+# new one in every .html file of the copy, and BUILT_STYLESHEET_SHA256 names
+# those bytes for this row alone: a stylesheet edit plus a re-pin, so an
+# edited stylesheet can PASS while every other built pin, and the inventory
+# of the pinned rules (css_inventory_problems, Replikanti/interviewscam#78),
+# stays on.
 site_cases_runner() {
   python3 -I -B - "$1" "$2" "$3" "$4" "${5:-site-head}" "${6:-}" <<'PY'
 import argparse
 import contextlib
+import hashlib
 import importlib.util
 import io
 import re
@@ -2837,6 +2850,7 @@ spec.loader.exec_module(sitecheck)
 table, base, schema_dir = Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
 label = sys.argv[5]
 css_mode = sys.argv[6] == "css"
+stylesheet_pins = dict(sitecheck.BUILT_STYLESHEET_SHA256)
 
 
 def unescape(text):
@@ -2869,19 +2883,22 @@ for row in rows:
                   "(in turn), the row needs exactly one each")
             continue
         path.write_text(text, encoding="utf-8")
+        # Every row starts from the module's own pins.
+        sitecheck.BUILT_STYLESHEET_SHA256 = dict(stylesheet_pins)
         css_dir = root / "public" / "css"
         if css_mode and path.parent == css_dir and path.suffix == ".css":
             data = path.read_bytes()
             stem = path.name.split(".min.", 1)[0]
             fresh = root / "public" / sitecheck.built_style_path(stem, data)[1:]
             path.rename(fresh)
+            sitecheck.BUILT_STYLESHEET_SHA256[stem] = hashlib.sha256(data).hexdigest()
             for page in sorted((root / "public").rglob("*.html")):
                 body = page.read_text(encoding="utf-8")
                 page.write_text(body.replace(path.name, fresh.name), encoding="utf-8")
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
             rc = sitecheck.cmd_site(argparse.Namespace(
-                records=str(root), schemas=str(schema_dir), no_built_pins=css_mode,
+                records=str(root), schemas=str(schema_dir), no_built_pins=False,
                 public=str(root / "public")))
         output = buffer.getvalue()
     only = expect.startswith("ONLY ")
@@ -9940,8 +9957,8 @@ PINNED
     # amendment): site rules (a) to (d) of the built stylesheet and markup
     # rule (p) row by row from tests/fixtures/site/css-state-cases.tsv on
     # site/pass-built-pins (site_cases_runner above, mode css: an edited
-    # stylesheet is renamed to its new SHA-256 and relinked, the built pins
-    # off), locally and in CI.
+    # stylesheet is renamed to its new SHA-256, relinked and re-pinned, the
+    # built pins on), locally and in CI.
     site_cases_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
       "$FIXTURES/site/css-state-cases.tsv" "$FIXTURES/site/pass-built-pins" \
       "$SELFTEST_ROOT/schema" site-css-state css >"$out" 2>&1
@@ -9964,7 +9981,9 @@ PINNED
     # list-style (Replikanti/interviewscam#75) row by row from
     # tests/fixtures/site/element-state-cases.tsv on site/pass-built-pins
     # (site_cases_runner above, mode css: an edited stylesheet is renamed to
-    # its new SHA-256 and relinked, the built pins off), locally and in CI.
+    # its new SHA-256, relinked and re-pinned, the built pins on), locally and
+    # in CI. The rows gone-*, twice-* and token-* are the inventory's and
+    # outline-* the outline rule's (Replikanti/interviewscam#78).
     site_cases_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
       "$FIXTURES/site/element-state-cases.tsv" "$FIXTURES/site/pass-built-pins" \
       "$SELFTEST_ROOT/schema" site-element-state css >"$out" 2>&1

@@ -6,7 +6,8 @@ closed list of :focus rules (FOCUS_RULES) with the tokens they read
 (FOCUS_VAR_VALUES), and the closed places of the properties that put a box
 somewhere else than normal flow does (SITE_PROPERTY_PLACES,
 Replikanti/interviewscam#75) and the closed values of display and list-style
-(SITE_LISTED_VALUES, the same issue).
+(SITE_LISTED_VALUES, the same issue), and the inventory of the pinned lists
+(css_inventory_problems, Replikanti/interviewscam#78).
 
 Why it exists: the site-element-state rows run the rules on the real built
 stylesheet through cmd_site, where rule (f) refuses every backslash outside
@@ -48,6 +49,7 @@ REAL = next((ROOT / "tests/fixtures/site/pass-built-pins/public/css").glob("*.cs
     encoding="utf-8")
 ISSUE = "Replikanti/interviewscam#73"
 PLACES_ISSUE = "Replikanti/interviewscam#75"
+INVENTORY_ISSUE = "Replikanti/interviewscam#78"
 PSEUDO = "a pseudo-class or pseudo-element outside the closed list"
 ATTRIBUTE = "an attribute selector outside the closed list"
 PROPERTY = "a property outside the closed list"
@@ -235,14 +237,166 @@ class PassSide(unittest.TestCase):
     def test_never_raises(self):
         for css in ("", "a:", "a[", "a[x", ":", "::", "\\", "a{:}", "a{b}", "}{", "a{b:c",
                     "z-index:1", "a{z-index", "a{z-index}", "a{;}", "display:list-item",
-                    "a{display", "a{display}"):
+                    "a{display", "a{display}", "a{", ";", "@media(max-width:24rem){",
+                    "a{b:var(", "a{b:var(--", "a{--"):
             with self.subTest(css=css):
+                self.assertIsInstance(sitecheck.css_rule_problems(css).problems, list)
+                # None of them holds a pinned member: 5 rules, 15 places, 1 value.
+                found = [p for p in sitecheck.css_inventory_problems([css])
+                         if "read by var()" not in p]
+                self.assertEqual(len(found), 21, found)
                 found = sitecheck.css_element_state_problems(css)
                 self.assertIsInstance(found, list)
                 self.assertEqual([p for p in found if PLACE in p or LISTED in p], [])
                 self.assertIsInstance(sitecheck.css_focus_problems(css), list)
         self.assertEqual(sitecheck.css_element_state_problems(""), [])
         self.assertEqual(sitecheck.css_focus_problems(""), [])
+
+
+class Outline(unittest.TestCase):
+    """No rule but the :focus rules declares what they set
+    (Replikanti/interviewscam#78)."""
+
+    def test_properties(self):
+        self.assertEqual(sitecheck.FOCUS_PROPERTIES, {"outline", "outline-offset"})
+        # A longhand is outside SITE_PROPERTIES already.
+        self.assertEqual({p for p in sitecheck.SITE_PROPERTIES if p.startswith("outline")},
+                         sitecheck.FOCUS_PROPERTIES)
+
+    def test_each_property_in_any_other_rule(self):
+        for prop in sorted(sitecheck.FOCUS_PROPERTIES):
+            for css in (".pill{%s:0}", ".pill{margin:0;%s :0}", "@media(max-width:24rem){a{%s:0}}",
+                        "a:hover{%s:0}", "a{%s:0!important}"):
+                with self.subTest(prop=prop, css=css):
+                    found = [p for p in sitecheck.css_focus_problems(css % prop)
+                             if "is declared only by the :focus rules" in p]
+                    self.assertEqual(len(found), 1, found)
+                    self.assertIn(f": {prop} is declared", found[0])
+                    self.assertIn(INVENTORY_ISSUE, found[0])
+        found = sitecheck.css_focus_problems("a{outline:0;outline-offset:0}b{outline:0}")
+        self.assertEqual(len(found), 3, found)
+        self.assertEqual(sitecheck.css_focus_problems("a{margin:0;--outline:0}"), [])
+
+
+class Inventory(unittest.TestCase):
+    """Every member of the pinned lists is in the built CSS
+    (css_inventory_problems, Replikanti/interviewscam#78)."""
+
+    TOKEN = re.compile(r"(--[\w-]+):[^;}]*;?")
+
+    def without(self, text):
+        self.assertEqual(REAL.count(text), 1, text)
+        return sitecheck.css_inventory_problems([REAL.replace(text, "")])
+
+    def rule_text(self, selector):
+        found = re.findall(r"(?<=\})" + re.escape(selector) + r"\{[^}]*\}", REAL)
+        self.assertEqual(len(found), 1, selector)
+        return found[0]
+
+    def one(self, found, *texts):
+        self.assertEqual(len(found), 1, found)
+        for text in (*texts, INVENTORY_ISSUE):
+            self.assertIn(text, found[0])
+
+    def test_real_sheet_is_complete(self):
+        self.assertEqual(sitecheck.css_inventory_problems([REAL]), [])
+
+    def test_each_pinned_rule_deleted_doubled_or_moved(self):
+        selectors = [*sitecheck.HOVER_RULES, *sitecheck.FOCUS_RULES]
+        self.assertEqual(len(selectors), 5)
+        for selector in selectors:
+            text = self.rule_text(selector)
+            name = f"the pinned rule {sitecheck.show(selector)} at the top level "
+            with self.subTest(selector=selector):
+                self.one(sitecheck.css_inventory_problems(
+                    [REAL.replace("}" + text, "}")]), name + "0 time(s)")
+                self.one(sitecheck.css_inventory_problems([REAL + text]), name + "2 time(s)")
+                self.one(sitecheck.css_inventory_problems([REAL + text * 2]), name + "3 time(s)")
+                self.one(sitecheck.css_inventory_problems(
+                    [REAL.replace("}" + text, "}") + "@media(max-width:24rem){" + text + "}"]),
+                    name + "0 time(s)")
+
+    def test_each_place_deleted(self):
+        self.assertEqual(len(sitecheck.SITE_PROPERTY_PLACES), 15)
+        for prop, selector, value in sorted(sitecheck.SITE_PROPERTY_PLACES):
+            with self.subTest(prop=prop, selector=selector):
+                rule = self.rule_text(selector)
+                body = rule[len(selector) + 1:-1].split(";")
+                body.remove(f"{prop}:{value}")
+                css = REAL.replace(rule, selector + "{" + ";".join(body) + "}")
+                texts = (f"the pinned declaration {sitecheck.show(f'{prop}:{value}')} of "
+                         f"{sitecheck.show(selector)} is in no top-level rule",)
+                self.one(sitecheck.css_inventory_problems([css]), *texts)
+                # Only inside a block it is missing too; twice is allowed.
+                again = selector + "{" + f"{prop}:{value}" + "}"
+                self.one(sitecheck.css_inventory_problems(
+                    [css + "@media(max-width:24rem){" + again + "}"]), *texts)
+                self.assertEqual(sitecheck.css_inventory_problems([REAL + again]), [])
+
+    def test_pinned_value_deleted(self):
+        self.assertEqual(sorted(sitecheck.SITE_PROPERTY_VALUES), ["color-scheme"])
+        text = ":root{color-scheme:light}"
+        self.one(self.without(text), "the pinned property 'color-scheme' is declared in no")
+        self.one(sitecheck.css_inventory_problems(
+            [REAL.replace(text, "") + "@media(max-width:24rem){" + text + "}"]),
+            "the pinned property 'color-scheme' is declared in no")
+
+    def test_each_token_deleted(self):
+        block = REAL[:REAL.index("}")]
+        tokens = [(m.group(1), m.group(0)) for m in self.TOKEN.finditer(block)]
+        self.assertEqual(len(tokens), 57)
+        for name, text in tokens:
+            with self.subTest(name=name):
+                self.one(self.without(text), f"the custom property '{name}' is read by var() but "
+                         "declared in no top-level rule")
+
+    def test_token_with_a_value_a_browser_drops(self):
+        # Chrome drops the declaration for a stray closer and a ! (measured on
+        # 147); !important, which it keeps, no token has.
+        for value in (")1px", "1px)", "1px]", "(1px))", "[1px)]", "1px!", "!",
+                      "1px!x", "\"a\")", "1px!important"):
+            with self.subTest(value=value):
+                self.one(sitecheck.css_inventory_problems(
+                    [REAL.replace("--space-x2:0.5rem;", "--space-x2:" + value + ";")]),
+                    "the custom property '--space-x2' is read by var() but declared in no")
+        for value in ("", "1px", "(1px)", "[1px]", "([1px])(2)", "\")\"", "'!]'", "banana"):
+            with self.subTest(value=value):
+                self.assertEqual(sitecheck.css_inventory_problems(
+                    [REAL.replace("--space-x2:0.5rem;", "--space-x2:" + value + ";")]), [])
+        # Here a parenthesis stays open and takes the rest of the sheet, so
+        # only the value alone shows the answer.
+        for value in ("(1px]", "([)]"):
+            with self.subTest(value=value):
+                self.assertIs(sitecheck.css_token_value_kept(value), False)
+
+    def test_token_reads(self):
+        for css, names in (("a{b:var(--x)}", ["--x"]), ("a{b:var( --x )}", ["--x"]),
+                           ("a{b:var(--x,0)}", ["--x"]), ("a{b:var(--x,var(--y))}", ["--x", "--y"]),
+                           (":root{--z:var(--x)}", ["--x"]),
+                           ("a{b:var(--x)}c{d:var(--x)}", ["--x"]),
+                           ("@media(max-width:24rem){a{b:var(--x)}}", ["--x"]),
+                           ("@media(max-width:24rem){:root{--x:1}}a{b:var(--x)}", ["--x"]),
+                           (":root{--X:1}a{b:var(--x)}", ["--x"]),
+                           (":root{--x:1}a{b:var(--x)}", []), ("a{b:var(--x)}:root{--x:1}", []),
+                           (":root{--x:1}", []), ("a{b:\"var(--x)\"}", []), ("a{b:'var(--x)'}", []),
+                           ("a[b=\"var(--x)\"]{c:d}", [])):
+            with self.subTest(css=css):
+                found = [p for p in sitecheck.css_inventory_problems([css]) if "read by var()" in p]
+                self.assertEqual([re.search(r"'(--\w+)'", p).group(1) for p in found], names)
+        # The first rule that reads it is named.
+        found = sitecheck.css_inventory_problems([REAL + "q{b:var(--x)}r{b:var(--x)}"])
+        self.one(found, "(first read in 'q')")
+
+    def test_sheets_are_read_together(self):
+        for sheets in ([], [""], ["", ""]):
+            with self.subTest(sheets=sheets):
+                self.assertEqual(len(sitecheck.css_inventory_problems(sheets)), 21)
+        # The tokens in one sheet and all that reads them in the other.
+        cut = REAL.index("}") + 1
+        self.assertEqual(sitecheck.css_inventory_problems([REAL[:cut], REAL[cut:]]), [])
+        self.assertEqual(sitecheck.css_inventory_problems([REAL[cut:], REAL[:cut]]), [])
+        self.one(sitecheck.css_inventory_problems([REAL, "main:focus{outline:none}"]),
+                 "'main:focus' at the top level 2 time(s)")
 
 
 class Messages(unittest.TestCase):
