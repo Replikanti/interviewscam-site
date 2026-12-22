@@ -5651,8 +5651,9 @@ row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {
 # per filler and for two names, the filler for the space, doubled, inside a
 # word plus one for the space (all R1), and next to a space or only inside a
 # word (R0 as before); then a stroke, a Cyrillic and a stroke reading name,
-# and a mark drawn apart for the space. name-hangul-filler-space-cost: a run
-# of 100,000 fillers stays linear, because r5_reading collapses it.
+# and a mark drawn apart for the space. name-hangul-filler-space-cost: two
+# runs of 100,000 fillers stay linear, because r5_reading collapses every
+# one.
 try:
     def r5(name, text):
         return sc.r5_reading(sc.r5_patterns(name), text)
@@ -5676,7 +5677,7 @@ try:
     import time
 
     patterns = sc.r5_patterns("Riley Placeholder")
-    text = "Riley" + "\u3164" * 100_000 + "x"
+    text = ("Riley" + "\u3164" * 100_000 + "x ") * 2
     variants = {(text, r): sc.word_variants(text, r) for r in range(len(sc.NAME_READINGS))}
     start = time.process_time()
     hit = sc.r5_reading(patterns, text, variants)
@@ -5685,6 +5686,17 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-space-cost",
     isinstance(got, tuple) and got[0] is None and got[1] < 5, f"got (reading, seconds) {got!r}")
+# The cap of an APART run (apart_cap), per branch: no name, no run, a space,
+# a mark before a space, two marks inside a word, a run at the end and at the
+# start of a name, and the longest over the variants.
+try:
+    A = sc.APART
+    got = [sc.apart_cap(texts) for texts in (
+        (), ("riley",), ("riley placeholder",), (f"ayo{A} doe",), (f"jo{A}{A}e doe",),
+        (f"ayo doe{A}",), (f"{A}ayo doe",), ("ayo doe", f"ayo{A}{A}{A} doe"))]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-hangul-filler-apart-cap", got == [1, 1, 1, 2, 2, 2, 2, 4], f"got {got!r}")
 # The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:
