@@ -703,6 +703,7 @@ RECORDS_TOP	README.md
 RECORDS_TOP	content
 RECORDS_TOP	schema
 RECORDS_WORKFLOWS	ci.yml
+RECORDS_WORKFLOWS	deploy.yml
 RECORDS_WORKFLOWS	lighthouse.yml
 RECORDS_WORKFLOWS	links-external.yml
 RECORDS_TOP_KEYS	name
@@ -721,14 +722,29 @@ RECORDS_STEP_KEYS	shell
 RECORDS_STEP_KEYS	env
 RECORDS_STEP_KEYS	run
 RECORDS_JOB_STEPS	ci.yml check	checkout records	checkout site	check.sh
+RECORDS_JOB_STEPS	deploy.yml build	checkout records	checkout site	check.sh	upload-pages-artifact
+RECORDS_JOB_STEPS	deploy.yml deploy	deploy-pages
 RECORDS_JOB_STEPS	lighthouse.yml build	checkout records	checkout site	check.sh	upload-artifact
 RECORDS_JOB_STEPS	lighthouse.yml lighthouse	download-artifact	lighthouse.sh
 RECORDS_JOB_STEPS	links-external.yml links-external	checkout records	checkout site	check.sh --external
+RECORDS_NEEDS	deploy.yml deploy	build
 RECORDS_NEEDS	lighthouse.yml lighthouse	build
 RECORDS_WITH	upload-artifact	{"name": "built-site", "path": ["site/public", "site/tools"], "if-no-files-found": "error", "retention-days": "1"}
 RECORDS_WITH	download-artifact	{"name": "built-site"}
+RECORDS_WITH	upload-pages-artifact	{"path": "site/public"}
+RECORDS_WITH	deploy-pages	null
 RECORDS_PERMISSIONS	contents	read
 RECORDS_JOB_PERMISSIONS	lighthouse.yml lighthouse	{}
+RECORDS_JOB_PERMISSIONS	deploy.yml deploy	{"pages": "write", "id-token": "write"}
+# The one job that may deploy Pages (ADR-0011 parts 1 and 2), deploy.yml deploy:
+# the three members the Pages rules let it hold, its environment, and the
+# workflow's concurrency and on: blocks. A line more here lets a job publish.
+PAGES_DEPLOY_RIGHTS	actions/deploy-pages
+PAGES_DEPLOY_RIGHTS	pages: write
+PAGES_DEPLOY_RIGHTS	id-token: write
+RECORDS_JOB_ENVIRONMENT	deploy.yml deploy	github-pages
+RECORDS_CONCURRENCY	deploy.yml	{"group": "pages", "cancel-in-progress": "false"}
+RECORDS_TRIGGERS	deploy.yml	on:	  push:	    branches: [main]	  workflow_dispatch:
 # The link preview card images (Replikanti/interviewscam#44 PR 2, ADR-0009 parts 4 to 6).
 HUGO_CONFIG_PINNED	caches.images.maxAge	0
 LITERALS_COLLECTION_VALUES	layouts/_partials/preview-image.html	bold

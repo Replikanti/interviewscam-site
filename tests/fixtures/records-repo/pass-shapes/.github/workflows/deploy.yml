@@ -5,8 +5,9 @@ name: deploy
 # and uploads exactly the build it checked; the job `deploy` runs none of
 # our code and holds the only Pages rights of either repo (ADR-0011
 # part 2). A push to main is a merged PR, a removal included. GitHub starts
-# no run for a push whose commit message holds a skip instruction, so this
-# run is confirmed after each merge (ADR-0011 part 1).
+# no run for a push whose commit message holds a skip instruction, so after
+# each merge the latest deployment has to name the head of main (ADR-0011
+# part 1).
 #
 # The manual start publishes main again after an outside cause has cleared
 # (ADR-0011 part 4). It is for main only: on another ref the environment
@@ -25,8 +26,7 @@ permissions:
 # One group for all runs, so at most one deploys and at most one waits, a
 # newer run cancels the waiting one, and a running deploy is not cancelled
 # (GitHub docs, workflow syntax, `concurrency`). GitHub does not guarantee
-# the order of the runs, so after a removal the commit of the latest
-# deployment is compared with main (ADR-0011 part 1).
+# the order of the runs, which the same comparison after each merge covers.
 concurrency:
   group: pages
   cancel-in-progress: false

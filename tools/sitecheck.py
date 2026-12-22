@@ -10439,6 +10439,10 @@ PINNED_ALLOWLISTS = LITERALS_PASSING_SETS + (
     "RECORDS_TOP", "RECORDS_WORKFLOWS", "RECORDS_TOP_KEYS", "RECORDS_JOB_KEYS",
     "RECORDS_STEP_KEYS", "RECORDS_JOB_STEPS", "RECORDS_NEEDS", "RECORDS_WITH",
     "RECORDS_PERMISSIONS", "RECORDS_JOB_PERMISSIONS",
+    # deploy.yml (ADR-0011 parts 1 and 2): the rights the Pages rules let its
+    # job deploy hold, and its two extra keys and its on: block, exactly.
+    "PAGES_DEPLOY_RIGHTS", "RECORDS_JOB_ENVIRONMENT", "RECORDS_CONCURRENCY",
+    "RECORDS_TRIGGERS",
     # The CSS states of the browser checks (Replikanti/interviewscam#61): the
     # closed @media preludes, value functions and refused viewport units.
     "SITE_MEDIA_PRELUDES", "SITE_VALUE_FUNCTIONS", "SITE_VIEWPORT_UNITS",
@@ -23293,7 +23297,7 @@ RECORDS_FIXTURE_PIN = "0123456789abcdef0123456789abcdef01234567"
 RECORDS_TEMPLATE_DIR = "tests/fixtures/records-repo/pass-shapes/.github/workflows"
 RECORDS_WORKFLOW_SHA256 = {
     "ci.yml": "85fdc909e3d41eb550b82569e519367611b51c11c70b351782554dd7ded442bd",
-    "deploy.yml": "9ee57609467004431e799e99f0c246c8abafcb52b9f798799f98367e1e1045a3",
+    "deploy.yml": "ba1ba63e1b2e75a56154ff17fecaeab3689481dbfe780bda2389f41650c47310",
     "lighthouse.yml": "0e8027d89dfab669b33be3da33e07805dc3f0dffa4ca084046a82a4972b545d8",
     "links-external.yml": "e17a103d45b7098d9b87a96b390cdb8d53ceec4d15ac863679b2a9f583f5c638",
 }
