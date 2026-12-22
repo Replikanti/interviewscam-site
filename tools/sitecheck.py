@@ -1622,7 +1622,10 @@ class LookCharacters(dict):
     - ZERO_WIDTH_CONTROLS read as nothing, BLANKS_AS_APART as APART;
     - a character that is no whitespace but whose skeleton holds some (U+00A8
       and the other spacing diacritics) draws a sign, so it reads as U+FFFD
-      and is no gap;
+      and is no gap; so does one that is no mark but whose skeleton is marks
+      alone, which are dropped (U+309C, U+2982). Category C stays dropped:
+      an invisible (U+200B), or a character this Python does not know, which
+      may be a newer mark of the table (U+1AD9);
     - a compatibility form of one letter (U+02E2, U+24B8) reads as that
       letter where the skeleton reads another sign, so one phrase may mix it
       with look-alikes; not U+017F, which draws as an "f";
@@ -1644,6 +1647,8 @@ class LookCharacters(dict):
             return APART
         skeleton, plain = _skeleton(ch, False, True, stroke=True), fold_words(ch)
         if re.search(r"\s", skeleton) and not ch.isspace():
+            return "\ufffd"
+        if not skeleton and unicodedata.category(ch)[0] not in "MC":
             return "\ufffd"
         if re.fullmatch("[a-z]", plain) and skeleton not in tuple(STROKES) and ch != "\u017f":
             return plain

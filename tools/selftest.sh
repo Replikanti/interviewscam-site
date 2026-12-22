@@ -5756,10 +5756,16 @@ UNFOUND = ("", " ", "\u3164", "\x7f", "xv\u0435rified scam", "this\u0430 scam", 
            "is a \u017fc\u0430m")
 # Every character that the skeleton turns into a space and that is no
 # whitespace itself (U+00A8, a spacing diacritic) draws a sign, so it is no
-# gap: taken from the skeleton over the whole Unicode range, at least the 22
-# that stand alone and the two Arabic word ligatures.
+# gap; nor is one whose skeleton is marks alone, which are dropped (U+309C),
+# unless it is a mark or an invisible itself. Taken from the skeleton of every
+# source of the table and every character with a decomposition: the 22 that
+# stand alone, the two Arabic word ligatures and the 4 of marks alone. The
+# marks (U+0301, U+20D2, U+309A), U+200B and U+1AD9, a mark of the table
+# that an older Python does not know, are still dropped.
 SIGNS = [chr(cp) for cp in range(0x80, 0x20000) if not 0xD800 <= cp < 0xF900 and not chr(cp).isspace()
-         and " " in unicodedata.normalize("NFKC", chr(cp)) and " " in sc._skeleton(chr(cp), False, True)]
+         and cp not in sc.INVISIBLE and cp not in BLANKS and unicodedata.category(chr(cp))[0] not in "MC"
+         and (cp in sc.confusable_tables()[0] or unicodedata.decomposition(chr(cp)))
+         for skeleton in (sc._skeleton(chr(cp), False, True),) if not skeleton or " " in skeleton]
 try:
     got = ([ascii(t) for p, found in FOUND.items() for t in found if p not in vp(t)],
            [ascii(t) for t in UNFOUND if vp(t)])
@@ -5767,12 +5773,14 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("verdict-lookalike-forms", got == ([], []), f"got (missed, wrongly found) {got!r}")
 try:
-    got = (len(SIGNS) >= 24 and "\u00a8" in SIGNS and "\u2017" in SIGNS and "\ufe70" in SIGNS,
+    got = (len(SIGNS) >= 28 and set("\u00a8\u2017\ufe70\u309c\uff9f\u109e\u2982") <= set(SIGNS),
            [ascii(s) for s in SIGNS if vp(f"verified{s}scam") or vp(f"v\u0435rified{s}scam") or vp(f"is{s}a{s}scam")
-            or vp(f"v\u0435rified {s} scam") or not vp(f"{s}v\u0435rified scam{s}")])
+            or vp(f"v\u0435rified {s} scam") or vp(f"is a {s}scam") or vp(f"v\u0435rified{s} scam") or vp(f"v\u0435ri{s}fied scam")
+            or not vp(f"{s}v\u0435rified scam{s}")],
+           [ascii(m) for m in "\u0301\u20d2\u309a\u200b\u1ad9" if not vp(f"is a {m}scam") or not vp(f"v\u0435ri{m}fied sc{m}am")])
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("verdict-lookalike-signs", got == (True, []), f"{len(SIGNS)} signs, got (enough signs, read wrong) {got!r}")
+row("verdict-lookalike-signs", got == (True, [], []), f"{len(SIGNS)} signs, got (enough signs, read wrong, marks not dropped) {got!r}")
 # verdict-page-lookalike and verdict-record-lookalike: the four forms of the
 # issue and U+007F after a space through each rule's own function and every
 # kind of text it reads, and one text per kind that stays unflagged.
