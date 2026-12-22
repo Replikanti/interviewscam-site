@@ -134,6 +134,7 @@ SCRIPTS = {
     "SEARCH_FOCUS_SCRIPT": "focus",
     "SEARCH_BUTTON_SCRIPT": "button",
     "SEARCH_A_Z_SCRIPT": "a-z",
+    "REFLOW_PAGE_WIDTH_SCRIPT": "page-width",
 }
 
 
@@ -155,6 +156,8 @@ class FakeHome:
 
     def evaluate(self, expression):
         tag = expression.split(" ", 1)[0]
+        if tag == "page-width":
+            return dict.fromkeys(("page", "screen"), sitecheck.SEARCH_VIEWPORT[0])
         if tag == "a-z":
             return {"entries": []}
         if tag == "setup":

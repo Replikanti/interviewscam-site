@@ -17704,7 +17704,8 @@ REFLOW_REGION_CELL_SCRIPT = r"""
          media: %(queries)s.map((q) => matchMedia(q).matches)}))()
 """ % {"queries": json.dumps([p.removeprefix("@media") for p in SITE_MEDIA_PRELUDES])}
 # The width of the page and of the emulated viewport, read before the region
-# captures of every caller (reflow_hits, Replikanti/interviewscam#77):
+# captures of every caller (reflow_hits) and once on Home before case (8)'s
+# first query (search_case; Replikanti/interviewscam#77):
 # screen.width is what reflow_emulate sets, and it holds on a wide page,
 # where innerWidth grows. A third script, so that the two above stay as
 # Replikanti/interviewscam#79 measures them.
@@ -17746,7 +17747,8 @@ def region_width_problem(width, seen,
     cell reads it before cell_state_problem, because under mobile emulation
     such a page widens innerWidth, and the proof would end the run with exit
     2 instead of naming the page; reflow_hits reads it before the captures
-    of every caller (Replikanti/interviewscam#77)."""
+    of every caller, and search_case before its first query, because on such
+    a Home the tap can miss the form (Replikanti/interviewscam#77)."""
     page = seen.get("page")
     number = isinstance(page, (int, float)) and not isinstance(page, bool)
     if number and page <= width:
@@ -19659,6 +19661,14 @@ def search_case(tools, session, findings, public, origin, load):
         setup = open_home()
         if not setup.get("form"):
             findings.add(where, "(8) Home has no input #q in a form the browser sees")
+            return "; search: not run"
+        # On a Home wider than the viewport the submit's tap can miss the
+        # form; then no region is captured and reflow_hits cannot name the
+        # page (Replikanti/interviewscam#77).
+        problem = region_width_problem(width, reflow_value(
+            tools, session, REFLOW_PAGE_WIDTH_SCRIPT, where), "the search was not run")
+        if problem:
+            findings.add(where, problem)
             return "; search: not run"
         before = setup.get("sections") or {}
         submits = 0

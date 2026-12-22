@@ -175,14 +175,18 @@ class Constants(unittest.TestCase):
         self.assertEqual(users, ["region_cells"])
 
     def test_page_width_script_only_before_region_captures(self):
-        # The width before a capture is a third script, and the one function
-        # that captures regions evaluates it (Replikanti/interviewscam#77).
+        # The width before a capture is a third script. The one function that
+        # captures regions evaluates it, and case (8) once on Home, before
+        # its first query (Replikanti/interviewscam#77).
         self.assertEqual(sitecheck.REFLOW_PAGE_WIDTH_SCRIPT,
                          "\n(() => ({page: document.documentElement.scrollWidth,\n"
                          "         screen: screen.width}))()\n")
         users = [name for name, value in vars(sitecheck).items() if inspect.isfunction(value)
                  and "REFLOW_PAGE_WIDTH_SCRIPT" in inspect.getsource(value)]
-        self.assertEqual(users, ["reflow_hits"])
+        self.assertEqual(users, ["reflow_hits", "search_case"])
+        for name in users:
+            source = inspect.getsource(getattr(sitecheck, name))
+            self.assertEqual(source.count("REFLOW_PAGE_WIDTH_SCRIPT"), 1, name)
 
 
 class Width(unittest.TestCase):

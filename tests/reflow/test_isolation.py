@@ -1294,8 +1294,8 @@ class PageWidth(unittest.TestCase):
                 tools = FakeTools(shots=differing_shots(), page_width=width)
                 tools.regions.append(dict(REGION_ROW, label="h1", index=1))
                 self.assertEqual(counted(tools), (0, [
-                    f"FAIL: w: (1) the page is {width} CSS px wide at a 320 px viewport, so captures "
-                    "of its regions are not comparable (Replikanti/interviewscam#76); its "
+                    f"FAIL: w: (1) the page is {width} CSS px wide at a 320 px viewport, so "
+                    "captures of its regions are not comparable (Replikanti/interviewscam#76); its "
                     "regions were not captured"]))
                 self.assertNotIn(SHOT, tools.calls)
 

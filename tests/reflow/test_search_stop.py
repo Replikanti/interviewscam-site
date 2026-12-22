@@ -59,7 +59,9 @@ class FakeTools:
     submits without it). Home fetches the feed on the first focus after a
     load, as the real script does."""
 
-    def __init__(self):
+    def __init__(self, page=sitecheck.SEARCH_VIEWPORT[0]):
+        # The width of Home, a page as wide as the viewport by default.
+        self.widths = {"page": page, "screen": sitecheck.SEARCH_VIEWPORT[0]}
         self.events = []
         self.path = None
         self.fresh = False
@@ -76,6 +78,8 @@ class FakeTools:
         self.events.append({"method": method, "sessionId": SESSION, "params": params})
 
     def evaluate(self, expression):
+        if expression == sitecheck.REFLOW_PAGE_WIDTH_SCRIPT:
+            return dict(self.widths)
         tag = expression.split(" ", 1)[0]
         if tag == "a-z":
             return {"entries": []}
@@ -124,8 +128,8 @@ class FakeTools:
         raise sitecheck.NoAnswerError("no event")
 
 
-def run_case():
-    tools = FakeTools()
+def run_case(tools=None):
+    tools = tools or FakeTools()
     findings = sitecheck.Findings()
     patches = [mock.patch.object(sitecheck, name, value) for name, value in SCRIPTS.items()]
     patches.append(mock.patch.object(sitecheck, "REFLOW_TIMEOUT", 2))
@@ -177,6 +181,41 @@ class FirstLeaveStops(unittest.TestCase):
         _, findings, _ = run_case()
         found = [f for f in findings.items if ": (8a) query " in f]
         self.assertIn(f"(8a) query {sitecheck.show(query, 80)} left Home", found[0])
+
+
+class HomeWidth(unittest.TestCase):
+    """Home wider than SEARCH_VIEWPORT from the load on: the submit's tap
+    can miss the form there, so the case names the page and stops before the
+    first query (Replikanti/interviewscam#77, Amendment 1)."""
+
+    def stopped(self, tools):
+        """The one finding of a case that stopped before its first query."""
+        tools, findings, summary = run_case(tools)
+        self.assertEqual(len(findings.items), 1, findings.items)
+        self.assertEqual((tools.typed, tools.taps), ([], 0))
+        self.assertEqual(summary, "; search: not run")
+        return findings.items[0]
+
+    def test_wide_home_named_before_the_first_query(self):
+        for page in (413, 824):
+            with self.subTest(page=page):
+                self.assertTrue(self.stopped(FakeTools(page)).endswith(
+                    f"(1) the page is {page} CSS px wide at a 412 px viewport, so captures of "
+                    "its regions are not comparable (Replikanti/interviewscam#76); the search "
+                    "was not run"))
+
+    def test_home_as_wide_as_the_viewport_runs(self):
+        tools, findings, _ = run_case(FakeTools(412))
+        self.assertGreater(tools.taps, 0)
+        self.assertFalse(any("(1)" in item for item in findings.items), findings.items)
+
+    def test_unreadable_home_width_fails_closed(self):
+        for how, value in (("missing", None), ("null", None), ("text", "412"), ("bool", True)):
+            with self.subTest(how=how):
+                tools = FakeTools(value)
+                if how == "missing":
+                    del tools.widths["page"]
+                self.assertIn("(1) the page is ", self.stopped(tools))
 
 
 if __name__ == "__main__":
