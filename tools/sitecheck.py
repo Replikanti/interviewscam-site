@@ -21934,8 +21934,8 @@ def guard_workflows(root, files, findings, pins_root=None, records_sha=None):
             findings.add(rel, "no top-level permissions block; the token would get "
                               "the repo default, which can include pages: write")
         lines = text.splitlines()
-        deploy_lines = set()
-        if records_sha is not None and rel == PAGES_DEPLOY_WORKFLOW:
+        deploy_lines = set()  # read in records mode only (the PAGES_RULES loop)
+        if rel == PAGES_DEPLOY_WORKFLOW:
             deploy_lines = {n for n, _ in (workflow_jobs(lines) or {}).get(PAGES_DEPLOY_JOB, ())}
         for n, line in enumerate(lines, 1):
             for match in ACTION_REF.finditer(line):
