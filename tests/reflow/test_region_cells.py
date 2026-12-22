@@ -1,7 +1,10 @@
 """The region checks in every cell (Replikanti/interviewscam#74, ADR-0003
 part 6 amendment) in tools/sitecheck.py: region_cells and its constants, the
 (shown) finding of reflow_hits, region_width_problem, the summary, and
-png_rows_bulk, the decoder of the region captures.
+png_rows_bulk, the decoder of the region captures; and records mode's two
+wide cells (Replikanti/interviewscam#82, ADR-0007 part 1): the cell set, the
+flag, the per-cell timing, and the stylesheet premises that leave the five
+narrow cells nothing record-specific to add.
 
 Why it exists: cases (6) and (10), the hit test, the paint check and the
 pixel occlusion check run in eight cells, the six of case (7) and a wide
@@ -17,7 +20,9 @@ browser. The reflow-region-cells rows pin what Chrome does in each cell.
 """
 
 import base64
+import contextlib
 import importlib.util
+import io
 import inspect
 import json
 import random
@@ -126,6 +131,21 @@ class Constants(unittest.TestCase):
                 self.assertRegex(rows[0], rf"(?<![\d.,]){re.escape(text)}(?![\d,]|\.\d)")
         self.assertEqual(sitecheck.region_png_rows.cache_parameters()["maxsize"], 8)
 
+    def test_wide_region_cells_are_the_wide_viewport_in_both_states(self):
+        # Records mode's cells (Replikanti/interviewscam#82): the wide end of
+        # a record's text geometry in both script states, a subset of the
+        # cells the public check runs.
+        self.assertEqual(sitecheck.REFLOW_WIDE_REGION_CELLS, ((1280, 800, 0), (1280, 800, 2)))
+        self.assertLessEqual(set(sitecheck.REFLOW_WIDE_REGION_CELLS),
+                             set(sitecheck.REFLOW_REGION_CELLS[1:]))
+
+    def test_records_cells_match_adr(self):
+        adr = (ROOT / "docs" / "adr" / "0007-repo-split.md").read_text(encoding="utf-8")
+        cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
+        rows = [cell for cell in cells if "`REFLOW_WIDE_REGION_CELLS`" in cell]
+        self.assertEqual(len(rows), 1, f"{len(rows)} Numbers rows name REFLOW_WIDE_REGION_CELLS")
+        self.assertRegex(rows[0], r"(?<![\d.,])1280 x 800(?![\d,]|\.\d)")
+
     def test_region_cell_script_reads_the_page_width(self):
         self.assertIn("page: document.documentElement.scrollWidth",
                       sitecheck.REFLOW_REGION_CELL_SCRIPT)
@@ -203,26 +223,37 @@ class StubTools:
 
 
 class Cells(unittest.TestCase):
-    def run_cells(self, tools=None, errors=None):
-        """(findings, the checks' calls, the log, the count)."""
+    def run_cells(self, tools=None, errors=None, cells=None, timing=None, where=WHERE,
+                  clock=None):
+        """(findings, the checks' calls, the log, the count). cells and
+        timing go to region_cells when given; clock maps a cell (width,
+        height, scripting off) to the seconds its load takes on the fake
+        monotonic clock."""
         tools = tools or StubTools()
         findings = sitecheck.Findings()
         calls = []
+        now = [100.0]
 
         def load_page(url):
             self.assertEqual(url, URL)
             tools.log.append(("load", *tools.size, tools.off))
+            now[0] += (clock or {}).get((*tools.size, tools.off), 0.0)
             return (errors or {}).get((*tools.size, tools.off))
 
         def checks(cell, state):
             tools.log.append(("checks", *tools.size, tools.off))
             calls.append((cell, state))
 
-        count = sitecheck.region_cells(tools, "s", findings, load_page, URL, WHERE, checks)
+        given = {key: value for key, value in (("cells", cells), ("timing", timing))
+                 if value is not None}
+        with mock.patch.object(sitecheck.time, "monotonic", lambda: now[0]):
+            count = sitecheck.region_cells(tools, "s", findings, load_page, URL, where,
+                                           checks, **given)
         return texts(findings), calls, tools.log, count
 
     WANT = [(320, 640, 2), (341, 640, 0), (341, 640, 2), (385, 640, 0), (385, 640, 2),
             (1280, 800, 0), (1280, 800, 2)]
+    WIDE = [(1280, 800, 0), (1280, 800, 2)]
 
     def test_every_cell_after_its_emulation_and_state(self):
         items, calls, log, count = self.run_cells()
@@ -249,45 +280,110 @@ class Cells(unittest.TestCase):
         _, _, log, _ = self.run_cells(errors={(1280, 800, True): "net::ERR_FAILED"})
         self.assertEqual(sorted(log[-2:]), [("emulate", 320, 640), ("scripting off", False)])
 
+    def sets(self):
+        """(cells argument, the cells run, a cell to fail, the next cell) for
+        the default set and records mode's (Replikanti/interviewscam#82)."""
+        return ((None, self.WANT, (341, 640, 0), (341, 640)),
+                (sitecheck.REFLOW_WIDE_REGION_CELLS, self.WIDE, (1280, 800, 0), (1280, 800)))
+
     def test_load_error_continues(self):
-        items, calls, log, count = self.run_cells(errors={(341, 640, False): "net::ERR_FAILED"})
-        self.assertEqual(items, [f"{WHERE}: did not load at 341 x 640 CSS px {S0}: "
-                                 "net::ERR_FAILED"])
-        self.assertEqual(count, 6)
-        self.assertEqual([(w, h, s) for w, h, s in self.WANT if (w, h, s) != (341, 640, 0)],
-                         [(*map(int, re.search(r"at (\d+) x (\d+)", c).groups()), s)
-                          for c, s in calls])
-        # Nothing is read on a page that did not load.
-        at = log.index(("load", 341, 640, False))
-        self.assertEqual(log[at + 1], ("emulate", 341, 640))
+        for cells, want, (fw, fh, fs), after in self.sets():
+            with self.subTest(cells=cells):
+                items, calls, log, count = self.run_cells(
+                    errors={(fw, fh, fs == 2): "net::ERR_FAILED"}, cells=cells)
+                self.assertEqual(items, [f"{WHERE}: did not load at {fw} x {fh} CSS px "
+                                         f"{S0}: net::ERR_FAILED"])
+                self.assertEqual(count, len(want) - 1)
+                self.assertEqual([cell for cell in want if cell != (fw, fh, fs)],
+                                 [(*map(int, re.search(r"at (\d+) x (\d+)", c).groups()), s)
+                                  for c, s in calls])
+                # Nothing is read on a page that did not load.
+                at = log.index(("load", fw, fh, False))
+                self.assertEqual(log[at + 1], ("emulate", *after))
 
     def test_wide_page_is_a_finding_and_continues(self):
-        items, calls, _, count = self.run_cells(StubTools(wide={385: 770}))
-        self.assertEqual(len(items), 2, items)
-        for item, state in zip(items, (S0, S2)):
-            self.assertTrue(item.startswith(
-                f"{WHERE} at 385 x 640 CSS px {state}: (1) the page is 770 CSS px wide at a "
-                "385 px viewport"), item)
-        self.assertEqual(count, 5)
-        self.assertNotIn("at 385 ", " ".join(c for c, _ in calls))
+        for cells, want, (fw, fh, _), _ in self.sets():
+            with self.subTest(cells=cells):
+                items, calls, _, count = self.run_cells(StubTools(wide={fw: 2 * fw}),
+                                                        cells=cells)
+                self.assertEqual(len(items), 2, items)
+                for item, state in zip(items, (S0, S2)):
+                    self.assertTrue(item.startswith(
+                        f"{WHERE} at {fw} x {fh} CSS px {state}: (1) the page is {2 * fw} CSS "
+                        f"px wide at a {fw} px viewport"), item)
+                self.assertEqual(count, len(want) - 2)
+                self.assertNotIn(f"at {fw} ", " ".join(c for c, _ in calls))
 
     def test_width_read_before_the_proof(self):
         # A page wider than the viewport widens innerWidth under mobile
         # emulation, so a proof read first would end the run with exit 2.
-        items, _, _, count = self.run_cells(StubTools(wide={385: 770},
-                                                      proof={385: {"w": 770}}))
-        self.assertEqual(len(items), 2, items)
-        self.assertEqual(count, 5)
+        for cells, want, (fw, _, _), _ in self.sets():
+            with self.subTest(cells=cells):
+                items, _, _, count = self.run_cells(
+                    StubTools(wide={fw: 2 * fw}, proof={fw: {"w": 2 * fw}}), cells=cells)
+                self.assertEqual(len(items), 2, items)
+                self.assertEqual(count, len(want) - 2)
 
     def test_proof_raises(self):
-        with self.assertRaises(sitecheck.UsageError) as raised:
-            self.run_cells(StubTools(proof={1280: {"media": [True, False]}}))
-        self.assertIn(f"reflow: the cell 1280 x 800 CSS px {S0} did not apply on {WHERE}: ",
-                      str(raised.exception))
+        for cells in (None, sitecheck.REFLOW_WIDE_REGION_CELLS):
+            with self.subTest(cells=cells), self.assertRaises(sitecheck.UsageError) as raised:
+                self.run_cells(StubTools(proof={1280: {"media": [True, False]}}), cells=cells)
+            self.assertIn(f"reflow: the cell 1280 x 800 CSS px {S0} did not apply on {WHERE}: ",
+                          str(raised.exception))
         with self.assertRaises(sitecheck.UsageError) as raised:
             self.run_cells(StubTools(proof={320: {"w": 300}}, wide={320: 300}))
         self.assertIn(f"reflow: the cell 320 x 640 CSS px {S2} did not apply on {WHERE}: the "
                       "viewport is 300 x 640", str(raised.exception))
+
+    def test_selected_cells_only(self):
+        # Records mode (Replikanti/interviewscam#82): the first cell is 1280
+        # S0, not 320 S2, the second 1280 S2, and the base cell's state is
+        # restored after it. The checks stub finds no region, as on a page
+        # without one (the campaign pages): the cell loads and proves its
+        # state, no finding.
+        items, calls, log, count = self.run_cells(cells=sitecheck.REFLOW_WIDE_REGION_CELLS)
+        self.assertEqual((items, count), ([], 2))
+        want = []
+        for width, height, state in self.WIDE:
+            off = state == 2
+            want += [("emulate", width, height), ("scripting off", off),
+                     ("load", width, height, off), ("cell", width, height),
+                     ("checks", width, height, off)]
+        self.assertEqual(log, want + [("scripting off", False), ("emulate", 320, 640)])
+        self.assertEqual(calls, [(f"{WHERE} at 1280 x 800 CSS px {S0}", 0),
+                                 (f"{WHERE} at 1280 x 800 CSS px {S2}", 2)])
+
+    def test_timing_per_cell(self):
+        # Seconds per cell, load through checks, summed over the pages, with
+        # the most a page took and that page, and the same over the record
+        # pages alone (reports and campaigns, not their section pages); a
+        # load error and a page too wide for the cell count too.
+        timing = {}
+        cells = sitecheck.REFLOW_WIDE_REGION_CELLS
+        self.run_cells(cells=cells, timing=timing, where="public/a/index.html",
+                       errors={(1280, 800, False): "net::ERR_FAILED"},
+                       clock={(1280, 800, False): 1.5, (1280, 800, True): 2.25})
+        self.run_cells(StubTools(wide={1280: 2560}), cells=cells, timing=timing,
+                       where="public/reports/b/index.html",
+                       clock={(1280, 800, False): 3.0, (1280, 800, True): 1.0})
+        self.run_cells(cells=cells, timing=timing, where="public/campaigns/c/index.html",
+                       clock={(1280, 800, False): 0.5, (1280, 800, True): 0.25})
+        self.run_cells(cells=cells, timing=timing, where="public/reports/index.html",
+                       clock={(1280, 800, False): 0.125, (1280, 800, True): 0.125})
+        self.assertEqual(timing, {
+            (1280, 800, 0): {"seconds": 5.125, "pages": 4, "most": 3.0,
+                             "page": "public/reports/b/index.html",
+                             "record_seconds": 3.5, "record_pages": 2, "record_most": 3.0,
+                             "record_page": "public/reports/b/index.html"},
+            (1280, 800, 2): {"seconds": 3.625, "pages": 4, "most": 2.25,
+                             "page": "public/a/index.html",
+                             "record_seconds": 1.25, "record_pages": 2, "record_most": 1.0,
+                             "record_page": "public/reports/b/index.html"}})
+        # Without a timing dict nothing is kept, and every cell of the
+        # default set gets its own entry.
+        timing = {}
+        self.run_cells(timing=timing)
+        self.assertEqual(list(timing), self.WANT)
 
 
 class Summary(unittest.TestCase):
@@ -298,6 +394,20 @@ class Summary(unittest.TestCase):
             f"{S0} and {S2}): regions 140, honeypots without a box 14")
         self.assertEqual(sitecheck.REFLOW_REGION_CELLS_NOT_RUN,
                          "region cells: not run (--no-region-cells)")
+
+    def test_summary_of_the_wide_cells(self):
+        # Records mode (Replikanti/interviewscam#82): the sizes and states of
+        # the cells that ran, not of the module's whole set.
+        wide = sitecheck.REFLOW_WIDE_REGION_CELLS
+        self.assertEqual(
+            sitecheck.region_cells_summary(2, 2, 17, 2, wide),
+            "region cells: 2 of 2 measured (1280 x 800 CSS px, with the script running and "
+            "with scripting off): regions 17, honeypots without a box 2")
+        with mock.patch.object(sitecheck, "REFLOW_REGION_CELLS", ((320, 640, 0),)):
+            self.assertIn("(1280 x 800 CSS px, with the script running and with scripting off)",
+                          sitecheck.region_cells_summary(1, 2, 3, 4, wide))
+        self.assertIn("(1280 x 800 CSS px, with scripting off)",
+                      sitecheck.region_cells_summary(1, 1, 0, 0, wide[1:]))
 
     def test_summary_follows_the_constants(self):
         with mock.patch.object(sitecheck, "REFLOW_REGION_CELLS", (
@@ -547,6 +657,317 @@ class Parser(unittest.TestCase):
             ["reflow", "--chrome", "c", "--no-region-cells", "public"])
         self.assertIs(args.no_region_cells, True)
         self.assertIs(args.no_reveal_cells, False)
+
+    def test_wide_region_cells_flag(self):
+        parse = sitecheck.build_parser().parse_args
+        args = parse(["reflow", "--chrome", "c", "public"])
+        self.assertIs(args.wide_region_cells, False)
+        args = parse(["reflow", "--chrome", "c", "--wide-region-cells", "public"])
+        self.assertIs(args.wide_region_cells, True)
+        self.assertIs(args.no_region_cells, False)
+        args = parse(["reflow", "--chrome", "c", "--no-region-cells", "public"])
+        self.assertIs(args.wide_region_cells, False)
+
+    def test_region_flags_exclusive(self):
+        # Both: a usage error, exit 2 (argparse), in either order.
+        for flags in (["--no-region-cells", "--wide-region-cells"],
+                      ["--wide-region-cells", "--no-region-cells"]):
+            with self.subTest(flags=flags):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), \
+                        self.assertRaises(SystemExit) as raised:
+                    sitecheck.build_parser().parse_args(["reflow", "--chrome", "c", *flags,
+                                                         "public"])
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn("not allowed with argument", err.getvalue())
+
+
+# The pinned built stylesheet, the sheet every page loads
+# (BUILT_STYLESHEET_SHA256), and what a re-pin that breaks a premise prints.
+SHEET = (ROOT / "tests" / "fixtures" / "site" / "pass-built-pins" / "public" / "css"
+         / f"site.min.{sitecheck.BUILT_STYLESHEET_SHA256['site']}.css")
+REDECIDE = ("records mode runs the region checks in the base cell and the two wide cells "
+            "only (REFLOW_WIDE_REGION_CELLS) because of this premise; re-decide its cells "
+            "(ADR-0007 part 1, Replikanti/interviewscam#82)")
+# Premise (a): the two media blocks, rule by rule as the minifier writes
+# them ((enclosing preludes, prelude, declarations)), hold only header rules
+# that shrink header boxes (gaps, font sizes, paddings, a min-height), so the
+# content column has one rule set at every width.
+MEDIA_RULES = (
+    (("@media(max-width:24rem)",), ".header-row", ("column-gap:var(--space-x2)",)),
+    (("@media(max-width:24rem)",), ".brand", ("font-size:var(--type-list)",)),
+    (("@media(max-width:24rem)",), ".cta,.pill",
+     ("min-height:2.5rem", "font-size:var(--type-label)")),
+    (("@media(max-width:24rem)",), ".cta", ("padding:0 var(--space-x3)",)),
+    (("@media(max-width:24rem)",), ".pill", ("padding:0 var(--space-x2)",)),
+    ((), "@media(max-width:24rem)", ()),
+    (("@media(max-width:21.25rem)",), ".brand", ("font-size:var(--type-label)",)),
+    (("@media(max-width:21.25rem)",), ".cta",
+     ("padding:0 var(--space-x2)", "font-size:var(--type-chip)")),
+    (("@media(max-width:21.25rem)",), ".nav", ("gap:var(--space-x1)",)),
+    (("@media(max-width:21.25rem)",), ".pill", ("padding:0 .375rem",)),
+    ((), "@media(max-width:21.25rem)", ()),
+)
+# Premise (b): every percentage is one of today's widths, (selector,
+# declaration); viewport units and every value function but var() and
+# inset() are refused by `site` already (CSS state rules (c) and (d)).
+PERCENT_DECLARATIONS = frozenset({
+    (".visually-hidden", "clip-path:inset(50%)!important"),
+    (".container", "width:100%"),
+    (".search input", "width:100%"),
+    (".intake input,.intake textarea", "width:100%"),
+    (".intake .field-check .hint", "flex:1 1 100%"),
+    (".index-meta", "flex-basis:100%"),
+})
+# Premise (c): a rule keyed on the hidden attribute only hides.
+HIDDEN_KEY = re.compile(r"(?i)\[\s*hidden\b")
+HIDDEN_DECLARATIONS = ("display:none!important",)
+# Premise (d) (review run 1 of Replikanti/interviewscam-site#55, finding 1):
+# nothing a main-content box paints or holds lands away from it at a reach
+# the record's text decides. A paint detached from its box (a shadow pushed
+# down by an offset, an outline-offset, an underline offset), a box pulled
+# out of its flow slot (a negative value; the placed properties are pinned
+# by `site`, SITE_PROPERTY_PLACES, Replikanti/interviewscam#75) or text
+# overflowing a fixed main size (a height, a flex basis in a column) meets a
+# region only in a window of widths the record's text sets, which can lie
+# between the cells (the review's band met the Reports list at 385 only). So every declaration of a property that paints outside the box
+# is today's, (selector, declaration), and so is every length token they
+# read. Their reach is at most 5 CSS px past the box (the focus ring, 3 px
+# wide at 2 px; the card shadow 1 px down with a 2 px blur; underlines 3 px
+# under the baseline, up to 2 px thick), less than one line of text, so no
+# record text lies between a paint and what it meets. No value is negative,
+# and every fixed main size is today's.
+PAINT_PROPERTIES = frozenset({"box-shadow", "text-shadow", "outline", "outline-offset",
+                              "text-decoration", "text-decoration-thickness",
+                              "text-underline-offset"})
+PAINT_DECLARATIONS = frozenset({
+    (".visually-hidden:focus,.visually-hidden:focus-visible", "text-shadow:none!important"),
+    (".visually-hidden:focus,.visually-hidden:focus-visible",
+     "text-decoration-thickness:var(--underline-thickness)!important"),
+    (".visually-hidden:focus,.visually-hidden:focus-visible",
+     "text-underline-offset:var(--underline-offset)!important"),
+    (":focus-visible", "outline:var(--focus-outline-width)solid var(--color-primary)"),
+    (":focus-visible", "outline-offset:var(--focus-outline-offset)"),
+    ("main:focus", "outline:none"),
+    ("a", "text-underline-offset:var(--underline-offset)"),
+    ("a", "text-decoration-thickness:var(--underline-thickness)"),
+    ("a:hover", "text-decoration-thickness:var(--underline-hover-thickness)"),
+    (".brand", "text-decoration:none"),
+    (".cta", "text-decoration:none"),
+    (".pill", "text-decoration:none"),
+    (".pill:hover", "text-decoration:underline"),
+    (".pill[aria-current=page]", "text-decoration:underline"),
+    (".pill[aria-current=page]", "text-decoration-thickness:var(--underline-hover-thickness)"),
+    (".card", "box-shadow:0 var(--shadow-y)var(--shadow-blur)var(--color-shadow)"),
+    (".copy", "text-decoration:underline"),
+    (".copy", "text-underline-offset:var(--underline-offset)"),
+    (".copy", "text-decoration-thickness:var(--underline-thickness)"),
+    (".copy:hover", "text-decoration-thickness:var(--underline-hover-thickness)"),
+})
+# Every token PAINT_DECLARATIONS read but the colours, with its value in the
+# top-level :root rule (the only place `site` lets a token be declared).
+PAINT_TOKENS = {"--focus-outline-offset": "2px", "--focus-outline-width": "3px",
+                "--shadow-blur": "2px", "--shadow-y": "1px",
+                "--underline-hover-thickness": "2px", "--underline-offset": "3px",
+                "--underline-thickness": "1px"}
+TOKEN_USE = re.compile(r"var\(\s*(--[\w-]+)")
+# A minus sign that starts a number, in any declaration, :root tokens included.
+# A digit before it does not make it a name: Chrome reads `0-30rem` as the two
+# values `0` and `-30rem`, and the pinned minify keeps that spelling.
+NEGATIVE = re.compile(r"(?<![A-Za-z_-])-(?=[\d.])")
+# Every fixed main size: a height, a flex basis (a height in a column) and the
+# flex directions that make one. Today's are icons, tiles, the checkbox, the
+# skip link and row items; none holds a record's text in a column.
+SIZE_PROPERTIES = frozenset({"height", "flex", "flex-basis", "flex-direction"})
+SIZE_DECLARATIONS = frozenset({
+    (".visually-hidden", "height:1px!important"),
+    (".visually-hidden:focus,.visually-hidden:focus-visible", "height:auto!important"),
+    (".brand-tile", "flex:none"),
+    (".brand-tile", "height:1.875rem"),
+    (".brand-tile .icon", "height:1.125rem"),
+    (".search-field", "flex:1 1 8rem"),
+    (".search-icon .icon", "height:1.125rem"),
+    (".button-primary", "flex:none"),
+    (".column", "flex:1 1 17.5rem"),
+    (".checklist", "flex-direction:column"),
+    (".tile", "flex:none"),
+    (".tile", "height:1.75rem"),
+    (".tile .icon,.panel-icon .icon", "height:1.125rem"),
+    (".panel-icon", "flex:none"),
+    (".steps", "flex-direction:column"),
+    (".intake .field-check input", "height:var(--target-min)"),
+    (".intake .field-check label", "flex:1 1 10rem"),
+    (".intake .field-check .hint", "flex:1 1 100%"),
+    (".artifact-list", "flex-direction:column"),
+    (".index-meta", "flex-basis:100%"),
+})
+
+
+def media_problems(css):
+    got = tuple((rule.parents, rule.prelude, tuple(rule.declarations))
+                for rule in sitecheck.css_rules(css)
+                if rule.parents or rule.prelude.startswith("@"))
+    return [] if got == MEDIA_RULES else [f"the at-rules and their rules are {got!r}"]
+
+
+def percent_problems(css):
+    return [f"{rule.prelude}{{{declaration}}}" for rule in sitecheck.css_rules(css)
+            for declaration in rule.declarations
+            if "%" in declaration and (rule.prelude, declaration) not in PERCENT_DECLARATIONS]
+
+
+def hidden_problems(css):
+    return [f"{rule.prelude}{{{';'.join(rule.declarations)}}}"
+            for rule in sitecheck.css_rules(css)
+            if HIDDEN_KEY.search(rule.prelude)
+            and tuple(rule.declarations) != HIDDEN_DECLARATIONS]
+
+
+def declared(css, properties):
+    return [(rule.prelude, declaration) for rule in sitecheck.css_rules(css)
+            for declaration in rule.declarations
+            if sitecheck.css_declaration(declaration)[0] in properties]
+
+
+def paint_problems(css):
+    """Paint declarations outside PAINT_DECLARATIONS, and every value of a
+    token they read that is not PAINT_TOKENS' (a token declared twice is
+    read twice, so either one off fails)."""
+    problems = [f"{selector}{{{declaration}}}" for selector, declaration
+                in declared(css, PAINT_PROPERTIES)
+                if (selector, declaration) not in PAINT_DECLARATIONS]
+    used = {name.lower() for _, declaration in declared(css, PAINT_PROPERTIES)
+            for name in TOKEN_USE.findall(declaration) if not name.startswith("--color-")}
+    seen = set()
+    for rule in sitecheck.css_rules(css):
+        for declaration in rule.declarations:
+            name, value = sitecheck.css_declaration(declaration)
+            if name in used:
+                seen.add(name)
+                if rule.parents or rule.prelude != ":root" or value != PAINT_TOKENS.get(name):
+                    problems.append(f"{rule.prelude}{{{declaration}}}")
+    problems += [f"{name} is not declared" for name in sorted(used - seen)]
+    return problems
+
+
+def negative_problems(css):
+    return [f"{rule.prelude}{{{declaration}}}" for rule in sitecheck.css_rules(css)
+            for declaration in rule.declarations if NEGATIVE.search(declaration)]
+
+
+def size_problems(css):
+    return [f"{selector}{{{declaration}}}" for selector, declaration
+            in declared(css, SIZE_PROPERTIES)
+            if (selector, declaration) not in SIZE_DECLARATIONS]
+
+
+class Premises(unittest.TestCase):
+    """The stylesheet premises of records mode's cells (Replikanti/
+    interviewscam#82, ADR-0007 part 1): (a) the media blocks hold only
+    header rules, (b) no percentage sizes anything but a width, (c)
+    scripting off only removes boxes, and (d) nothing paints or overflows
+    away from its box at a reach the record's text decides (paint outside a
+    box pinned at 5 CSS px at most, no negative value, fixed main sizes
+    pinned). Under (d) a cover meets only a box within 5 px of its source,
+    with no record text between, so the record's text never sets the width
+    at which it does. A re-pin that breaks one fails here by name; each is
+    also shown to refuse mutated copies of the sheet."""
+
+    REAL = SHEET.read_text(encoding="utf-8")
+
+    def test_media_blocks_hold_only_header_rules(self):
+        self.assertEqual(media_problems(self.REAL), [], REDECIDE)
+
+    def test_percent_values_are_widths_only(self):
+        self.assertEqual(percent_problems(self.REAL), [], REDECIDE)
+
+    def test_hidden_rules_only_hide(self):
+        self.assertEqual(hidden_problems(self.REAL), [], REDECIDE)
+        # The two the sheet has, so the rule reads something.
+        self.assertEqual(sum(bool(HIDDEN_KEY.search(rule.prelude))
+                             for rule in sitecheck.css_rules(self.REAL)), 2)
+
+    def test_media_blocks_refuse_a_main_rule(self):
+        # A main rule in the 24rem block, and the forms a fold would pass:
+        # upper case, a space before the colon, declarations reordered.
+        for find, replace in (
+                ("@media(max-width:24rem){", "@media(max-width:24rem){.lead{margin-top:2rem}"),
+                ("padding:0 .375rem", "PADDING:0 .375rem"),
+                (".cta{padding:0 var(--space-x2);", ".cta{padding :0 var(--space-x2);"),
+                ("min-height:2.5rem;font-size:var(--type-label)",
+                 "font-size:var(--type-label);min-height:2.5rem"),
+                ("@media(max-width:21.25rem){", "@media(min-width:60rem){.lead{margin:0}}"
+                 "@media(max-width:21.25rem){")):
+            with self.subTest(replace=replace):
+                self.assertEqual(self.REAL.count(find), 1)
+                self.assertNotEqual(media_problems(self.REAL.replace(find, replace)), [])
+
+    def test_percent_values_refuse_a_vertical_percentage(self):
+        for extra in (".lead{margin-top:-10%}", ".container{padding-top:5%}",
+                      ".bullets{flex-basis:100%}"):
+            with self.subTest(extra=extra):
+                self.assertEqual(percent_problems(self.REAL + extra), [extra])
+
+    def test_paint_stays_at_its_box(self):
+        self.assertEqual(paint_problems(self.REAL), [], REDECIDE)
+        # Every pin is in the sheet, so none is dead.
+        self.assertEqual(set(declared(self.REAL, PAINT_PROPERTIES)), PAINT_DECLARATIONS)
+
+    def test_no_negative_values(self):
+        self.assertEqual(negative_problems(self.REAL), [], REDECIDE)
+
+    def test_main_sizes_are_today_s(self):
+        self.assertEqual(size_problems(self.REAL), [], REDECIDE)
+        self.assertEqual(set(declared(self.REAL, SIZE_PROPERTIES)), SIZE_DECLARATIONS)
+
+    def test_paint_refuses_a_detached_cover(self):
+        # The review's cover (run 1 of Replikanti/interviewscam-site#55): it
+        # passes `site` and premises (a) to (c), and with four long Warning
+        # signs only the 385 x 640 cells catch it; in rem as well.
+        for extra in (".artifact-list li:first-child .artifact"
+                      "{box-shadow:0 572px 0 10px var(--color-ground)}",
+                      ".artifact-list li:first-child .artifact"
+                      "{box-shadow:0 35.75rem 0 .625rem var(--color-ground)}",
+                      ":focus-visible{outline-offset:30rem}",
+                      ".copy{text-underline-offset:30rem}",
+                      ".copy{text-decoration:underline 40rem}",
+                      ".lead{text-shadow:0 30rem red}",
+                      ".card{BOX-SHADOW:0 var(--shadow-y)var(--shadow-blur)var(--color-shadow)}"):
+            with self.subTest(extra=extra):
+                self.assertEqual(len(paint_problems(self.REAL + extra)), 1)
+        # A pinned declaration whose token moves, in place or redeclared.
+        for find, replace in (("--shadow-y:1px", "--shadow-y:572px"),
+                              ("--focus-outline-offset:2px",
+                               "--focus-outline-offset:2px;--focus-outline-offset:30rem")):
+            with self.subTest(replace=replace):
+                self.assertEqual(self.REAL.count(find), 1)
+                self.assertEqual(len(paint_problems(self.REAL.replace(find, replace))), 1)
+        self.assertEqual(paint_problems(self.REAL.replace("--underline-offset:3px;", "")),
+                         ["--underline-offset is not declared"])
+
+    def test_negative_values_refused(self):
+        for extra in (".artifact-list{margin-top:-30rem}", ".lead{margin:0 0 -.5rem}",
+                      ".bullets{letter-spacing:-1px}", "main{margin:0 0-30rem 0}",
+                      ".lead{margin:0 0-.5rem}"):
+            with self.subTest(extra=extra):
+                self.assertEqual(negative_problems(self.REAL + extra), [extra])
+        find = "--space-x3:0.75rem"
+        self.assertEqual(self.REAL.count(find), 1)
+        self.assertEqual(len(negative_problems(self.REAL.replace(find, "--space-x3:-0.75rem"))), 1)
+        self.assertEqual(len(negative_problems(self.REAL.replace(find, "--space-x3:0-0.75rem"))), 1)
+
+    def test_sizes_refuse_a_fixed_main_size(self):
+        for extra in (".artifact{height:1px}", ".artifact-list li{flex:0 0 1px}",
+                      ".bullets{flex-direction:column}", ".facts div{flex-basis:2rem}"):
+            with self.subTest(extra=extra):
+                self.assertEqual(size_problems(self.REAL + extra), [extra])
+
+    def test_hidden_rules_refuse_anything_but_hiding(self):
+        for extra in (".copy[hidden]{outline:9px solid red}",
+                      "body:has(.copy[HIDDEN]) .lead{margin-top:3rem}",
+                      ".copy[ hidden ]{display:none!important;height:0}"):
+            with self.subTest(extra=extra):
+                self.assertEqual(len(hidden_problems(self.REAL + extra)), 1)
 
 
 if __name__ == "__main__":
