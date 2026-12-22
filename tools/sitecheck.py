@@ -5936,10 +5936,13 @@ def stroke_pattern(text, reading):
     space, any separators or nothing. At the end of the name it drops with
     the space before it, the one of a voiced kana ("ガ" + U+309A folds to
     U+529B, a space and KANA_MARK), as the fold strips a space there: the
-    space that follows is the label's or the next word's. A name of nothing
-    else matches nothing, as one that folds to no text. No two GAPs
-    meet over a run of separators unless the name holds an APART of its
-    own, so the search stays linear in the text."""
+    space that follows is the label's or the next word's. It drops at the
+    end of each token of name_pattern too, and before the period of an
+    initial, where no space follows, name_pattern takes the text with that
+    space or without it. A name of nothing else matches nothing, as one
+    that folds to no text. No two GAPs meet over a run of separators unless
+    the name holds an APART of its own, so the search stays linear in the
+    text."""
     if reading == 0:
         return re.escape(text)
     classes = {" ": f"[ {KANA_MARK}]", APART: f"[{APART}{KANA_MARK}]"}
@@ -6409,7 +6412,15 @@ def name_pattern(name, reading=0):
             parts.append(r"[\W_]*" if joinable or initial(tokens[i - 1]) else r"[\W_]+")
         # Past R0 GAP may stand before an initial's period as inside a
         # token ("J" + U+20D2 + "."; fix round 2, review run 2 finding 1).
-        period = (rf"{GAP}\." if reading else r"\.") if initial(tok) else ""
+        # stroke_pattern drops the KANA_MARK at the end of an initial with
+        # the space of a voiced kana before it, and no space follows here, so
+        # the period takes the text with that space and without it
+        # (Replikanti/interviewscam#86 fix round 2). Only the stroke readings
+        # keep the marks of a name, so a stroke stands for the space too.
+        gap = GAP if reading else ""
+        if reading and re.search(f" {KANA_MARK}{APART}*$", text):
+            gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
+        period = rf"{gap}\." if initial(tok) else ""
         parts.append(stroke_pattern(text, reading) + period)
     return re.compile(f"{before}{''.join(parts)}{after}")
 

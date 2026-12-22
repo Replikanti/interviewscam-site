@@ -5894,6 +5894,21 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-kana-mark-own-end", got == ([], [], [([], None)] * 4),
     f"got (missed, labelled read as bare, a name of the mark alone in other texts) {got!r}")
+# The same end at an initial, whose period follows it and no space
+# (Replikanti/interviewscam#86 fix round 2, QA recheck): where the end that
+# drops held the space of a voiced kana, the period takes the text with
+# that space (or, in R3, a stroke) and without it; R3 missed the first and
+# main found it. An initial without such an end takes no space, as before.
+try:
+    n, one, t = "ガ\u20d2\u309a. Page", "ガ\u309a. Page", "\u20d2. Page"
+    got = ([x for name, x in ((n, "ガ" + t), (n, "力|" + t), (n, n), (one, "力. Page"), (one, "力" + t))
+            if 3 not in hits(name, "Ask " + x + " saw")],
+           [x for x in (n, "ガ" + t) if 3 not in labelled(n, x + L)],
+           hits("A. Page", "Ask A . Page"), hits("力\u3099. Page", "Ask 力 . Page"))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-kana-mark-own-initial", got == ([], [], [], []),
+    f"got (missed, labelled read as bare, a space before the period, after a kanji) {got!r}")
 # Fix round 2, review run 2 finding 2: caps_l scans each word once per way,
 # so its work is linear in the text. Counted, not timed: a str subclass
 # counts every index and slice caps_l takes of the text; a token four times
