@@ -273,7 +273,7 @@ sitecheck() { python3 -I "$CHECK_ROOT/tools/sitecheck.py" "$@"; }
 # guard_check <repo root>: no JavaScript package tooling in the build chain
 # (D3; the guard keeps the tool names out of tools/), Hugo hardening keys in
 # hugo.toml and in the effective config of the pinned Hugo, actions owned by
-# actions/ and pinned to commit SHAs, Pages off until M6.
+# actions/ and pinned to commit SHAs, no Pages deploy (ADR-0011 part 2).
 guard_check() { sitecheck guard --root "$1" --hugo "$HUGO_BIN"; }
 
 # records_check <root> <schema dir>: schema, x-defang (D8), live forms (R2),

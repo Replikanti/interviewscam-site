@@ -74,7 +74,8 @@ internal error, so a crash never reads as a finding or as a pass.
       chain (D3); the Hugo hardening keys of ADR-0001 in hugo.toml AND in the
       effective config that `hugo config` reports; no config/ directory and
       no second root config file; every action owned by actions/ and pinned
-      to a 40-hex commit SHA (ADR-0002 part 6); Pages off until M6. Only
+      to a 40-hex commit SHA (ADR-0002 part 6); this repo never deploys
+      Pages, only the records repo's deploy.yml does (ADR-0011 part 2). Only
       tools/lighthouse.sh may name the registry tools, only
       .github/workflows/lighthouse.yml may run it, and the job that does has
       no token permissions and no checkout (ADR-0003 part 2). The link
@@ -10438,6 +10439,10 @@ PINNED_ALLOWLISTS = LITERALS_PASSING_SETS + (
     "RECORDS_TOP", "RECORDS_WORKFLOWS", "RECORDS_TOP_KEYS", "RECORDS_JOB_KEYS",
     "RECORDS_STEP_KEYS", "RECORDS_JOB_STEPS", "RECORDS_NEEDS", "RECORDS_WITH",
     "RECORDS_PERMISSIONS", "RECORDS_JOB_PERMISSIONS",
+    # deploy.yml (ADR-0011 parts 1 and 2): the rights the Pages rules let its
+    # job deploy hold, and its two extra keys and its on: block, exactly.
+    "PAGES_DEPLOY_RIGHTS", "RECORDS_JOB_ENVIRONMENT", "RECORDS_CONCURRENCY",
+    "RECORDS_TRIGGERS",
     # The CSS states of the browser checks (Replikanti/interviewscam#61): the
     # closed @media preludes, value functions and refused viewport units.
     "SITE_MEDIA_PRELUDES", "SITE_VALUE_FUNCTIONS", "SITE_VIEWPORT_UNITS",
@@ -15578,7 +15583,7 @@ def cmd_literals(args):
                              "exists (L6)")
                 continue
             if top == "static" and path.suffix not in STATIC_SUFFIXES:
-                # robots.txt included (A2): M6 adds it with its own rule. A
+                # robots.txt included (A2; none ships, ADR-0011 part 6). A
                 # page under any suffix but .html, or a suffix in another
                 # case, too (M4 PR 3 fix round 9): site rule (n) refuses it in
                 # the build, because reflow loads only .html pages.
@@ -21489,6 +21494,12 @@ PAGES_RULES = [
     (re.compile(r"""(?i)(?<![\w-])['"]?id-token['"]?\s*:\s*['"]?write"""), "id-token: write"),
     (re.compile(r"(?i)(?<![\w-])write-all(?![\w-])"), "permissions: write-all"),
 ]
+# ADR-0011 part 2: the three members the job deploy of the records repo's
+# deploy.yml needs, and the only place where they pass. Every other member
+# stays refused in both repos, that job included.
+PAGES_DEPLOY_WORKFLOW = ".github/workflows/deploy.yml"
+PAGES_DEPLOY_JOB = "deploy"
+PAGES_DEPLOY_RIGHTS = ("actions/deploy-pages", "pages: write", "id-token: write")
 HUGO_PRIVACY = ("disqus", "googleAnalytics", "instagram", "vimeo", "x", "youtube")
 # Closed world for hugo.toml (fix round 2, review2 2): every key it may set,
 # with the value it has today; a missing key keeps Hugo's default. Any other
@@ -21910,7 +21921,10 @@ def guard_workflows(root, files, findings, pins_root=None, records_sha=None):
     tools/pins.env allowlists the actions; a run step may then only start
     check.sh in records mode or lighthouse.sh --records, env: is left to
     records_workflow_rules, which allows exactly one form, and those rules
-    run on top."""
+    run on top. The Pages rules fail everywhere but for PAGES_DEPLOY_RIGHTS
+    in the job deploy of the records repo's deploy.yml, as workflow_jobs
+    reads it: a comment line belongs to no job, and an unreadable jobs block
+    gives no exemption (ADR-0011 part 2)."""
     pins = action_pins(pins_root or root, findings)
     for rel in files:
         if not rel.startswith(".github/workflows/"):
@@ -21923,7 +21937,11 @@ def guard_workflows(root, files, findings, pins_root=None, records_sha=None):
         if not re.search(r"(?m)^permissions\s*:", text):
             findings.add(rel, "no top-level permissions block; the token would get "
                               "the repo default, which can include pages: write")
-        for n, line in enumerate(text.splitlines(), 1):
+        lines = text.splitlines()
+        deploy_lines = set()  # read in records mode only (the PAGES_RULES loop)
+        if rel == PAGES_DEPLOY_WORKFLOW:
+            deploy_lines = {n for n, _ in (workflow_jobs(lines) or {}).get(PAGES_DEPLOY_JOB, ())}
+        for n, line in enumerate(lines, 1):
             for match in ACTION_REF.finditer(line):
                 ref = match.group(2)
                 if not ACTION_OWNER.fullmatch(ref):
@@ -21969,9 +21987,17 @@ def guard_workflows(root, files, findings, pins_root=None, records_sha=None):
                              "escape or a complex key indicator; the guard reads "
                              "keys literally (fails closed)")
             for rule, label in PAGES_RULES:
-                if rule.search(line):
-                    findings.add(f"{rel}:{n}", f"{label}: Pages stays off until "
-                                 "M6 (#7)")
+                if not rule.search(line):
+                    continue
+                if records_sha is None:
+                    findings.add(f"{rel}:{n}", f"{label}: the public repo never deploys Pages "
+                                 "(D4, ADR-0011 part 2)")
+                elif label not in PAGES_DEPLOY_RIGHTS:
+                    findings.add(f"{rel}:{n}", f"{label}: no workflow may hold it "
+                                 "(ADR-0011 part 2)")
+                elif n not in deploy_lines:
+                    findings.add(f"{rel}:{n}", f"{label}: only the job deploy of deploy.yml "
+                                 "may hold it (ADR-0011 part 2)")
             # ADR-0003 part 2: nothing with a token or on the deploy path
             # reads what the job running the registry code could write.
             if WORKFLOW_RUN.search(line):
@@ -23250,18 +23276,17 @@ PIN_SHA = re.compile(r"[0-9a-f]{40}")
 # from the public repo at the pin, so the records repo cannot ship a
 # template, a schema, copy or config.
 RECORDS_TOP = (".git", ".github", ".gitignore", "CLAUDE.md", "README.md", "content", "schema")
-# The workflows of the records repo (ADR-0007 part 6, PR E): check on every
-# push to a PR, lighthouse.yml and links-external.yml weekly and on manual
-# start, nothing on a push to main. deploy.yml left the set in PR E: until
-# Pages goes on it only ran check.sh once more and uploaded an artifact
-# nothing read; M6 (Replikanti/interviewscam#7) adds the deploy workflow in
-# one reviewed change.
-RECORDS_WORKFLOWS = ("ci.yml", "lighthouse.yml", "links-external.yml")
+# The workflows of the records repo (ADR-0007 part 6, ADR-0011 part 1):
+# check on every push to a PR, deploy.yml on every push to main and on
+# manual start, lighthouse.yml and links-external.yml weekly and on manual
+# start.
+RECORDS_WORKFLOWS = ("ci.yml", "deploy.yml", "lighthouse.yml", "links-external.yml")
 # Workflow identity (ADR-0007 part 5, PR E): each records workflow is its
 # canonical template in RECORDS_TEMPLATE_DIR of the public checkout at the
 # pin, byte for byte, with the pin written where the template holds
 # RECORDS_FIXTURE_PIN. The compare is on bytes: the records rules below
-# hold each workflow's shape but not its triggers, schedule, timeout values
+# hold each workflow's shape but not its triggers (those of deploy.yml
+# excepted, RECORDS_TRIGGERS), schedule, timeout values
 # or comments (a pull_request trigger in lighthouse.yml, a 5-minute cron and
 # timeout-minutes: 360 each passed them), and a byte compare closes that
 # whole class with no parser to fool, CR, BOM and look-alike characters
@@ -23271,8 +23296,9 @@ RECORDS_WORKFLOWS = ("ci.yml", "lighthouse.yml", "links-external.yml")
 RECORDS_FIXTURE_PIN = "0123456789abcdef0123456789abcdef01234567"
 RECORDS_TEMPLATE_DIR = "tests/fixtures/records-repo/pass-shapes/.github/workflows"
 RECORDS_WORKFLOW_SHA256 = {
-    "ci.yml": "d6b31ac99650822dd8d65595571a1dd9334b6cfbd6c9a46f2868b47a0651fb28",
-    "lighthouse.yml": "516b500c183b96ac344bd95eeeb4b25942f5ab753b9bf509bf8bfc85e136bc45",
+    "ci.yml": "85fdc909e3d41eb550b82569e519367611b51c11c70b351782554dd7ded442bd",
+    "deploy.yml": "ba1ba63e1b2e75a56154ff17fecaeab3689481dbfe780bda2389f41650c47310",
+    "lighthouse.yml": "0e8027d89dfab669b33be3da33e07805dc3f0dffa4ca084046a82a4972b545d8",
     "links-external.yml": "e17a103d45b7098d9b87a96b390cdb8d53ceec4d15ac863679b2a9f583f5c638",
 }
 # The run steps of a records repo workflow: check.sh in records mode, from
@@ -23288,7 +23314,9 @@ RECORDS_LIGHTHOUSE_JOB = "lighthouse"
 # Closed key sets of a records repo workflow. Not in them, on purpose: if:
 # and continue-on-error (a skipped or tolerated job reports success to a
 # required check), strategy (a matrix), env and defaults (EXEC_KEYS), and
-# any key GitHub may add later.
+# any key GitHub may add later. deploy.yml alone holds two keys more:
+# concurrency (RECORDS_CONCURRENCY) and, in its job deploy, environment
+# (RECORDS_JOB_ENVIRONMENT).
 RECORDS_TOP_KEYS = ("name", "on", "permissions", "jobs")
 RECORDS_JOB_KEYS = ("runs-on", "timeout-minutes", "permissions", "needs", "steps")
 RECORDS_STEP_KEYS = ("name", "uses", "with", "shell", "env", "run")
@@ -23303,6 +23331,9 @@ RECORDS_RUNNER = "ubuntu-24.04"
 # reviewed PR that changes this table.
 RECORDS_JOB_STEPS = {
     "ci.yml check": ("checkout records", "checkout site", "check.sh"),
+    "deploy.yml build": ("checkout records", "checkout site", "check.sh",
+                         "upload-pages-artifact"),
+    "deploy.yml deploy": ("deploy-pages",),
     "lighthouse.yml build": ("checkout records", "checkout site", "check.sh",
                              "upload-artifact"),
     "lighthouse.yml lighthouse": ("download-artifact", "lighthouse.sh"),
@@ -23312,7 +23343,9 @@ RECORDS_JOB_STEPS = {
 # The whole needs: graph of the records workflows. When a needed job fails
 # or is skipped, GitHub skips the job that needs it, and branch protection
 # takes a skipped required check as a pass, so no other job may need one.
-RECORDS_NEEDS = {"lighthouse.yml lighthouse": "build"}
+# The job deploy needs build, so a tree that fails a check is never
+# published (ADR-0011 part 1).
+RECORDS_NEEDS = {"deploy.yml deploy": "build", "lighthouse.yml lighthouse": "build"}
 # The exact with: of every uses: step of the records workflows besides the
 # two checkouts (records_checkout pins those), keyed by step kind
 # (records_step_kind); a literal block (`path: |`) is the tuple of its
@@ -23322,20 +23355,44 @@ RECORDS_NEEDS = {"lighthouse.yml lighthouse": "build"}
 # include-hidden-files: true, say .records-site/ with the real
 # retired_slugs) would reach the job lighthouse, which runs the registry
 # code with network access (ADR-0003 part 2). The download takes that one
-# artifact into the job's work directory.
+# artifact into the job's work directory. The Pages upload of deploy.yml
+# takes the checked build and nothing else, and deploy-pages takes no input
+# at all (None: no with: key), so it publishes the one artifact of its own
+# run under the default name (ADR-0011 part 1).
 RECORDS_WITH = {
     "upload-artifact": {"name": "built-site", "path": ("site/public", "site/tools"),
                         "if-no-files-found": "error", "retention-days": "1"},
     "download-artifact": {"name": "built-site"},
+    "upload-pages-artifact": {"path": "site/public"},
+    "deploy-pages": None,
 }
 # The exact permissions: of every records workflow (the job token reads the
-# repo, nothing else), and of each job: only the job lighthouse of
-# lighthouse.yml holds one, `permissions: {}` (no token permission where
-# the registry code runs); every other job takes the workflow's. A job-level
-# contents: write or actions: write would hand a write token to every step
-# of the job.
+# repo, nothing else), and of each job: the job lighthouse of
+# lighthouse.yml holds `permissions: {}` (no token permission where the
+# registry code runs) and the job deploy of deploy.yml exactly the two
+# rights deploy-pages needs (a dict: a block mapping, read like the
+# workflow's; ADR-0011 part 2); every other job takes the workflow's. A
+# job-level contents: write or actions: write would hand a write token to
+# every step of the job.
 RECORDS_PERMISSIONS = {"contents": "read"}
-RECORDS_JOB_PERMISSIONS = {"lighthouse.yml lighthouse": "{}"}
+RECORDS_JOB_PERMISSIONS = {"lighthouse.yml lighthouse": "{}",
+                           "deploy.yml deploy": {"pages": "write", "id-token": "write"}}
+# The one job that may hold environment:, with its exact plain value. The
+# environment github-pages carries the main-only branch policy (ADR-0011
+# part 5), so a job that names no environment, or another one, would deploy
+# past it.
+RECORDS_JOB_ENVIRONMENT = {"deploy.yml deploy": "github-pages"}
+# The one workflow that may hold a top-level concurrency:, exactly (ADR-0011
+# part 1): one group, so two deploys never run side by side, and no
+# cancelling, so no deploy stops midway.
+RECORDS_CONCURRENCY = {"deploy.yml": {"group": "pages", "cancel-in-progress": "false"}}
+# The exact on: block of deploy.yml, line by line without blank lines and
+# comments (ADR-0011 part 1). The byte compare cannot hold it: a mistaken
+# edit of the template changes the template too. A further trigger or branch
+# would start the deploy on a tree that is not main; a filter or a missing
+# push would leave a merged removal public.
+RECORDS_TRIGGERS = {"deploy.yml": ("on:", "  push:", "    branches: [main]",
+                                   "  workflow_dispatch:")}
 # The one env: a records workflow may hold, on a check.sh step outside the
 # job lighthouse: the job token for the pin rule's two API reads (check.sh
 # unsets it right after the pin step).
@@ -23694,20 +23751,55 @@ def records_workflow_rules(rel, text, sha, findings):
     step kinds in order and its canonical needs: (RECORDS_JOB_STEPS,
     RECORDS_NEEDS), every uses: step other than a checkout takes exactly its
     RECORDS_WITH, the workflow and each job hold exactly their permissions
-    (RECORDS_PERMISSIONS, RECORDS_JOB_PERMISSIONS), and no ${{ }}
-    expression stands outside its canonical place."""
+    (RECORDS_PERMISSIONS, RECORDS_JOB_PERMISSIONS), only deploy.yml holds
+    a concurrency: and only its job deploy an environment:, both exactly
+    (RECORDS_CONCURRENCY, RECORDS_JOB_ENVIRONMENT, ADR-0011), the on: of
+    deploy.yml is exactly RECORDS_TRIGGERS, and no
+    ${{ }} expression stands outside its canonical place."""
     lines = workflow_lines(text)
     lighthouse_file = rel == LIGHTHOUSE_WORKFLOW
     name = rel.rsplit("/", 1)[-1]
+    want_concurrency = RECORDS_CONCURRENCY.get(name)
+    top_keys = RECORDS_TOP_KEYS + (("concurrency",) if want_concurrency else ())
     for i, line in enumerate(lines):
         parsed = yaml_line(line)
         if parsed and parsed[0] == 0 and not parsed[2] and isinstance(parsed[3], str) \
-                and parsed[3] not in RECORDS_TOP_KEYS:
-            findings.add(f"{rel}:{i + 1}", f"top-level key {json.dumps(parsed[3])}: a records "
-                         f"workflow holds only {', '.join(RECORDS_TOP_KEYS)} ({RECORDS_WHY})")
-    tops = [i for i, line in enumerate(lines)
-            if (parsed := yaml_line(line)) and parsed[0] == 0 and not parsed[2]
-            and parsed[3] == "permissions"]
+                and parsed[3] not in top_keys:
+            findings.add(f"{rel}:{i + 1}", f"top-level key {json.dumps(parsed[3])}: this records "
+                         f"workflow holds only {', '.join(top_keys)} ({RECORDS_WHY})")
+
+    def top_level(key):
+        return [i for i, line in enumerate(lines)
+                if (parsed := yaml_line(line)) and parsed[0] == 0 and not parsed[2]
+                and parsed[3] == key]
+
+    if want_concurrency:
+        tops = top_level("concurrency")
+        got = (records_mapping(lines, tops[0], len(lines), findings, rel, "concurrency:")
+               if len(tops) == 1 else None)
+        if got != want_concurrency:
+            shown = "; ".join(f"{k}: {v}" for k, v in want_concurrency.items())
+            findings.add(f"{rel}:{tops[0] + 1}" if tops else rel, f"concurrency: of {name} must "
+                         f"be exactly `{shown}`, one block at the top level (two deploys at once "
+                         "can finish in the wrong order and undo a removal, and a cancelled one "
+                         "stops midway; ADR-0011 part 1)")
+    want_on = RECORDS_TRIGGERS.get(name)
+    if want_on:
+        tops, got = top_level("on"), []
+        for line in lines[tops[0]:] if len(tops) == 1 else ():
+            parsed = yaml_line(line)
+            if parsed is None:
+                continue
+            if got and parsed[0] == 0:
+                break
+            got.append(YAML_COMMENT.sub("", line).rstrip(" "))
+        if tuple(got) != want_on:
+            findings.add(f"{rel}:{tops[0] + 1}" if tops else rel, f"on: of {name} must be "
+                         "exactly `push` to `branches: [main]` and `workflow_dispatch`, one "
+                         "block at the top level written as in the template (another trigger or "
+                         "branch would deploy a tree that is not main, a filter or a missing "
+                         "push would leave a merged removal public; ADR-0011 part 1)")
+    tops = top_level("permissions")
     perms = (records_mapping(lines, tops[0], len(lines), findings, rel, "permissions:")
              if len(tops) == 1 else None)
     if perms != RECORDS_PERMISSIONS:
@@ -23745,26 +23837,43 @@ def records_workflow_rules(rel, text, sha, findings):
         if ("needs" in keys) != (want_needs is not None) or needs != want_needs:
             got = keys["needs"][1].strip() if "needs" in keys else "missing"
             findings.add(f"{rel}: job {job}", f"needs: {json.dumps(got)}; in the records "
-                         "workflows only the job lighthouse of lighthouse.yml needs a job, "
+                         "workflows only the job lighthouse of lighthouse.yml and the job "
+                         "deploy of deploy.yml need a job, each "
                          "exactly build (when a needed job fails or is skipped, GitHub skips "
                          "the job, and branch protection takes a skipped required check as a "
                          f"pass; {RECORDS_WHY})")
+        want_env = RECORDS_JOB_ENVIRONMENT.get(f"{name} {job}")
+        job_keys = RECORDS_JOB_KEYS + (("environment",) if want_env else ())
         for key, (i, value) in keys.items():
-            if key not in RECORDS_JOB_KEYS:
-                findings.add(f"{rel}:{i + 1}", f"job key {json.dumps(key)}: a records job "
-                             f"holds only {', '.join(RECORDS_JOB_KEYS)} (no if: or "
+            if key not in job_keys:
+                findings.add(f"{rel}:{i + 1}", f"job key {json.dumps(key)}: this records job "
+                             f"holds only {', '.join(job_keys)} (no if: or "
                              "continue-on-error, which report a skipped or failed check as "
                              f"success; {RECORDS_WHY})")
+        if want_env:
+            # Compared as written, only the spaces around it dropped (as
+            # YAML does): no quotes, no mapping, no other white space.
+            got = keys["environment"][1].strip(" ") if "environment" in keys else None
+            if got != want_env:
+                shown = "missing" if got is None else json.dumps(got) if got else "a block mapping"
+                findings.add(f"{rel}: job {job}", f"environment: {shown}; this job holds exactly "
+                             f"`environment: {want_env}`, the one that carries the main-only "
+                             "branch policy (ADR-0011 part 2)")
         want_perms = RECORDS_JOB_PERMISSIONS.get(f"{name} {job}")
-        perms = (YAML_COMMENT.sub("", keys["permissions"][1]).strip()
-                 if "permissions" in keys else None)
+        written = (YAML_COMMENT.sub("", keys["permissions"][1]).strip()
+                   if "permissions" in keys else None)
+        perms = written
+        if isinstance(want_perms, dict) and "permissions" in keys:
+            perms = records_mapping(lines, keys["permissions"][0], body[-1][0], findings, rel,
+                                    f"permissions: of the job {job}")
         if perms != want_perms:
-            shown = "missing" if perms is None else perms or "a block mapping"
+            shown = "missing" if written is None else written or "a block mapping"
             findings.add(f"{rel}: job {job}", f"job-level permissions: {shown}; in the "
-                         "records workflows only the job lighthouse of lighthouse.yml holds "
-                         "one, exactly `permissions: {}`, and every other job takes the "
-                         "workflow's contents: read (a job-level write permission hands a "
-                         f"write token to every step of the job; {RECORDS_WHY})")
+                         "records workflows the job lighthouse of lighthouse.yml holds "
+                         "exactly `permissions: {}`, the job deploy of deploy.yml exactly the "
+                         "block `pages: write`, `id-token: write`, and every other job takes "
+                         "the workflow's contents: read (a job-level write permission hands a "
+                         f"write token to every step of the job; {RECORDS_WHY}, ADR-0011 part 2)")
         runner = scalar_of(keys["runs-on"][1]) if "runs-on" in keys else None
         if runner != RECORDS_RUNNER:
             findings.add(f"{rel}: job {job}", f"runs-on must be exactly {RECORDS_RUNNER}, a "
@@ -23820,7 +23929,13 @@ def records_workflow_rules(rel, text, sha, findings):
                              f"({RECORDS_WHY})")
             kinds.append(records_step_kind(skeys, run, uses, checkout))
             want_with = RECORDS_WITH.get(kinds[-1])
-            if want_with is not None:
+            if kinds[-1] in RECORDS_WITH and want_with is None:
+                if "with" in skeys:
+                    findings.add(f"{rel}:{skeys['with'][0] + 1}", f"with: on {kinds[-1]}: the step "
+                                 "takes no input (another artifact, a token or a preview would "
+                                 "publish something else than the build this run checked; "
+                                 "ADR-0011 part 1)")
+            elif want_with is not None:
                 values = (records_mapping(lines, skeys["with"][0], step[1], findings, rel,
                                           f"with: of {kinds[-1]}")
                           if "with" in skeys else None)

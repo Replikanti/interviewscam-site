@@ -61,7 +61,7 @@ Seven parts. Each has its own reason and rejected alternatives.
 - A committed lockfile. The guard's file rule rejects lockfiles by name, D3 forbids generating one on a developer machine, and generating one in CI needs a dispatch workflow that only works once it is on `main`.
 - The exact top-level version alone. Every transitive dependency floats on every run.
 - A container image with Lighthouse. The Lighthouse project publishes none, so a third-party publisher would become the trust root.
-- The PageSpeed Insights API. It needs a public URL while Pages is off until M6, and it is a third-party service.
+- The PageSpeed Insights API. It needs a public URL while Pages is off until M6, and it is a third-party service. *[ADR-0011](0011-launch.md) part 3 uses it once, at launch, as evidence on the real record pages; it is still not a gate.*
 
 ### 2. Isolation: the registry code runs in its own job whose `GITHUB_TOKEN` has no permissions and that sees only the built site and the check scripts
 
@@ -115,7 +115,7 @@ The workflow runs on pull requests that touch `layouts/**`, `assets/**`, `static
 
 *Amended by ADR-0004 part 10: PR 4 adds `tests/fixtures/records/pass-fixture-site/**` to the PR path filter, because that fixture set changes the five audited fixture pages. The production record sections stay outside the filter.*
 
-**Weak point:** a record-only PR is measured only after merge, by the push run on `main`. After M6 that is after the deploy. Template and CSS changes, the plausible way to break a score, always run before merge.
+**Weak point:** a record-only PR is measured only after merge, by the push run on `main`. After M6 that is after the deploy. *Amended by [ADR-0011](0011-launch.md) part 3: every private PR gets a manual `lighthouse.yml` run on its head before it merges.* Template and CSS changes, the plausible way to break a score, always run before merge.
 
 **Rejected:**
 
@@ -308,7 +308,7 @@ The `lighthouse` job uses the Node.js and Google Chrome that ship with the `ubun
 
 - Upgrading Lighthouse is a PR: bump the version and the cooldown date, let CI print the digest and the resolved tree, check the printed list against the expected set of packages (names and versions only, not code), and pin the digest. Between pins nothing changes.
 - A runner image change can fail the digest or move a score by a point or two. Both are loud, and the fix is a re-pin PR or a threshold-neutral re-run.
-- No workflow may restore an Actions cache. M6 (#7) must keep it that way when it adds the deploy job.
+- No workflow may restore an Actions cache. M6 (#7) must keep it that way when it adds the deploy job. *Kept by [ADR-0011](0011-launch.md): `deploy.yml` builds its own artifact in its own run, downloads none and restores no cache.*
 - `tools/lighthouse.sh` is the only file that may name the registry tools, and only `lighthouse.yml` may run it. The guard enforces both (PR 2).
 - `lighthouse` is not a required check, so it blocks merges only by the agent rule in part 4. A record-only PR is measured after merge.
 - `check.sh` has a second CI-only step (reflow). Local greens cover neither HTML validity nor reflow, and the final line says so.

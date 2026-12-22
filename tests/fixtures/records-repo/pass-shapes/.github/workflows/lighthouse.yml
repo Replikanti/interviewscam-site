@@ -6,11 +6,13 @@ name: lighthouse
 # checkout, and it sees only the artifact of `build` (public/ and tools/ of
 # the public checkout).
 #
-# Not a required check (ADR-0003 part 4). Weekly and on manual start, not
-# on every push to main (ADR-0007 part 6): Pages is off until M6, and the
-# records grow one PR at a time, so a budget breach shows up gradually.
-# The job build also re-checks main's records weekly. No concurrency
-# group: a dispatch never cancels the weekly run.
+# Not a required check (ADR-0003 part 4). Weekly, and started by hand on
+# the head of every private PR before it merges (ADR-0011 part 3): a
+# merge to main publishes the site, so a breach has to show before the
+# merge, not after it. It never runs next to the publishing jobs, because
+# the job `lighthouse` could replace an artifact of its own run (ADR-0003
+# part 2). The job build also re-checks main's records weekly. No
+# concurrency group: a dispatch never cancels the weekly run.
 on:
   schedule:
     # Mondays 07:47 UTC, 90 minutes after links-external (06:17, at most

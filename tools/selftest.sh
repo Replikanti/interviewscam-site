@@ -6828,13 +6828,17 @@ PY
 # guard_templates_runner <sitecheck.py> <records-repo fixtures> (ADR-0007
 # part 5, Replikanti/interviewscam#38 PR E): guard_records_templates on a
 # temporary root per case, which must give exactly the case's findings.
-# The template directory holds the three real templates (pass-real), one
+# The template directory holds the four real templates (pass-real), one
 # of them with one byte appended (fail-byte-*), an unpinned extra.yml, the
-# retired deploy.yml template of PR C byte for byte (fail-retired-deploy,
-# tests/fixtures/records-repo/retired-deploy.yml, held to its old SHA-256
-# here so it cannot drift), a symlink in place of a template, or lacks one
-# template (fail-missing-*); a root without the template directory (the
-# guard fixtures) gives no finding. One ok/FAIL line per case.
+# retired deploy.yml template of PR C byte for byte in place of today's
+# (fail-retired-deploy, tests/fixtures/records-repo/retired-deploy.yml,
+# held to its old SHA-256 here so it cannot drift), a symlink in place of a
+# template, or lacks one template (fail-missing-*); a root without the
+# template directory (the guard fixtures) gives no finding. The case
+# public-deploy-template (ADR-0011 part 2) runs guard_workflows on the real
+# deploy.yml template as the public repo's own workflow: exactly three
+# Pages findings, one per member the records repo's job deploy may hold,
+# and none in records mode. One ok/FAIL line per case.
 guard_templates_runner() {
   python3 -I -B - "$@" <<'PY'
 import hashlib
@@ -6885,7 +6889,7 @@ def tree(tmp, edit):
 
 cases = {"pass-real": ("real", set()), "pass-no-template-dir": ("no-dir", set()),
          "fail-unpinned-extra": ("extra extra.yml", {(f"{D}/extra.yml", UNPINNED)}),
-         "fail-retired-deploy": ("retired deploy.yml", {(f"{D}/deploy.yml", UNPINNED)}),
+         "fail-retired-deploy": ("retired deploy.yml", {(f"{D}/deploy.yml", MISMATCH)}),
          "fail-symlink-ci": ("symlink ci.yml", {(f"{D}/ci.yml", NOT_FILE)})}
 for name in sitecheck.RECORDS_WORKFLOWS:
     stem = name.removesuffix(".yml")
@@ -6906,6 +6910,25 @@ for case, (edit, want) in cases.items():
         print(f"ok   guard-records-templates/{case} ({len(want)} finding(s))")
     else:
         print(f"FAIL guard-records-templates/{case}: {findings.items}")
+RIGHTS = ("actions/deploy-pages", "id-token: write", "pages: write")
+seen = {}
+for mode, sha in (("public", None), ("records", sitecheck.RECORDS_FIXTURE_PIN)):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / ".github" / "workflows" / "deploy.yml"
+        path.parent.mkdir(parents=True)
+        shutil.copyfile(real / "deploy.yml", path)
+        findings = sitecheck.Findings()
+        sitecheck.guard_workflows(Path(tmp), [".github/workflows/deploy.yml"], findings,
+                                  pins_root=real.parents[5], records_sha=sha)
+    seen[mode] = findings.items
+pages = sorted(item.split(": ", 2)[2].removesuffix(
+    ": the public repo never deploys Pages (D4, ADR-0011 part 2)")
+    for item in seen["public"] if "the public repo never deploys Pages" in item)
+if pages == list(RIGHTS) and seen["records"] == []:
+    print("ok   guard-records-templates/public-deploy-template (3 Pages finding(s) in the public "
+          "repo, 0 findings in records mode)")
+else:
+    print(f"FAIL guard-records-templates/public-deploy-template: {seen}")
 print(f"ok   guard-records-templates/table ({len(cases)} cases)")
 PY
 }
@@ -7556,8 +7579,8 @@ domains = ["records-mode-selftest[.]example"]
   ok=0
   [[ $rc -eq 0 ]] && grep -qx "RECORDS LOCAL PASS on ${sha:0:12}, HTML validation and reflow not run (CI only)" "$out" \
     && grep -q '^records checked: 0 ' "$out" && grep -q '^pin checked: ' "$out" \
-    && grep -q '^records-repo checked: .* 0 records, 3 workflows (3 identical to the templates)' "$out" && ok=1
-  e2e_report e2e-empty "$ok" "exit $rc, records checked: 0, 3 workflows identical to the templates, RECORDS LOCAL PASS on ${sha:0:12}"
+    && grep -q '^records-repo checked: .* 0 records, 4 workflows (4 identical to the templates)' "$out" && ok=1
+  e2e_report e2e-empty "$ok" "exit $rc, records checked: 0, 4 workflows identical to the templates, RECORDS LOCAL PASS on ${sha:0:12}"
 
   # e2e: one record, the canonical workflows at the pin, the policy. The
   # policy retires a slug made up here (no file of the copy holds it), the
@@ -7576,9 +7599,9 @@ domains = ["records-mode-selftest[.]example"]
   ok=0
   [[ $rc -eq 0 ]] && grep -qx "RECORDS LOCAL PASS on ${sha:0:12}, HTML validation and reflow not run (CI only)" "$out" \
     && grep -q '^records checked: 1 (reports 1, campaigns 0)' "$out" \
-    && grep -q '^records-repo checked: .* 1 records, 3 workflows (3 identical to the templates)' "$out" \
+    && grep -q '^records-repo checked: .* 1 records, 4 workflows (4 identical to the templates)' "$out" \
     && grep -q '^render checked: 1 records' "$out" && [[ -f "$root/public/reports/records-mode-selftest-name/index.html" ]] && ok=1
-  e2e_report e2e "$ok" "exit $rc, 1 record built and checked, 3 workflows identical to the templates, RECORDS LOCAL PASS"
+  e2e_report e2e "$ok" "exit $rc, 1 record built and checked, 4 workflows identical to the templates, RECORDS LOCAL PASS"
 
   # no-records-copy (fix round 2 of interviewscam-site#12): a passing run
   # leaves no copy of the records repo where an artifact upload could take
