@@ -4794,6 +4794,7 @@ import re
 import sys
 import tempfile
 import traceback
+import types
 import unicodedata
 from pathlib import Path
 
@@ -5645,6 +5646,54 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {got!r}")
+# The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
+# of BLANKS draws as a blank and is no whitespace, so between two words of a
+# phrase it reads as a space and inside a word as nothing. verdict-blanks:
+# per blank and phrase, the blank for each space, doubled in upper case after
+# "x" + blank, between spaces, before U+200B and between all characters, and
+# no hit after a glued "x"; the two literal sets; separators that are no
+# blank and the forged U+E004 stay unread; both of two overlapping phrases;
+# and no two quantifiers next to each other in a pattern (linear cost).
+# verdict-page-* and verdict-record-*: one row per blank and rule, through
+# the rule's own function and every kind of text it reads.
+PHRASES = ("verified scam", "confirmed scam", "is a scam", "scam company", "fraudulent company")
+BLANKS = (*FILLERS, 0x2800)
+try:
+    vp = sc.verdict_phrases
+    bad = [f"U+{cp:04X} {p!r} {i}" for cp in BLANKS for b in (chr(cp),) for p in PHRASES
+           for i, ok in enumerate((
+               vp("This " + p.replace(" ", b)) == {p}, vp("x" + b + p.upper().replace(" ", b * 2) + b) == {p},
+               vp(p.replace(" ", " " + b + " ")) == {p}, vp(p.replace(" ", b + "\u200b")) == {p},
+               vp(b.join(p)) == {p}, vp("x" + p.replace(" ", b)) == set())) if not ok]
+    got = (bad, sorted(sc.BLANKS_AS_APART) == sorted(BLANKS), sc.VERDICT_PHRASES == PHRASES,
+           [vp("verified" + c + "scam") for c in ("", "\u200b", "-", "\ue004", "x")],
+           [vp(t) for t in ("", " ", *map(chr, BLANKS))], sorted(vp("this is a scam company")),
+           [p for p, r in sc.verdict_patterns().items() if re.search("[*+]" + sc.APART + r"\*|\*\[", r.pattern)])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("verdict-blanks", got == ([], True, True, [set()] * 5, [set()] * 7, ["is a scam", "scam company"], []),
+    f"got {got!r}")
+for cp in BLANKS:
+    b, q = chr(cp), "".join(f"%{x:02X}" for x in chr(cp).encode())
+    try:
+        got = [len(sc.verdict_page_problems(sc.parse_render_page(
+            f"<!doctype html><html><body><main>{body}</main></body></html>"))) for body in (
+                f"<p>This is verified{b}scam</p>", f"<p>This is <b>verified</b>&#{cp};<i>scam</i></p>",
+                f"<p title='verified{b}scam'>x</p>", f"<a href='/?q=verified{q}scam'>x</a>",
+                f"<details><summary>x</summary>verified{b}scam</details>",
+                f"<script type=application/ld+json>{{\"name\": \"verified\\u{cp:04x}scam\"}}</script>",
+                "<p>This is verifiedscam</p>")]
+    except Exception as exc:  # noqa: BLE001
+        got = repr(exc)
+    row(f"verdict-page-{cp:04x}", got == [1] * 6 + [0], f"got {got!r}")
+    try:
+        got = [len(sc.verdict_problems(types.SimpleNamespace(
+            data={"params": {"summary": summary}}, body=body, artifacts=[]))) for summary, body in (
+                (f"verified{b}scam", ""), ("", f"This **is a**{b}scam."), ("", f"verified&#{cp};scam"),
+                ("", f"<b>verified</b>&#x{cp:x};scam"), (f"is{b}a scam", f"scam{b}company"), ("verifiedscam", "xis a scam"))]
+    except Exception as exc:  # noqa: BLE001
+        got = repr(exc)
+    row(f"verdict-record-{cp:04x}", got == [1, 1, 1, 1, 2, 0], f"got {got!r}")
 # Fix round 1, review run 1 finding 3 (a gap on the base too): an invisible
 # that is no filler (U+200B, U+00AD, U+2060) draws no gap, and the readings
 # drop it, so inside a word of capitals caps_l steps over it: "Ml" + x +
