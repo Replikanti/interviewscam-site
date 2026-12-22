@@ -1442,6 +1442,20 @@ class View(unittest.TestCase):
         self.assertIn(PIXELS, items[0])
         self.assertEqual((tools.clips[0]["y"], tools.clips[0]["height"]), (11, 639))
 
+    def test_view_read_for_every_slice(self):
+        # Two slices, y 0 to 640 and y 360 to 1000: the view holds the first
+        # alone, so each of the three reads reports the second and its pair,
+        # which differs here, is not compared.
+        tools = FakeTools(shots=[SHOWN, SHOWN, png(pixel=BLACK), png(pixel=WHITE), STRIPES,
+                                 SHOWN, png(), SHOWN] + differing_shots(),
+                          region={"height": 1000})
+        items = run(tools)
+        self.assertEqual(tools.calls.count(SHOT), 16)
+        self.assertEqual(len(items), 3, items)
+        for (_, phase), item in zip(self.PHASES, items):
+            self.assertIn(f"(isolation) {phase} of ", item)
+            self.assertIn("(x 0 to 40, y 360 to 1000 of the page) " + self.OUTSIDE, item)
+
     def test_view_region_left_of_the_page(self):
         # The clip starts at the page's edge and keeps the region's width, so
         # it reaches past the viewport: a finding, which no template meets.

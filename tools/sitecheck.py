@@ -18251,10 +18251,11 @@ def reflow_view_finding(extra, inner, phase, what):
     ([x, y, width, height] in page coordinates), or None when the captured
     slice inner (whole pixels, page coordinates) lies wholly inside it. Edges
     are inclusive and there is no tolerance: outside the visual viewport
-    Chrome can leave an old raster tile in a capture (every deviating
-    capture of Replikanti/interviewscam#76 lay wholly there), and an old
-    second capture would equal the first and hide a cover. A read of another
-    shape fails closed (Replikanti/interviewscam#77)."""
+    Chrome can leave an old raster tile in a capture (the pixel rows that
+    deviated in the captures of Replikanti/interviewscam#76 lay wholly
+    there), and an old second capture would equal the first and hide a
+    cover. So a slice that reaches outside only in part is refused too. A
+    read of another shape fails closed (Replikanti/interviewscam#77)."""
     view = extra.get("view")
     if not (isinstance(view, list) and len(view) == 4
             and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in view)):
