@@ -5899,8 +5899,11 @@ def stroke_pattern(text, reading):
     of the name matches it, the mark of a voiced kana (the skeleton reads
     "ガ" as U+529B and a space). An APART of the name matches it too. A
     KANA_MARK of the name itself, with the rest of its run, stands for a
-    space, any separators or nothing, and at the end of the name for
-    nothing, because the label or the next word follows there. No two GAPs
+    space, any separators or nothing. At the end of the name it drops with
+    the space before it, the one of a voiced kana ("ガ" + U+309A folds to
+    U+529B, a space and KANA_MARK), as the fold strips a space there: the
+    space that follows is the label's or the next word's. A name of nothing
+    else matches nothing, as one that folds to no text. No two GAPs
     meet over a run of separators unless the name holds an APART of its
     own, so the search stays linear in the text."""
     if reading == 0:
@@ -5911,7 +5914,10 @@ def stroke_pattern(text, reading):
         stroke, space = f"(?:[i{STROKES}]|l(?!l))", f" {STROKES}"
         classes |= {"i": f"[i{STROKES}]", "l": f"[l{STROKES}]", STROKE: stroke,
                     STROKE_CJK: stroke, " ": f"[{space}{KANA_MARK}]"}
-    own = re.split(f"{KANA_MARK}{APART}*", re.sub(f"{KANA_MARK}{APART}*$", "", text))
+    text = re.sub(f"(?: ?{KANA_MARK}{APART}*)+$", "", text)
+    if not text:
+        return NEVER.pattern
+    own = re.split(f"{KANA_MARK}{APART}*", text)
     return f"{GAP}(?:[{space}]{GAP})?".join(
         GAP.join(classes.get(c) or re.escape(c) for c in part) for part in own)
 
@@ -5934,8 +5940,9 @@ def label_pattern(reading):
     right after a name does not hide the label from the readings that
     also find the name there (Replikanti/interviewscam#56 fix round 1).
     KANA_MARK is such a separator too, but never the space before the
-    label, so a label glued to the mark stays bare
-    (Replikanti/interviewscam#86)."""
+    label, so a label glued to the mark stays bare, except after a voiced
+    kana, whose own space in the fold stands before the mark and reads as
+    the label's (Replikanti/interviewscam#86)."""
     return re.compile((f"{GAP}(?!{KANA_MARK})" if reading else "")
                       + stroke_pattern(" " + name_fold(PERSONA_LABEL, reading, drawn=True),
                                        reading))

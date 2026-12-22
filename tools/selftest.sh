@@ -5823,6 +5823,26 @@ row("name-kana-mark-pattern", got == want,
     f"got (label after a space, glued label, found there, forged, run, between spaces, one side only, initial, "
     f"name with the mark: voiced, itself, separator, stroke, labelled, labelled without the mark, at its "
     f"end, in a run, name with a separator) {got!r}")
+# A name that ends in a voiced kana (or an iteration mark, a space in the
+# fold) and one more sound mark folds to a space and KANA_MARK at its end,
+# and both drop there (Replikanti/interviewscam#86 fix round 1, review
+# finding 1): with the space kept the name took the next word's or the
+# label's own space, so R3 and R5 missed it where main found it, and R3
+# read the labelled name as bare. A name that folds to such an end alone
+# matches nothing past R0 (finding 2: the empty pattern matched any text).
+try:
+    m, h = "\u3099", "\u309a"
+    ends = ("ガが" + m, "ゴトゴ" + m, "ミガ" + h, "ミゴ\uff9e", "ミゴ\uff9f", "みすゞ" + m, "ミゝ" + h, "ミ" + h + "ゝ" + h)
+    missed = [ascii(n) for n in ends for text in ("Ask " + n[:-1] + " saw", "Ask " + n[:-1], "Ask " + n + " saw")
+              if 3 not in hits(n, text) or sc.r5_reading(sc.r5_patterns(n), text) is None]
+    bare = [ascii(n) for n in ends for text in (n + L, n[:-1] + L) if 3 not in labelled(n, text)]
+    nothing = [(hits(n, t), sc.r5_reading(sc.r5_patterns(n), t)) for n in ("ゝ" + h, "ゝ" + h + "ゝ" + h)
+               for t in ("Any text here", "")]
+    got = (missed, bare, nothing)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-kana-mark-own-end", got == ([], [], [([], None)] * 4),
+    f"got (missed, labelled read as bare, a name of the mark alone in other texts) {got!r}")
 # Fix round 2, review run 2 finding 2: caps_l scans each word once per way,
 # so its work is linear in the text. Counted, not timed: a str subclass
 # counts every index and slice caps_l takes of the text; a token four times
