@@ -1165,16 +1165,28 @@ PY
 # exit and its signal handlers. The calls get TMPDIR inside cr_tmp, so the
 # copy a killed row leaves goes with it (watchdog-kills-hang finds it
 # there). The numbers (also ADR-0008 Numbers, "case-runner
-# watchdog"): 60 s is about 29 times the slowest healthy call measured
-# (2.07 s, 12 calls in heavy.slice); below about 10 s a loaded machine
-# could fail a healthy call as a hang, above 220 s a hang could pass a
-# sweep budget (2 x T + 220 s, ADR-0008 part 8) for a small control time.
-# The kill row's limit is 5 s: the stub writes its pid once a pool worker
-# starts the row, and a whole 5-row table took at most 2.07 s. Its stub
-# sleeps 60 s, more than the row's 30 s bound (6 times the limit), so a
-# watchdog that never fires is told apart from one that fires; the
-# worker must be gone within 5 s, far below the stub's 60 s, so a kill of
-# the leader alone is caught.
+# watchdog"): 130 s is 3 times the slowest healthy call measured on
+# 2026-12-16 (40.8 s, 35 calls per cell, Python 3.12.3 and 3.14.10,
+# idle-ish and under 6 spinners, at CPUQuota=100% in heavy.slice,
+# Replikanti/interviewscam#84; the 2026-11-27 measurement, 2.07 s, was
+# taken before tools/sitecheck.py grew to 23,786 lines and at the slice's
+# whole 300 %); below about 10 s a loaded machine could fail a healthy
+# call as a hang, above 220 s a hang could pass a sweep budget (2 x T +
+# 220 s, ADR-0008 part 8) for a small control time. The hang rows count
+# their limit from a start marker (Replikanti/interviewscam#84): the stub
+# loads the whole of tools/sitecheck.py, uncached (-B), before it writes
+# its pid, which took 12.2 to 19.7 s from the launch in the same runs (one
+# hang-row start per cell), so a limit counted from the launch failed
+# `watchdog-kills-hang` and `watchdog-term-kills-group` in all four cells;
+# the start wait is 150 s, 7.6 times the slowest such start. The kill
+# row's limit is 5 s from the marker. Its stub sleeps 60 s, more than the
+# row's 30 s bound (6 times the limit), so a watchdog that never fires is
+# told apart from one that fires; the worker must be gone within 5 s, far
+# below the stub's 60 s, so a kill of the leader alone is caught.
+# watchdog-clock-starts-at-marker (a stub whose marker is empty for 3 s, a
+# stale marker planted first, limit 4 s) and watchdog-start-failure (a
+# stub that writes no marker, start wait 2 s: exit 125, its own line)
+# prove the marker rules.
 # The expects and the failure print of Replikanti/interviewscam#76:
 # reflow-only-expect and reflow-only-empty-text hold the `ONLY <text>`
 # semantics, and reflow-fail-output-short, -long and -cap what a failing row
@@ -1188,7 +1200,7 @@ PY
 # cmd_site with the built pins off, and without the mode does none of it.
 # Called by selftest_blocks, whose counters it updates.
 case_runner_rows() {
-  local cr_tmp cr_bad cr_rc cr_out cr_name cr_watchdog_s=60
+  local cr_tmp cr_bad cr_rc cr_out cr_name cr_watchdog_s=130 cr_start_wait_s=150
   cr_tmp="$(mktemp -d)" || { echo "FAIL case-runner/setup: mktemp failed"; n_failed=$((n_failed + 1)); return; }
   # The rows' temporary directories, so a killed row leaves nothing
   # behind once cr_tmp is removed.
@@ -1302,6 +1314,22 @@ def answer(root):
         time.sleep(60)
         print("stub checked")
         return 0
+    if word == "stall":
+        # Never writes a start marker (Replikanti/interviewscam#84).
+        time.sleep(60)
+        print("stub checked")
+        return 0
+    if word == "late":
+        # An empty marker at once, the pid 3 s later: only the pid starts
+        # the watchdog's clock (Replikanti/interviewscam#84).
+        marker = Path(__file__).with_name("hang.pid")
+        marker.write_text("", encoding="utf-8")
+        time.sleep(3)
+        marker.write_text(str(os.getpid()), encoding="utf-8")
+        Path(__file__).with_name("late.t").write_text(str(time.time_ns()), encoding="utf-8")
+        time.sleep(60)
+        print("stub checked")
+        return 0
     print("stub checked")
     return 0
 
@@ -1406,18 +1434,25 @@ PY
       fi
     done
   }
-  # cr_watchdog <seconds> <log> <command>...: runs the command in its own
-  # session, its output into <log> (a file, not a pipe, so an orphan that
-  # holds the descriptor cannot block the caller), polled as run_selftest
-  # in tools/mutate.py does. Once it has exited, or at the limit (a tie
-  # counts as hung), the whole process group gets SIGKILL before the
+  # cr_watchdog <seconds> <log> <marker|-> <start wait s> <command>...:
+  # runs the command in its own session, its output into <log> (a file,
+  # not a pipe, so an orphan that holds the descriptor cannot block the
+  # caller), polled as run_selftest in tools/mutate.py does. With a
+  # marker (Replikanti/interviewscam#84) the limit counts from the moment
+  # the command has written at least one byte into that file (unlinked at
+  # launch, so a stale file never starts the clock), because the stub
+  # first loads the whole of tools/sitecheck.py, uncached, and that start
+  # takes seconds on a loaded machine; a command that writes no marker
+  # within the start wait is killed with its own line and exit 125. With
+  # `-` the limit counts from the launch. Once it has exited, or at the
+  # limit (a tie counts as hung), the whole process group gets SIGKILL before the
   # leader is reaped, also on Ctrl-C (finally) and on SIGTERM or SIGHUP
   # (handlers that raise SystemExit, so the finally runs: the command has
   # its own session, so a signal to the self-test's process group no
   # longer reaches it, and a timeout(1) of the self-test or a closed
   # terminal would leave it running), so no pool worker outlives the
   # call. Prints the log unchanged; at the limit it adds the watchdog line
-  # and exits 124, else the command's status (128 + n for a signal); a
+  # and exits 124, at the start wait the start line and 125, else the command's status (128 + n for a signal); a
   # SIGTERM or SIGHUP ends it with 128 + n and no output.
   cr_watchdog() {
     python3 -I -B - "$@" <<'PY'
@@ -1434,16 +1469,38 @@ def stop(signum, frame):
     raise SystemExit(128 + signum)
 
 
-limit, log_path, command = float(sys.argv[1]), sys.argv[2], sys.argv[3:]
-hung, proc = False, None
+limit, log_path, marker, start_wait = float(sys.argv[1]), sys.argv[2], sys.argv[3], float(sys.argv[4])
+command = sys.argv[5:]
+hung, never, proc = False, False, None
 for signum in (signal.SIGTERM, signal.SIGHUP):
     signal.signal(signum, stop)
+if marker != "-":
+    # A stale marker can never start the clock.
+    Path(marker).unlink(missing_ok=True)
 with open(log_path, "wb") as log:
     try:
         proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=subprocess.STDOUT, start_new_session=True)
         end = time.monotonic() + max(limit, 0)
-        while True:
+        if marker != "-":
+            # Phase 1: wait for the start marker (it exists with at least
+            # one byte), the exit of the command, or the start wait.
+            wait_end = time.monotonic() + max(start_wait, 0)
+            while True:
+                try:
+                    if os.stat(marker).st_size > 0:
+                        end = time.monotonic() + max(limit, 0)
+                        break
+                except OSError:
+                    pass
+                if os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+                    break
+                left = wait_end - time.monotonic()
+                if left <= 0:
+                    never = True
+                    break
+                time.sleep(min(0.05, left))
+        while not never:
             if os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
                 break
             left = end - time.monotonic()
@@ -1460,6 +1517,13 @@ with open(log_path, "wb") as log:
             proc.wait()
 data = Path(log_path).read_bytes()
 sys.stdout.buffer.write(data)
+if never:
+    if data and not data.endswith(b"\n"):
+        sys.stdout.buffer.write(b"\n")
+    sys.stdout.buffer.write(f"case-runner watchdog: reflow_search_runner did not start within "
+                            f"{start_wait:g} s (no start marker), its process group killed\n".encode("utf-8"))
+    sys.stdout.flush()
+    sys.exit(125)
 if hung:
     if data and not data.endswith(b"\n"):
         sys.stdout.buffer.write(b"\n")
@@ -1474,12 +1538,21 @@ PY
   # cr_reflow <table> <switch|-unset> [<seconds>] [<label> <mode>]: the
   # runner's output, under cr_watchdog (default cr_watchdog_s, also for an
   # empty <seconds>); the label and the mode go to the runner
-  # (Replikanti/interviewscam#61); exit 124 writes the hung flag, and once
-  # it exists no later call runs.
+  # (Replikanti/interviewscam#61); the marker is cr_marker (empty: none) and
+  # the start wait cr_start_wait_s (Replikanti/interviewscam#84); exit 124
+  # or 125 writes the hung flag, and once it exists no later call runs; a
+  # hang with no marker or a start failure nobody expected (cr_start_expected
+  # empty) or a marked call that exits 0 by itself also writes the sticky
+  # lost flag, which no row clears, and that stops every later call, marked
+  # or not.
   cr_reflow() {
     (
       if [[ -e "$cr_tmp/hung" ]]; then
         echo "case-runner watchdog: not run, an earlier reflow_search_runner call hung"
+        exit 1
+      fi
+      if [[ -e "$cr_tmp/lost" ]]; then
+        echo "case-runner watchdog: not run, an earlier reflow_search_runner call hung or did not start"
         exit 1
       fi
       if [[ "$2" == -unset ]]; then
@@ -1489,26 +1562,43 @@ PY
       fi
       export -f reflow_search_runner
       # shellcheck disable=SC2016
-      TMPDIR="$cr_tmp/tmp" cr_watchdog "${3:-$cr_watchdog_s}" "$cr_tmp/watch.log" bash -c 'reflow_search_runner "$@"' _ \
+      TMPDIR="$cr_tmp/tmp" cr_watchdog "${3:-$cr_watchdog_s}" "$cr_tmp/watch.log" "${cr_marker:--}" "$cr_start_wait_s" bash -c 'reflow_search_runner "$@"' _ \
         "${cr_stub:-$cr_tmp/stub.py}" "$1" "${cr_base:-$cr_tmp/reflow-base}" "$cr_tmp/search.js" \
         /nonexistent "${@:4}" 2>&1
       cr_rc=$?
-      [[ $cr_rc -eq 124 ]] && : >"$cr_tmp/hung"
+      [[ $cr_rc -eq 124 || $cr_rc -eq 125 ]] && : >"$cr_tmp/hung"
+      # The sticky flag: a hang of a call with no marker, a start failure a
+      # row did not ask for (cr_start_expected) and a marked call that ends
+      # by itself with exit 0 (its stub ran to its own end, so the watchdog
+      # never fired) end every later call at once, the marker rows' start
+      # waits and stub sleeps included, so a run pays one such wait at most
+      # (Replikanti/interviewscam#84, review run 1).
+      if [[ ( $cr_rc -eq 124 && -z "${cr_marker:-}" ) || ( $cr_rc -eq 125 && -z "${cr_start_expected:-}" ) \
+        || ( $cr_rc -eq 0 && -n "${cr_marker:-}" ) ]]; then
+        : >"$cr_tmp/lost"
+      fi
       exit "$cr_rc"
     )
   }
   # cr_diff <got> <want>: nothing when equal, else the problem text: the
-  # hang and its limit when got holds the watchdog line, the not-run text
-  # when got is the not-run line, else the output.
+  # hang and its limit when got holds the watchdog line, the start failure
+  # and its wait when got holds the start line (Replikanti/interviewscam#84),
+  # the not-run text when got is the not-run line, else the output.
   cr_diff() {
-    local secs
+    local secs started
     [[ "$1" == "$2" ]] && return 0
     secs="$(sed -n 's/^case-runner watchdog: reflow_search_runner did not exit within \(.*\) s, its process group killed$/\1/p' <<<"$1" | tail -n 1)"
+    started="$(sed -n 's/^case-runner watchdog: reflow_search_runner did not start within \(.*\) s (no start marker), its process group killed$/\1/p' <<<"$1" | tail -n 1)"
     if [[ -n "$secs" ]]; then
       printf ' reflow_search_runner hung, killed by the case-runner watchdog after %s s; output: %s' \
         "$secs" "$(tr '\n' '|' <<<"$1")"
+    elif [[ -n "$started" ]]; then
+      printf ' reflow_search_runner never started, killed by the case-runner watchdog after %s s; output: %s' \
+        "$started" "$(tr '\n' '|' <<<"$1")"
     elif [[ "$1" == "case-runner watchdog: not run, an earlier reflow_search_runner call hung" ]]; then
       printf ' not run, an earlier reflow_search_runner call hung'
+    elif [[ "$1" == "case-runner watchdog: not run, an earlier reflow_search_runner call hung or did not start" ]]; then
+      printf ' not run, an earlier reflow_search_runner call hung or did not start'
     else
       printf ' output: %s' "$(tr '\n' '|' <<<"$1")"
     fi
@@ -1837,22 +1927,35 @@ TXT
   cr_bad=""
   rm -f "$cr_tmp/hang.pid"
   cr_table "$cr_tmp/hang.tsv" hang:PASS
-  cr_reflow "$cr_tmp/hang.tsv" 1 30 >"$cr_tmp/term.out" 2>&1 &
+  cr_marker="$cr_tmp/hang.pid" cr_reflow "$cr_tmp/hang.tsv" 1 30 >"$cr_tmp/term.out" 2>&1 &
   cr_job=$!
-  for _ in {1..100}; do
+  # Up to the start wait plus 5 s: the stub's start takes seconds on a
+  # loaded machine (Replikanti/interviewscam#84), and the watchdog's 30 s
+  # count from the marker.
+  for _ in {1..1550}; do
     [[ -s "$cr_tmp/hang.pid" ]] && break
+    kill -0 "$cr_job" 2>/dev/null || break
     sleep 0.1
   done
   cr_pid="" cr_wd="" cr_found=()
   cr_argv="$(printf '%s\n' python3 -I -B - 30 "$cr_tmp/watch.log")"
-  for cr_d in /proc/[0-9]*; do
+  # One grep names the candidates (the log path is only in the watchdog's
+  # arguments); a loop over every process of a busy machine took longer
+  # than the watchdog's 30 s from the marker (Replikanti/interviewscam#84).
+  # Each candidate still has to match the whole argv.
+  while IFS= read -r cr_d; do
+    cr_d="${cr_d%/cmdline}"
     cr_p="${cr_d#/proc/}"
     [[ "$({ tr '\0' '\n' <"$cr_d/cmdline"; } 2>/dev/null | head -n 6)" == "$cr_argv" ]] || continue
     cr_a="$(cr_stat "$cr_p" 1)"
     [[ "$cr_a" == "$cr_job" || "$(cr_stat "$cr_a" 1)" == "$cr_job" ]] && cr_found+=("$cr_p")
-  done
+  done < <(grep -al -- "$cr_tmp/watch[.]log" /proc/[0-9]*/cmdline 2>/dev/null)
   if [[ ! -s "$cr_tmp/hang.pid" ]]; then
-    cr_bad+=" the hang stub never ran; nothing signalled;"
+    if grep -q '^case-runner watchdog: not run' "$cr_tmp/term.out"; then
+      cr_bad+=" not run: an earlier call hung or did not start; nothing signalled;"
+    else
+      cr_bad+=" the hang stub did not start within $cr_start_wait_s s (start latency, not the watchdog); nothing signalled;"
+    fi
   elif [[ ${#cr_found[@]} -ne 1 ]]; then
     cr_bad+=" ${#cr_found[@]} watchdog processes below the job, want exactly 1; nothing signalled;"
   else
@@ -1878,38 +1981,212 @@ TXT
   fi
   rm -f "$cr_tmp/hang.pid" "$cr_tmp/hung"
   cr_row watchdog-term-kills-group "$cr_bad${cr_bad:+ output: $(tail -n 5 "$cr_tmp/term.out" | tr '\n' '|')}"
+  # A marked row that fails stops the marked rows after it (sticky lost
+  # flag): with a broken watchdog each of them can wait out a stub's 60 s or
+  # a start wait, and the failure is already reported.
+  [[ -z "$cr_bad" ]] || : >"$cr_tmp/lost"
+
+  # The clock of a hang starts at the start marker, not at the launch
+  # (Replikanti/interviewscam#84): the stub loads the whole of
+  # tools/sitecheck.py, uncached (python3 -I -B), before it reaches its
+  # hang word, and on a loaded machine that took 10 to 35 s, far past a 5 s
+  # limit counted from the launch. cr_left counts the live processes whose
+  # command line names the stub (the runner and its pool workers).
+  cr_left() {
+    grep -al -- "$cr_tmp/[s]tub.py" /proc/[0-9]*/cmdline 2>/dev/null | wc -l
+  }
+  # cr_wait_marker <job>: polls hang.pid up to the start wait plus 5 s (the
+  # job's own end stops it); sets cr_t1 to SECONDS at the moment the marker
+  # has a byte, or leaves it empty.
+  cr_wait_marker() {
+    cr_t1=""
+    for _ in {1..1550}; do
+      if [[ -s "$cr_tmp/hang.pid" ]]; then
+        cr_t1=$SECONDS
+        return 0
+      fi
+      kill -0 "$1" 2>/dev/null || return 0
+      sleep 0.1
+    done
+  }
+  # cr_start_text <rc> <got> <what>: the problem text of a marked call that
+  # did not run or did not start, empty for any other result. A start line
+  # with a pid in the marker is the watchdog's fault; only an empty marker
+  # is start latency (review run 1 of interviewscam-site#53, finding 2).
+  cr_start_text() {
+    if [[ "$2" == "case-runner watchdog: not run, an earlier reflow_search_runner call hung" \
+      || "$2" == "case-runner watchdog: not run, an earlier reflow_search_runner call hung or did not start" ]]; then
+      printf ' not run: an earlier call hung or did not start;'
+    elif [[ $1 -eq 125 ]]; then
+      if [[ "$(cat "$cr_tmp/hang.pid" 2>/dev/null)" =~ ^[0-9]+$ ]]; then
+        printf ' the watchdog gave the start line although the marker holds a pid (the watchdog is at fault, not start latency);'
+      else
+        printf ' the %s stub did not start within %s s (start latency, not the watchdog);' "$3" "$cr_start_wait_s"
+      fi
+    fi
+  }
+  # The `late` stub writes an empty marker at once and its pid 3 s later
+  # (and records the time in late.t), and the limit is 4 s: a clock from the
+  # launch, or from the empty file, would kill it before the pid is there or
+  # less than 3 s after it. A stale non-empty marker planted before the call
+  # must not start the clock either (the watchdog unlinks it at launch). The
+  # time is the stub's own, not the row's poll's, so a descheduled row cannot
+  # shorten it (review run 1, finding 3); the end is the row's clock after
+  # the call, which can only lengthen it, so a 4 s kill shows as at least
+  # 3 s and a kill that waited for the child's own end (60 s) as over 25 s.
+  cr_table "$cr_tmp/late.tsv" late:PASS
+  rm -f "$cr_tmp/late.t"
+  printf 'stale' >"$cr_tmp/hang.pid"
+  cr_marker="$cr_tmp/hang.pid" cr_reflow "$cr_tmp/late.tsv" 1 4 >"$cr_tmp/late.out" 2>&1 &
+  cr_job=$!
+  wait "$cr_job"
+  cr_rc=$?
+  cr_end="$(date +%s%N)"
+  cr_got="$(<"$cr_tmp/late.out")"
+  cr_bad="$(cr_start_text "$cr_rc" "$cr_got" late)"
+  if [[ -z "$cr_bad" ]]; then
+    [[ $cr_rc -eq 124 ]] || cr_bad+=" exit $cr_rc, not 124;"
+    [[ "$(tail -n 1 <<<"$cr_got")" == "case-runner watchdog: reflow_search_runner did not exit within 4 s, its process group killed" ]] \
+      || cr_bad+=" the last line is not the 4 s watchdog line;"
+    if [[ "$(cat "$cr_tmp/hang.pid" 2>/dev/null)" =~ ^[0-9]+$ ]]; then
+      cr_ns="$(cat "$cr_tmp/late.t" 2>/dev/null)"
+      if [[ "$cr_ns" =~ ^[0-9]+$ ]]; then
+        (( cr_end - cr_ns >= 3000000000 )) || cr_bad+=" killed $(( (cr_end - cr_ns) / 1000000 )) ms after the pid was written, want at least 3000 ms of the 4 s limit;"
+        (( cr_end - cr_ns < 25000000000 )) || cr_bad+=" killed $(( (cr_end - cr_ns) / 1000000 )) ms after the pid was written, want far below the stub's own end (60 s);"
+      else
+        cr_bad+=" the stub recorded no time for the pid;"
+      fi
+      cr_pid="$(cat "$cr_tmp/hang.pid" 2>/dev/null)"
+      for _ in {1..50}; do
+        st_alive "$cr_pid" || break
+        sleep 0.1
+      done
+      ! st_alive "$cr_pid" || cr_bad+=" the late stub's process $cr_pid still runs 5 s after the call;"
+    else
+      cr_bad+=" the marker holds '$(cat "$cr_tmp/hang.pid" 2>/dev/null)', not a pid: the clock did not wait for the marker;"
+    fi
+  fi
+  rm -f "$cr_tmp/hang.pid" "$cr_tmp/hung"
+  cr_row watchdog-clock-starts-at-marker "$cr_bad${cr_bad:+ output: $(tr '\n' '|' <<<"$cr_got")}"
+  [[ -z "$cr_bad" ]] || : >"$cr_tmp/lost"
+
+  # A marked call whose child exits before it writes a marker keeps the
+  # child's own status and does not wait out the start wait (a runner that
+  # fails at once, as watchdog-passes-status does without a table).
+  rm -f "$cr_tmp/hang.pid" "$cr_tmp/hung"
+  cr_t0=$SECONDS
+  cr_got="$(cr_marker="$cr_tmp/hang.pid" cr_start_wait_s=60 cr_reflow "$cr_tmp/no-such-table.tsv" 1 5)"
+  cr_rc=$?
+  cr_bad=""
+  [[ $cr_rc -eq 1 ]] || cr_bad+=" exit $cr_rc, not the runner's 1;"
+  grep -q '^FileNotFoundError' <<<"$cr_got" || cr_bad+=" no FileNotFoundError;"
+  ! grep -q '^case-runner watchdog:' <<<"$cr_got" || cr_bad+=" a watchdog line without a hang or a start failure;"
+  (( SECONDS - cr_t0 < 30 )) || cr_bad+=" took $((SECONDS - cr_t0)) s, want far below the 60 s start wait;"
+  [[ ! -e "$cr_tmp/hung" ]] || cr_bad+=" a hung flag without a hang;"
+  cr_row watchdog-early-exit-passes-status "$cr_bad${cr_bad:+ output: $(tr '\n' '|' <<<"$cr_got")}"
+  [[ -z "$cr_bad" ]] || : >"$cr_tmp/lost"
+
+  # A stub that never writes the marker is a start failure of its own:
+  # exit 125, the start line, its group killed, the flag written, and the
+  # text names the start, never the watchdog. The row expects the failure
+  # (cr_start_expected), so it does not stop the calls after it.
+  cr_table "$cr_tmp/stall.tsv" stall:PASS
+  rm -f "$cr_tmp/hang.pid" "$cr_tmp/hung"
+  cr_got="$(cr_marker="$cr_tmp/hang.pid" cr_start_wait_s=2 cr_start_expected=1 cr_reflow "$cr_tmp/stall.tsv" 1 5)"
+  cr_rc=$?
+  cr_bad=""
+  [[ $cr_rc -eq 125 ]] || cr_bad+=" exit $cr_rc, not 125;"
+  [[ "$(tail -n 1 <<<"$cr_got")" == "case-runner watchdog: reflow_search_runner did not start within 2 s (no start marker), its process group killed" ]] \
+    || cr_bad+=" the last line is not the start line;"
+  [[ "$(cr_diff "$cr_got" "")" == " reflow_search_runner never started, killed by the case-runner watchdog after 2 s; output: "* ]] \
+    || cr_bad+=" cr_diff gave '$(cr_diff "$cr_got" "")';"
+  for _ in {1..50}; do
+    [[ "$(cr_left)" -eq 0 ]] && break
+    sleep 0.1
+  done
+  [[ "$(cr_left)" -eq 0 ]] || cr_bad+=" $(cr_left) processes of the stub still run 5 s after the call;"
+  [[ -e "$cr_tmp/hung" ]] || cr_bad+=" no hung flag written;"
+  [[ ! -e "$cr_tmp/lost" ]] || cr_bad+=" the lost flag written for an expected start failure;"
+  rm -f "$cr_tmp/hung"
+  cr_row watchdog-start-failure "$cr_bad${cr_bad:+ output: $(tr '\n' '|' <<<"$cr_got")}"
+  [[ -z "$cr_bad" ]] || : >"$cr_tmp/lost"
+
+  # The sticky lost flag (review run 1 of interviewscam-site#53, finding 1):
+  # a start failure nobody expected, and a hang of a call with no marker,
+  # stop every later call at once, marked or not, so a run with a broken or
+  # never-starting stub pays one start wait or one healthy limit and not one
+  # for each marked row. The row runs only when no loss is recorded, and
+  # clears the flags it made, the only place that does; a failing marked row
+  # sets the flag too (a broken watchdog could make each of the rows after
+  # it wait out a 60 s stub end).
+  cr_table "$cr_tmp/stall.tsv" stall:PASS
+  cr_bad=""
+  if [[ -e "$cr_tmp/lost" ]]; then
+    # Already lost: not run, and the flag stays for the rows after it.
+    cr_bad+=" not run: an earlier call hung or did not start;"
+  else
+    rm -f "$cr_tmp/hang.pid" "$cr_tmp/hung"
+    cr_marker="$cr_tmp/hang.pid" cr_start_wait_s=2 cr_reflow "$cr_tmp/stall.tsv" 1 5 >/dev/null 2>&1
+    [[ -e "$cr_tmp/lost" ]] || cr_bad+=" an unexpected start failure wrote no lost flag;"
+    rm -f "$cr_tmp/hung"
+    cr_t0=$SECONDS
+    cr_got="$(cr_marker="$cr_tmp/hang.pid" cr_reflow "$cr_tmp/stall.tsv" 1 5; cr_reflow "$cr_tmp/stall.tsv" 1 5)"
+    [[ "$cr_got" == "$(printf '%s\n%s' "case-runner watchdog: not run, an earlier reflow_search_runner call hung or did not start" "case-runner watchdog: not run, an earlier reflow_search_runner call hung or did not start")" ]] \
+      || cr_bad+=" a call after the lost flag was not the not-run line;"
+    (( SECONDS - cr_t0 < 5 )) || cr_bad+=" the calls after the lost flag took $((SECONDS - cr_t0)) s, want under 5 s;"
+    rm -f "$cr_tmp/hang.pid" "$cr_tmp/hung" "$cr_tmp/lost"
+    cr_table "$cr_tmp/hang.tsv" hang:PASS
+    cr_reflow "$cr_tmp/hang.tsv" 1 2 >/dev/null 2>&1
+    [[ -e "$cr_tmp/lost" ]] || cr_bad+=" a hang of a call with no marker wrote no lost flag;"
+    rm -f "$cr_tmp/hang.pid" "$cr_tmp/hung" "$cr_tmp/lost"
+    cr_table "$cr_tmp/ok.tsv" pass:PASS
+    cr_marker="$cr_tmp/hang.pid" cr_start_wait_s=60 cr_reflow "$cr_tmp/ok.tsv" 1 5 >/dev/null 2>&1
+    [[ -e "$cr_tmp/lost" ]] || cr_bad+=" a marked call that ended by itself with exit 0 wrote no lost flag;"
+    rm -f "$cr_tmp/hang.pid" "$cr_tmp/hung" "$cr_tmp/lost"
+  fi
+  cr_row watchdog-lost-is-sticky "$cr_bad${cr_bad:+ output: $(tr '\n' '|' <<<"$cr_got")}"
+  [[ -z "$cr_bad" ]] || : >"$cr_tmp/lost"
 
   # The watchdog rows come last: the hung flag they leave touches no
   # other row. The hang stub writes its pid in the pool worker that runs
-  # the row and sleeps 60 s; a 5 s limit must end the call with exit 124,
-  # the watchdog line last, the worker gone (only a kill of the whole
-  # process group reaches it) and the flag written.
+  # the row and sleeps 60 s; a 5 s limit from that marker must end the
+  # call with exit 124, the watchdog line last, the worker gone (only a
+  # kill of the whole process group reaches it) and the flag written.
   cr_line="case-runner watchdog: reflow_search_runner did not exit within 5 s, its process group killed"
   cr_table "$cr_tmp/hang.tsv" hang:PASS
-  cr_t0=$SECONDS
-  cr_got="$(cr_reflow "$cr_tmp/hang.tsv" 1 5)"
+  rm -f "$cr_tmp/hang.pid"
+  cr_marker="$cr_tmp/hang.pid" cr_reflow "$cr_tmp/hang.tsv" 1 5 >"$cr_tmp/kill.out" 2>&1 &
+  cr_job=$!
+  cr_wait_marker "$cr_job"
+  wait "$cr_job"
   cr_rc=$?
-  cr_bad=""
-  [[ $cr_rc -eq 124 ]] || cr_bad+=" exit $cr_rc, not 124;"
-  [[ "$(tail -n 1 <<<"$cr_got")" == "$cr_line" ]] || cr_bad+=" the last line is not '$cr_line';"
-  (( SECONDS - cr_t0 < 30 )) || cr_bad+=" took $((SECONDS - cr_t0)) s, want under 30 s;"
-  if [[ -s "$cr_tmp/hang.pid" ]]; then
-    cr_pid="$(<"$cr_tmp/hang.pid")"
-    for _ in {1..50}; do
-      st_alive "$cr_pid" || break
-      sleep 0.1
-    done
-    ! st_alive "$cr_pid" || cr_bad+=" the hang stub's process $cr_pid still runs 5 s after the call;"
-  else
-    cr_bad+=" the hang stub never ran (no hang.pid);"
+  cr_t2=$SECONDS
+  # A call that ended before the poll saw the marker leaves cr_t1 empty.
+  cr_t1="${cr_t1:-$cr_t2}"
+  cr_got="$(<"$cr_tmp/kill.out")"
+  cr_bad="$(cr_start_text "$cr_rc" "$cr_got" hang)"
+  if [[ -z "$cr_bad" ]]; then
+    [[ $cr_rc -eq 124 ]] || cr_bad+=" exit $cr_rc, not 124;"
+    [[ "$(tail -n 1 <<<"$cr_got")" == "$cr_line" ]] || cr_bad+=" the last line is not '$cr_line';"
+    (( cr_t2 - cr_t1 < 30 )) || cr_bad+=" took $((cr_t2 - cr_t1)) s from the marker, want under 30 s;"
+    if [[ -s "$cr_tmp/hang.pid" ]]; then
+      cr_pid="$(<"$cr_tmp/hang.pid")"
+      for _ in {1..50}; do
+        st_alive "$cr_pid" || break
+        sleep 0.1
+      done
+      ! st_alive "$cr_pid" || cr_bad+=" the hang stub's process $cr_pid still runs 5 s after the call;"
+    else
+      cr_bad+=" the hang stub never started (no start marker);"
+    fi
+    [[ -e "$cr_tmp/hung" ]] || cr_bad+=" no hung flag written;"
+    # The killed row's copy of the base stays behind, inside cr_tmp: the
+    # rows got TMPDIR, so a kill leaves nothing in the system temp directory.
+    compgen -G "$cr_tmp/tmp/*/case/outcome.txt" >/dev/null \
+      || cr_bad+=" the killed row left no copy under cr_tmp/tmp (TMPDIR not passed on);"
+    [[ "$(cr_diff "$cr_got" "")" == " reflow_search_runner hung, killed by the case-runner watchdog after 5 s"* ]] \
+      || cr_bad+=" cr_diff gave '$(cr_diff "$cr_got" "")';"
   fi
-  [[ -e "$cr_tmp/hung" ]] || cr_bad+=" no hung flag written;"
-  # The killed row's copy of the base stays behind, inside cr_tmp: the
-  # rows got TMPDIR, so a kill leaves nothing in the system temp directory.
-  compgen -G "$cr_tmp/tmp/*/case/outcome.txt" >/dev/null \
-    || cr_bad+=" the killed row left no copy under cr_tmp/tmp (TMPDIR not passed on);"
-  [[ "$(cr_diff "$cr_got" "")" == " reflow_search_runner hung, killed by the case-runner watchdog after 5 s"* ]] \
-    || cr_bad+=" cr_diff gave '$(cr_diff "$cr_got" "")';"
   cr_row watchdog-kills-hang "$cr_bad${cr_bad:+ output: $(tr '\n' '|' <<<"$cr_got")}"
 
   # After a hang no later call runs: the all-pass table prints only the
