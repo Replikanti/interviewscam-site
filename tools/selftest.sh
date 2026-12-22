@@ -5829,9 +5829,12 @@ row("name-caps-l-linear", got == (True, True, True),
 # Replikanti/interviewscam#85: a read count does not see work inside one
 # read (a slice, a str method, the regex engine), so this row measures the
 # growth of thread CPU time (not wall clock: preemption and quota throttling
-# are not counted): 16 calls on a text of n characters against 1 call on 16n.
-# Both samples read the same number of characters, so linear cost gives a
-# ratio of 1 and quadratic cost 16. The numbers:
+# are not counted): 16 calls, each on a text of exactly n characters, against
+# 1 call on a text of exactly 16n. Both samples read 16n characters, so
+# linear cost gives a ratio of 1 and quadratic cost 16. Every timed call gets
+# its own text (a serial number in front, built before the clock starts):
+# on one repeated text a cache on caps_l would leave the row timing cache
+# hits (lru_cache keys by value, so the texts differ by value). The numbers:
 # - top size 16,000: 4 times the 4,000-character token of the report
 #   (9.9 s there);
 # - size factor 16: a wide gap between linear (1) and quadratic (16);
@@ -5842,12 +5845,23 @@ row("name-caps-l-linear", got == (True, True, True),
 #   0.2 ms call was seen twice), which would make a minimum useless (ratio
 #   infinite, false FAIL), also why the small side is a batch of 16 calls;
 #   a median moves only when 3 of 5 samples are off;
-# - shapes: one per path, the plain token, the invisible branch, the filler
-#   branch and many qualifying words (per-word work over the whole text).
+# - shapes: the plain token, the invisible branch, the filler branch, many
+#   qualifying words (per-word work over the whole text) and a long word that
+#   does not qualify (a skip only after a qualifying word would rescan it for
+#   every "l").
 # A quadratic term under about 4 times the linear cost at 16,000 passes.
-def caps_l_ns(text, calls):
+cost_serial = itertools.count(1)
+
+
+def cost_text(unit, size):
+    head = f"{next(cost_serial)} Ask "
+    return head + (unit * size)[:size - len(head) - 2] + " x"
+
+
+def caps_l_ns(unit, size, calls):
+    texts = [cost_text(unit, size) for _ in range(calls)]
     start = time.thread_time_ns()
-    for _ in range(calls):
+    for text in texts:
         sc.caps_l(text)
     return time.thread_time_ns() - start
 
@@ -5855,13 +5869,12 @@ def caps_l_ns(text, calls):
 ratios = []
 try:
     for cost_small, cost_large in ((125, 2000), (1000, 16000)):
-        for unit in ("Al", "A\u200bl", "A\u3164l", "AAl "):
-            text_small, text_large = ("Ask " + unit * (n // len(unit)) + " x" for n in (cost_small, cost_large))
-            sc.caps_l(text_small)
+        for unit in ("Al", "A\u200bl", "A\u3164l", "AAl ", "Ala"):
+            sc.caps_l(cost_text(unit, cost_small))
             gc.collect()
             gc.disable()
             try:
-                rounds = [(caps_l_ns(text_small, cost_large // cost_small), caps_l_ns(text_large, 1))
+                rounds = [(caps_l_ns(unit, cost_small, cost_large // cost_small), caps_l_ns(unit, cost_large, 1))
                           for _ in range(5)]
             finally:
                 gc.enable()
