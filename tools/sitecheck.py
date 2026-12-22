@@ -3416,18 +3416,24 @@ def css_element_state_problems(css):
             + css_property_place_problems(rules) + css_listed_value_problems(rules))
 
 
-def css_token_value_kept(value):
-    """Whether a browser keeps a custom property with this value text: it
-    drops the declaration when a ) or ] closes no open block or a ! stands in
-    it (<declaration-value>, CSS Syntax), so `--space-x2:)0.5rem` defines
-    nothing. !important, which it keeps, is refused too: no token has it."""
-    openers = []
-    for ch in CSS_STRING_LITERAL.sub('""', value):
-        if ch in BLOCK_CLOSERS:
-            openers.append(ch)
-        elif ch == "!" or ch in ")]" and (not openers or ch != BLOCK_CLOSERS[openers.pop()]):
-            return False
-    return True
+# The value texts with which a custom property is declared and yet defines
+# nothing (Replikanti/interviewscam#78), measured on Chrome 143 and 147. A
+# browser drops the declaration for a !, for a ) or ] that closes nothing and
+# for a malformed var() (`var(space-x3)`), and an empty value or a
+# CSS-wide keyword leaves the token empty on :root. Refused by character
+# instead of read as a browser reads it, so !important, a bracket block and a
+# well-formed var() are refused too: no token of the 27 sheets of the pass
+# fixtures, the real one among them, has any of them outside a string.
+CSS_TOKEN_REFUSED = re.compile(r"[!()\[\]]")
+CSS_WIDE_KEYWORDS = frozenset({"initial", "inherit", "unset", "revert", "revert-layer"})
+
+
+def css_token_value_defines(value):
+    """Whether a custom property declared with this value text counts as
+    defined: with its strings masked, it is neither empty nor a CSS-wide
+    keyword and holds no character of CSS_TOKEN_REFUSED."""
+    text = CSS_STRING_LITERAL.sub('""', value).strip().lower()
+    return bool(text) and text not in CSS_WIDE_KEYWORDS and not CSS_TOKEN_REFUSED.search(text)
 
 
 # The inventory of the pinned lists (Replikanti/interviewscam#78, ADR-0003
@@ -3442,7 +3448,7 @@ def css_token_value_kept(value):
 # property a var() reads declared (all 57 tokens today; that none is declared
 # twice is #34's rule). A fallback does not excuse a missing token: the sheet
 # has none, and with one the page silently takes another value. A token whose
-# value a browser drops counts as missing (css_token_value_kept).
+# value defines nothing counts as missing (css_token_value_defines).
 def css_inventory_problems(sheets):
     """The pinned rules, places, values and tokens that the built CSS lacks,
     and the pinned rules it holds more than once, on the texts of all built
@@ -3457,7 +3463,7 @@ def css_inventory_problems(sheets):
             value = declaration.partition(":")[2]
             if not rule.parents:
                 name = css_declaration_name(declaration)
-                if not name.startswith("--") or css_token_value_kept(value):
+                if not name.startswith("--") or css_token_value_defines(value):
                     names.add(name)
                 places.add((name, selector, value))
             for token in HOVER_VAR.findall(CSS_STRING_LITERAL.sub('""', value)):
@@ -3482,8 +3488,9 @@ def css_inventory_problems(sheets):
     for token in sorted(reads.keys() - names):
         problems.append(f"the custom property {show(token)} is read by var() but declared in no "
                         f"top-level rule of the built CSS (first read in {show(reads[token], 80)}"
-                        "), or only with a value a browser drops (a !, or a ) or ] that closes "
-                        "nothing); every declaration that reads it is invalid or takes a "
+                        "), or only with a value that defines nothing (empty, a CSS-wide "
+                        "keyword, or one with a !, a parenthesis or a bracket outside a "
+                        "string); every declaration that reads it is invalid or takes a "
                         "fallback (Replikanti/interviewscam#78)")
     return problems
 

@@ -353,24 +353,29 @@ class Inventory(unittest.TestCase):
                 self.one(self.without(text), f"the custom property '{name}' is read by var() but "
                          "declared in no top-level rule")
 
-    def test_token_with_a_value_a_browser_drops(self):
-        # Chrome drops the declaration for a stray closer and a ! (measured on
-        # 147); !important, which it keeps, no token has.
-        for value in (")1px", "1px)", "1px]", "(1px))", "[1px)]", "1px!", "!",
-                      "1px!x", "\"a\")", "1px!important"):
+    def test_token_values_that_define_nothing(self):
+        # Chrome 143 and 147 drop the declaration for a stray closer, a ! and
+        # a malformed var(), and leave the token empty for no value and
+        # the five CSS-wide keywords. A bracket, a parenthesis, a well-formed
+        # var() and !important, which they keep, are refused with them.
+        for value in (")1px", "1px)", "1px]", "(1px)", "[1px]", "1px!", "!", "1px!x",
+                      "\"a\")", "1px!important", "var()", "var(--space-x3)", "calc(1px)",
+                      "", " ", "\t", "initial", "inherit", "unset", "revert", "revert-layer",
+                      "INITIAL", " Revert-Layer\t"):
             with self.subTest(value=value):
                 self.one(sitecheck.css_inventory_problems(
                     [REAL.replace("--space-x2:0.5rem;", "--space-x2:" + value + ";")]),
                     "the custom property '--space-x2' is read by var() but declared in no")
-        for value in ("", "1px", "(1px)", "[1px]", "([1px])(2)", "\")\"", "'!]'", "banana"):
+        for value in ("1px", "\")(\"", "'!]['", "\"\"", "'initial'", "banana", "initial x",
+                      "revert-rule", "x-unset"):
             with self.subTest(value=value):
                 self.assertEqual(sitecheck.css_inventory_problems(
                     [REAL.replace("--space-x2:0.5rem;", "--space-x2:" + value + ";")]), [])
-        # Here a parenthesis stays open and takes the rest of the sheet, so
+        # An open ( or [ hides the rest of the sheet from css_rules, so there
         # only the value alone shows the answer.
-        for value in ("(1px]", "([)]"):
+        for value in ("(1px", "1px[", "(1px]"):
             with self.subTest(value=value):
-                self.assertIs(sitecheck.css_token_value_kept(value), False)
+                self.assertIs(sitecheck.css_token_value_defines(value), False)
 
     def test_token_reads(self):
         for css, names in (("a{b:var(--x)}", ["--x"]), ("a{b:var( --x )}", ["--x"]),
