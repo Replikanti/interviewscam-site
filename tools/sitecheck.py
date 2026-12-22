@@ -4523,7 +4523,7 @@ def apart_runs():
     return re.compile(f"([^{marks[1:]})({marks}+)")
 
 
-def apart_marks(text, kana_lookalikes=True):
+def apart_marks(text):
     """text with every combining mark that the end run would not take after
     its base (end_marks of the base's script_word) read as APART, a
     separator, except a mark the confusables table reads as a name
@@ -4539,20 +4539,30 @@ def apart_marks(text, kana_lookalikes=True):
     invisibles: a Hangul filler (U+3164) or a musical format character
     (U+1D173) in front of a mark no longer lends it its script (fix round
     2, review run 2 finding 2). An invisible that is no mark stays as it
-    is; one that is a mark (U+FE0F, U+180B) is read as a mark. With
-    kana_lookalikes, a kana sound mark after a look-alike of a kana letter
-    stays too (kana_prototypes); without it, it reads as APART there. In
+    is; one that is a mark (U+FE0F, U+180B) is read as a mark. A kana
+    sound mark (KANA_VOICING) after a kana letter, or after a look-alike of
+    one (kana_prototypes), that it does not compose with reads as
+    KANA_MARK, the voiced kana or a stray mark (Replikanti/interviewscam#86);
+    one it composes with (カ + U+3099, canonically ガ) stays with the table,
+    so a voiced kana and its unvoiced letter stay different letters. In
     the readings a Hangul filler is APART already (_skeleton), so it is
     the base of the marks after it (Replikanti/interviewscam#68 fix round
     1)."""
+    keep = marks_as_name_text()
+
     def move(m):
-        takes = end_mark_test(script_word(m.group(1)))
-        keep = marks_as_name_text()
-        voiced = kana_lookalikes and m.group(1) in kana_prototypes()
-        return m.group(1) + "".join(
-            c if unicodedata.category(c)[0] != "M" or takes(c) or ord(c) in keep
-            or (voiced and ord(c) in KANA_VOICING) else APART
-            for c in m.group(2))
+        base = m.group(1)
+        script = script_word(base)
+        takes = end_mark_test(script)
+        kana = script in KANA_SCRIPTS or base in kana_prototypes()
+
+        def read(c):
+            if unicodedata.category(c)[0] != "M":
+                return c
+            if kana and ord(c) in KANA_VOICING and len(unicodedata.normalize("NFC", base + c)) > 1:
+                return KANA_MARK
+            return c if takes(c) or ord(c) in keep else APART
+        return base + "".join(map(read, m.group(2)))
     return apart_runs().sub(move, text)
 
 
@@ -4561,18 +4571,17 @@ def kana_prototypes():
     """The characters the confusables table reads a kana letter as, one
     each (カ as U+529B 力, ハ as U+516B 八, ト as U+535C 卜): before a
     kana sound mark (KANA_VOICING) such a character stands for the kana
-    letter, so apart_marks leaves the mark to the table as after the kana
-    letter itself; "力" + U+3099 + "ク" is "ガク" to a reader
+    letter; "力" + U+3099 + "ク" is "ガク" to a reader
     (Replikanti/interviewscam#68 fix round 1, review run 1 finding 2).
     Twelve of them are CJK ideographs, which also stand for themselves:
-    in "王力" + U+3099 + "宏" the mark sits on a kanji of a name, so a
-    reader sees "王力宏" with a stray mark. Which one the text means
-    depends on its context, so the readings fail closed by reading it
-    both ways: R1 and R3 (and V1, V3) leave the mark to the table, the
-    kana letter, and R2 (and V2) reads it as APART, the stray mark
-    (_skeleton; fix round 2, review run 2 finding 1). R1 and R3 must
-    agree, because R1 is R3 with every stroke read as "l"
-    (reading_folds)."""
+    in "例力" + U+3099 + "名" the mark sits on a kanji of a name, so a
+    reader sees "例力名" with a stray mark. Which one the text means
+    depends on its context, so apart_marks reads the mark after such a
+    character as KANA_MARK, and the patterns of every reading past R0
+    take it either way (Replikanti/interviewscam#86; before, R1 and R3
+    read the kana letter and R2 the stray mark, so a name that needed R3
+    for a Latin look-alike too, "lvan 例力" + U+3099 + "名", was found by
+    none)."""
     return frozenset(target for cp, target in confusable_tables()[0].items()
                      if script_word(chr(cp)) in KANA_SCRIPTS and len(target) == 1)
 
@@ -5169,7 +5178,18 @@ CJK_STROKE = "\u4e28"
 # (HANGUL_FILLERS, FILLERS_AS_APART).
 APART = "\ue004"
 FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
-STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd"})
+# KANA_MARK stands for a kana sound mark that has two meanings where it is
+# (apart_marks, Replikanti/interviewscam#86): the mark of a voiced kana
+# ("力" + U+3099 for ガ), which the skeleton reads as a space, or a stray
+# mark on a letter of a name, a separator as APART is. The text cannot tell
+# which, so every pattern past R0 takes both at each place: GAP, the run of
+# separators inside a name's token, holds it, and a space of the name
+# matches it too (stroke_pattern). In the text itself it is read as U+FFFD
+# first, as the strokes and APART are.
+KANA_MARK = "\ue005"
+GAP = f"[{APART}{KANA_MARK}]*"
+STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
+                                KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
 # digits in the name readings (fix rounds 2 and 4): the table reads "1" as
 # "l" and "0" as "O", which holds for digits written inside a word
@@ -5706,11 +5726,10 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     case fold turns into a letter (an iota), to U+0328, another mark, so
     U+0345 never reaches the case fold. With visual, the text is read in
     the order a browser draws it first (visual_order). With apart, a mark
-    a name's end run would not take after its base reads as APART
-    (apart_marks; with capital_i also a kana sound mark after a look-alike
-    of a kana letter, so R2 reads it as a stray mark where R1 and R3 read
-    the kana letter, kana_prototypes), after visual_order, so the separator changes no bidi
-    class, and so does a Hangul filler (FILLERS_AS_APART;
+    a name's end run would not take after its base reads as APART, and a
+    kana sound mark after a kana letter or its look-alike that it does not
+    compose with as KANA_MARK (apart_marks), after visual_order, so the
+    separator changes no bidi class, and so does a Hangul filler (FILLERS_AS_APART;
     Replikanti/interviewscam#68), before apart_marks, so a mark after a
     filler takes the APART as its base and reads as APART too: the mark
     draws on the filler's blank, not on the letter before it (fix round 1,
@@ -5722,7 +5741,7 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     if visual:
         text = visual_order(text)
     if apart:
-        text = apart_marks(text.translate(FILLERS_AS_APART), kana_lookalikes=not capital_i)
+        text = apart_marks(text.translate(FILLERS_AS_APART))
     normalize = unicodedata.normalize
     s = normalize("NFD", normalize("NFD", text).translate(INVISIBLE).translate(first))
     if marks:
@@ -5752,7 +5771,13 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
     U+07FA to "_" itself), a run of APART with whitespace on both sides
     read as that whitespace (Replikanti/interviewscam#68: the skeleton
     reads "ガ" as U+529B and a space, so a separator after it and a space
-    kept "ガク" from its one space), NFC, whitespace collapsed. name_fold
+    kept "ガク" from its one space), KANA_MARK in it or not, NFC, whitespace
+    collapsed. Before that, a run of APART and KANA_MARK keeps one
+    KANA_MARK, its first character, and the rest of it reads as APART
+    (Replikanti/interviewscam#86): KANA_MARK is both a separator and the
+    space of a name, so a pattern search over a run of them would take
+    quadratic time, and the length stays, so a name that holds separators
+    of its own meets as many as before. name_fold
     matches the persona names with it (Replikanti/interviewscam#28 PR 2)."""
     text = DIGIT_RUN.sub(lambda m: m.group().translate(DIGIT_HOLD),
                          text.translate(STROKE_FORGERY))
@@ -5760,7 +5785,12 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
         text = caps_l(text)
     folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
     folded = folded.translate(DIGIT_RELEASE)
-    folded = re.sub(rf"(?<=\s){APART}+(?=\s)", "", folded)
+
+    def one_kana_mark(m):
+        run = m.group()
+        return KANA_MARK + APART * (len(run) - 1) if KANA_MARK in run else run
+    folded = re.sub(f"[{APART}{KANA_MARK}]{{2,}}", one_kana_mark, folded)
+    folded = re.sub(rf"(?<=\s)[{APART}{KANA_MARK}]+(?=\s)", "", folded)
     return " ".join(unicodedata.normalize("NFC", folded).split())
 
 
@@ -5861,19 +5891,29 @@ def stroke_pattern(text, reading):
     alias "Il" does not meet the "'ll" of "I'll" and a dotted "i" of the
     name never meets a written "l" ("Ali", "all"), and a space also as
     either stroke (a stroke between two words reads as their separator)
-    (fix rounds 1 and 2). Past R0, APART may stand between any two
+    (fix rounds 1 and 2). Past R0, GAP may stand between any two
     characters, so a mark the text adds inside a name leaves it whole, as
     when the readings dropped it (Replikanti/interviewscam#56 fix round
-    1)."""
+    1). KANA_MARK has both its meanings at each place of the text
+    (Replikanti/interviewscam#86): GAP holds it, a stray mark, and a space
+    of the name matches it, the mark of a voiced kana (the skeleton reads
+    "ガ" as U+529B and a space). An APART of the name matches it too. A
+    KANA_MARK of the name itself, with the rest of its run, stands for a
+    space, any separators or nothing, and at the end of the name for
+    nothing, because the label or the next word follows there. No two GAPs
+    meet over a run of separators unless the name holds an APART of its
+    own, so the search stays linear in the text."""
     if reading == 0:
         return re.escape(text)
-    gap = f"{APART}*"
-    if not NAME_READING_FORMS[reading][1]:
-        return gap.join(re.escape(c) for c in text)
-    stroke = f"(?:[i{STROKES}]|l(?!l))"
-    classes = {"i": f"[i{STROKES}]", "l": f"[l{STROKES}]", STROKE: stroke,
-               STROKE_CJK: stroke, " ": f"[ {STROKES}]"}
-    return gap.join(classes.get(c) or re.escape(c) for c in text)
+    classes = {" ": f"[ {KANA_MARK}]", APART: f"[{APART}{KANA_MARK}]"}
+    space = " "
+    if NAME_READING_FORMS[reading][1]:
+        stroke, space = f"(?:[i{STROKES}]|l(?!l))", f" {STROKES}"
+        classes |= {"i": f"[i{STROKES}]", "l": f"[l{STROKES}]", STROKE: stroke,
+                    STROKE_CJK: stroke, " ": f"[{space}{KANA_MARK}]"}
+    own = re.split(f"{KANA_MARK}{APART}*", re.sub(f"{KANA_MARK}{APART}*$", "", text))
+    return f"{GAP}(?:[{space}]{GAP})?".join(
+        GAP.join(classes.get(c) or re.escape(c) for c in part) for part in own)
 
 
 def name_bounds(reading, word):
@@ -5892,8 +5932,11 @@ def label_pattern(reading):
     """The D10 label after a name, with its space, under a reading; past
     R0 after any APART too, so the separator read for a mark drawn apart
     right after a name does not hide the label from the readings that
-    also find the name there (Replikanti/interviewscam#56 fix round 1)."""
-    return re.compile((f"{APART}*" if reading else "")
+    also find the name there (Replikanti/interviewscam#56 fix round 1).
+    KANA_MARK is such a separator too, but never the space before the
+    label, so a label glued to the mark stays bare
+    (Replikanti/interviewscam#86)."""
+    return re.compile((f"{GAP}(?!{KANA_MARK})" if reading else "")
                       + stroke_pattern(" " + name_fold(PERSONA_LABEL, reading, drawn=True),
                                        reading))
 
@@ -6323,9 +6366,9 @@ def name_pattern(name, reading=0):
             return NEVER
         if i:
             parts.append(r"[\W_]*" if joinable or initial(tokens[i - 1]) else r"[\W_]+")
-        # Past R0 APART may stand before an initial's period as inside a
+        # Past R0 GAP may stand before an initial's period as inside a
         # token ("J" + U+20D2 + "."; fix round 2, review run 2 finding 1).
-        period = (rf"{APART}*\." if reading else r"\.") if initial(tok) else ""
+        period = (rf"{GAP}\." if reading else r"\.") if initial(tok) else ""
         parts.append(stroke_pattern(text, reading) + period)
     return re.compile(f"{before}{''.join(parts)}{after}")
 
