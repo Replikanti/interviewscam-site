@@ -5753,15 +5753,16 @@ row("name-caps-l-linear", got == (True, True, True),
 # of a name. The skeleton reads the precomposed "ガ" as U+529B and a space,
 # so a U+3099 or a filler after it and then a space would otherwise keep
 # "ガク" from its single space. A U+E004 typed into the text is U+FFFD by
-# then and stays, so it never counts as the space before the label.
+# then and stays, so it never counts as the space before the label. The
+# two-mark text holds U+20D2, because a kana letter takes U+3099.
 try:
     got = (sc.name_fold("x ⃒ y", 1), hits("ガク", "ガ゙ ク x"), hits("ガク", "ガㅤ ク x"),
            labelled(A, A + " " + L), hits(A, A + " " + L),
-           hits("ガク", "ガ\u3099\u3099 ク x"), hits("ガク", "ガ\u3099\u3164 ク x"))
+           hits("ガク", "ガ\u20d2\u20d2 ク x"), hits("ガク", "ガ\u3164\u3164 ク x"))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-apart-between-spaces", got == ("x y", [3], [3], [], STORED, [3], [3]),
-    f"got (fold, U+3099, filler, forged labelled, forged found, two marks, mark and filler) {got!r}")
+    f"got (fold, U+3099, filler, forged labelled, forged found, two marks, two fillers) {got!r}")
 # The names of review run 1, each followed by every run of one or two
 # marks of its palette that holds a mark the end run would not take, and
 # a letter: some reading finds the name in every one (the review's probe
