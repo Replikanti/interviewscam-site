@@ -14,7 +14,7 @@ name: lighthouse
 on:
   schedule:
     # Mondays 07:47 UTC, 90 minutes after links-external (06:17, at most
-    # 10 minutes), off the hour to avoid the scheduler's peak.
+    # 15 minutes), off the hour to avoid the scheduler's peak.
     - cron: "47 7 * * 1"
   workflow_dispatch:
 
@@ -26,8 +26,8 @@ jobs:
   # `build` and `lighthouse`.
   build:
     runs-on: ubuntu-24.04
-    # ADR-0007 Numbers, "Private timeout": 10 min.
-    timeout-minutes: 10
+    # ADR-0007 Numbers, "The private timeout": 15 min.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -17797,6 +17797,16 @@ REFLOW_REGION_CELL_SCRIPT = r"""
 (() => ({w: innerWidth, h: innerHeight, page: document.documentElement.scrollWidth,
          media: %(queries)s.map((q) => matchMedia(q).matches)}))()
 """ % {"queries": json.dumps([p.removeprefix("@media") for p in SITE_MEDIA_PRELUDES])}
+# The width of the page and of the emulated viewport, read before the region
+# captures of every caller (reflow_hits) and once on Home before case (8)'s
+# first query (search_case; Replikanti/interviewscam#77):
+# screen.width is what reflow_emulate sets, and it holds on a wide page,
+# where innerWidth grows. A third script, so that the two above stay as
+# Replikanti/interviewscam#79 measures them.
+REFLOW_PAGE_WIDTH_SCRIPT = r"""
+(() => ({page: document.documentElement.scrollWidth,
+         screen: screen.width}))()
+"""
 
 
 def cell_state_problem(width, height, seen):
@@ -17823,20 +17833,23 @@ def english_list(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def region_width_problem(width, seen):
-    """None when the page of a region cell is at most width CSS px wide, else
-    the finding: the captures of a page that scrolls sideways resample its
-    regions (Replikanti/interviewscam#76), so the cell is not checked. Read
-    before cell_state_problem, because under mobile emulation such a page
-    widens innerWidth, and the proof would end the run with exit 2 instead
-    of naming the page."""
+def region_width_problem(width, seen,
+                         skipped="the region checks did not run in this cell"):
+    """None when the page is at most width CSS px wide, else the finding,
+    which ends with what was skipped: the captures of a page that scrolls
+    sideways resample its regions (Replikanti/interviewscam#76). A region
+    cell reads it before cell_state_problem, because under mobile emulation
+    such a page widens innerWidth, and the proof would end the run with exit
+    2 instead of naming the page; reflow_hits reads it before the captures
+    of every caller, and search_case before its first query, because on such
+    a Home the tap can miss the form (Replikanti/interviewscam#77)."""
     page = seen.get("page")
     number = isinstance(page, (int, float)) and not isinstance(page, bool)
     if number and page <= width:
         return None
     return (f"(1) the page is {page if number else show(page)} CSS px wide at a {width} px "
             "viewport, so captures of its regions are not comparable "
-            "(Replikanti/interviewscam#76); the region checks did not run in this cell")
+            f"(Replikanti/interviewscam#76); {skipped}")
 
 
 REFLOW_REGION_CELLS_NOT_RUN = "region cells: not run (--no-region-cells)"
@@ -18292,6 +18305,33 @@ def reflow_hover_finding(extra, phase, what):
                 "pointer rests on the page is unknown and its pixels are not compared "
                 "(Replikanti/interviewscam#55)")
     return reflow_hover_message(phase, what, names) if names else None
+
+
+def reflow_view_finding(extra, inner, phase, what):
+    """The finding for one read of the visual viewport in a step's extra
+    ([x, y, width, height] in page coordinates), or None when the captured
+    slice inner (whole pixels, page coordinates) lies wholly inside it. Edges
+    are inclusive and there is no tolerance: outside the visual viewport
+    Chrome can leave an old raster tile in a capture (the pixel rows that
+    deviated in the captures of Replikanti/interviewscam#76 lay wholly
+    there), and an old second capture would equal the first and hide a
+    cover. So a slice that reaches outside only in part is refused too. A
+    read of another shape fails closed (Replikanti/interviewscam#77)."""
+    view = extra.get("view")
+    if not (isinstance(view, list) and len(view) == 4
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in view)):
+        return (f"(isolation) {phase} of {what}, the visual viewport was not read "
+                f"({show(view)}), so whether the captured slice lies inside it is unknown and "
+                "the region's pixels are not compared (Replikanti/interviewscam#77)")
+    left, top, right, bottom = view[0], view[1], view[0] + view[2], view[1] + view[3]
+    x0, y0 = inner["x"], inner["y"]
+    x1, y1 = x0 + inner["width"], y0 + inner["height"]
+    if left <= x0 and top <= y0 and x1 <= right and y1 <= bottom:
+        return None
+    return (f"(isolation) {phase} of {what}, the captured slice (x {x0} to {x1}, y {y0} to "
+            f"{y1} of the page) lies outside the visual viewport (x {left} to {right}, y {top} "
+            f"to {bottom}), where a capture can show an old raster tile, so the region's pixels "
+            "are not compared (Replikanti/interviewscam#77)")
 
 
 def reflow_region_id(tools, session, index, where):
@@ -19021,6 +19061,12 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
   function hovered() {
     return Array.prototype.map.call(document.querySelectorAll(":hover"), label);
   }
+  // The visual viewport in page coordinates, as the clip of a capture is
+  // (Replikanti/interviewscam#77): x, y, width, height, or null.
+  function view() {
+    var v = window.visualViewport;
+    return v ? [v.pageLeft, v.pageTop, v.width, v.height] : null;
+  }
   // Whole pixels (Replikanti/interviewscam#58): the captures start on a
   // whole viewport pixel, so the 1 px stripes are not resampled.
   if (mode === "scroll") window.scrollTo(0, Math.floor(%(y)s));
@@ -19053,7 +19099,8 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
   // back, with the focus compared in every case. These three steps also
   // read :hover (hovered), which must be empty at each: the pointer is
   // parked outside the page (SEARCH_PARK_X), so a rule keyed on :hover
-  // cannot differ between the two captures.
+  // cannot differ between the two captures. And they read the visual
+  // viewport (view), which must hold the captured slice at each.
   if (el && mode === "freeze") {
     var f = document.activeElement;
     var kept = f && el.contains(f) && !(f.isContentEditable ||
@@ -19064,7 +19111,7 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
     window.__iscFocused = f;
     if (f && f !== document.body && f !== document.documentElement && !kept && f.blur)
       f.blur();
-    extra = {running: running(), hover: hovered()};
+    extra = {running: running(), hover: hovered(), view: view()};
   } else if (el && mode === "isolate") {
     var chain = [], p = el;
     for (; p && p !== document.documentElement; p = p.parentElement) chain.unshift(p);
@@ -19099,7 +19146,7 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
         });
       }
       extra = {moved: box(el) !== before, running: running(), rules: sheet.cssRules.length,
-               lines: lines, hover: hovered()};
+               lines: lines, hover: hovered(), view: view()};
     }
   } else if (el && mode === "blank") {
     // saved holds the forced canvas of this blank capture, a colour of
@@ -19117,6 +19164,7 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
     var sheets = window.__iscSheets, back = window.__iscFocused;
     if (el && window.__iscBox !== undefined)
       extra = {moved: box(el) !== window.__iscBox, running: running()};
+    extra.view = view();
     if (sheets) document.adoptedStyleSheets = sheets;
     if (back && back !== document.activeElement && back !== document.body &&
         back !== document.documentElement && back.focus)
@@ -19222,7 +19270,11 @@ def reflow_hits(tools, session, findings, where, revealed=None):
     """The hit test and the paint check of the pinned regions (see
     REFLOW_HIT_SCRIPT); revealed: the id of a revealed result section, which
     is then the only region. A region without a box is a "(shown)" finding.
-    Returns the number of regions checked, those without a box left out."""
+    On a page wider than the emulated viewport the hit test runs and no
+    region is captured, a "(1)" finding (Replikanti/interviewscam#77): here
+    and not in the callers, so every viewport and every revealed section has
+    it. Returns the number of regions checked, those without a box left out,
+    0 when the captures were refused."""
     seen = reflow_value(tools, session, REFLOW_HIT_SCRIPT % {
         "kinds": json.dumps(REFLOW_HIT_KINDS), "revealed": json.dumps(revealed)}, where) or []
     regions = [region for region in seen if not region.get("absent")]
@@ -19232,6 +19284,16 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                          "box in this cell (display none on it or an ancestor, or display "
                          "contents), so nothing of it can be seen, tapped or captured; a "
                          "pinned region shows in every cell")
+    refused = None
+    if any(region["height"] > 0 and region["width"] > 0 for region in regions):
+        widths = reflow_value(tools, session, REFLOW_PAGE_WIDTH_SCRIPT, where)
+        screen = widths.get("screen")
+        if type(screen) is not int:
+            raise UsageError(f"reflow: the width of the emulated viewport was not read on "
+                             f"{where} (screen width {show(screen)})")
+        refused = region_width_problem(screen, widths, "its regions were not captured")
+        if refused:
+            findings.add(where, refused)
     for region in regions:
         what = f"{region['kind']} ({show(region['label'], 80)})"
         for layer in region.get("over", [])[:REFLOW_NAMED]:
@@ -19257,6 +19319,8 @@ def reflow_hits(tools, session, findings, where, revealed=None):
             if region.get("content"):
                 findings.add(where, f"(paint) {what} holds text or controls but has no "
                              "box to paint them in")
+            continue
+        if refused:
             continue
         # Viewport-high slices from the region's top, the last one ending
         # at its bottom, so no slice is a sliver of border or corner.
@@ -19284,7 +19348,9 @@ def reflow_hits(tools, session, findings, where, revealed=None):
             # region's box (a pixel the box only partly covers also shows
             # its neighbours' antialiased edges). Both captures are taken
             # with no focus and no running animation (freeze and the reads
-            # after the hiding and after the second capture), the hiding is
+            # after the hiding and after the second capture) and with the
+            # slice inside the visual viewport at the same three reads
+            # (reflow_view_finding), the hiding is
             # proven on the DOM snapshot (isolation_problems), and the
             # images are compared only when every guard and the proof hold;
             # each finding says why a slice is not compared.
@@ -19312,6 +19378,10 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                     frozen, "before the first capture", what)):
                 findings.add(where, problem_hover)
                 blocked = True
+            if (problem_view := reflow_view_finding(
+                    frozen, inner, "before the first capture", what)):
+                findings.add(where, problem_view)
+                blocked = True
             first = capture()
             hidden = step("isolate")
             if hidden.get("broken"):
@@ -19327,6 +19397,10 @@ def reflow_hits(tools, session, findings, where, revealed=None):
             if not hidden.get("broken") and (problem_hover := reflow_hover_finding(
                     hidden, "after the hiding", what)):
                 findings.add(where, problem_hover)
+                blocked = True
+            if not hidden.get("broken") and (problem_view := reflow_view_finding(
+                    hidden, inner, "after the hiding", what)):
+                findings.add(where, problem_view)
                 blocked = True
             if hidden.get("moved"):
                 moved = blocked = True
@@ -19377,6 +19451,10 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                     back, "after the second capture", what)):
                 findings.add(where, problem_hover)
                 blocked = True
+            if (problem_view := reflow_view_finding(
+                    back, inner, "after the second capture", what)):
+                findings.add(where, problem_view)
+                blocked = True
             if back.get("moved"):
                 moved = blocked = True
             if back.get("running"):
@@ -19425,7 +19503,7 @@ def reflow_hits(tools, session, findings, where, revealed=None):
         if problem:
             findings.add(where, problem)
     reflow_value(tools, session, "(function () { window.scrollTo(0, 0); return {}; })()", where)
-    return len(regions)
+    return 0 if refused else len(regions)
 
 
 def reflow_emulate(tools, session, width, height):
@@ -19678,6 +19756,14 @@ def search_case(tools, session, findings, public, origin, load):
         setup = open_home()
         if not setup.get("form"):
             findings.add(where, "(8) Home has no input #q in a form the browser sees")
+            return "; search: not run"
+        # On a Home wider than the viewport the submit's tap can miss the
+        # form; then no region is captured and reflow_hits cannot name the
+        # page (Replikanti/interviewscam#77).
+        problem = region_width_problem(width, reflow_value(
+            tools, session, REFLOW_PAGE_WIDTH_SCRIPT, where), "the search was not run")
+        if problem:
+            findings.add(where, problem)
             return "; search: not run"
         before = setup.get("sections") or {}
         submits = 0
@@ -23351,6 +23437,11 @@ RECORDS_TOP = (".git", ".github", ".gitignore", "CLAUDE.md", "README.md", "conte
 # nothing read; M6 (Replikanti/interviewscam#7) adds the deploy workflow in
 # one reviewed change.
 RECORDS_WORKFLOWS = ("ci.yml", "lighthouse.yml", "links-external.yml")
+# The most records the timeout of the records-mode jobs is derived for,
+# reports and campaigns together (ADR-0007 Numbers, "The private timeout").
+# Another value is decided there first. Never below the number of records
+# on the records repo's main: the pin bump that brought it would fail.
+RECORDS_MAX = 16
 # Workflow identity (ADR-0007 part 5, PR E): each records workflow is its
 # canonical template in RECORDS_TEMPLATE_DIR of the public checkout at the
 # pin, byte for byte, with the pin written where the template holds
@@ -23365,9 +23456,9 @@ RECORDS_WORKFLOWS = ("ci.yml", "lighthouse.yml", "links-external.yml")
 RECORDS_FIXTURE_PIN = "0123456789abcdef0123456789abcdef01234567"
 RECORDS_TEMPLATE_DIR = "tests/fixtures/records-repo/pass-shapes/.github/workflows"
 RECORDS_WORKFLOW_SHA256 = {
-    "ci.yml": "d6b31ac99650822dd8d65595571a1dd9334b6cfbd6c9a46f2868b47a0651fb28",
-    "lighthouse.yml": "516b500c183b96ac344bd95eeeb4b25942f5ab753b9bf509bf8bfc85e136bc45",
-    "links-external.yml": "e17a103d45b7098d9b87a96b390cdb8d53ceec4d15ac863679b2a9f583f5c638",
+    "ci.yml": "b40bfcb6f166075e8a084deb8bf28caaf64336716938294ef4ae9fdf99649bf1",
+    "lighthouse.yml": "79a7becda232dedb61ff76aff1cff23de7c5f808dd96bb2c2d8633de464cb9ab",
+    "links-external.yml": "0bd29aaaebbc1d7608283874a168899fd6fe77ba75ff9c9c3563d7f5af95dd68",
 }
 # The run steps of a records repo workflow: check.sh in records mode, from
 # the public checkout in site/ on the records checkout in records/, and in
@@ -23443,7 +23534,7 @@ RECORDS_PUBLIC_CHECKOUT = {"persist-credentials": "false", "repository": PUBLIC_
 # request, 24 times the slowest measured call (0.83 s); 3 tries 5 s apart on
 # a connection error or a 5xx only, because a 4xx (a 404, a rate limit) does
 # not clear in seconds; worst case 3 x 20 + 2 x 5 = 70 s, inside the private
-# job's 600 s cap.
+# job's 900 s cap.
 GITHUB_API = "https://api.github.com"
 PIN_API_OVERRIDE = re.compile(r"http://127\.0\.0\.1:[0-9]{1,5}")
 PIN_TIMEOUT = 20
@@ -24042,6 +24133,11 @@ def cmd_records_repo(args):
     n_records = n_workflows = n_identical = 0
     if files is not None:
         n_records = records_layout(rdir, files, findings)
+        if n_records > RECORDS_MAX:
+            findings.add("records repo: content/", f"{n_records} records, past RECORDS_MAX = "
+                         f"{RECORDS_MAX}: the timeout of the records-mode jobs is derived for "
+                         f"at most {RECORDS_MAX} (ADR-0007 Numbers); decide it again there "
+                         "first")
         n_identical = records_workflow_identity(root, rdir, files, sha, findings)
         workflows = [f for f in files if f.startswith(".github/workflows/")
                      and (rdir / f).is_file() and not (rdir / f).is_symlink()]
@@ -24050,7 +24146,8 @@ def cmd_records_repo(args):
         guard_lighthouse_workflow(rdir, workflows, findings, records_mode=True)
     return findings.report(f"records-repo checked: {len(files or ())} files, {n_records} "
                            f"records, {n_workflows} workflows ({n_identical} identical to "
-                           f"the templates), against the pin {sha[:12]}")
+                           f"the templates), room for {max(RECORDS_MAX - n_records, 0)} more "
+                           f"records, against the pin {sha[:12]}")
 
 
 class PinNoRedirect(urllib.request.HTTPRedirectHandler):
