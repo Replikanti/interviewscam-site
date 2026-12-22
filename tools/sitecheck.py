@@ -1608,20 +1608,70 @@ def verdict_look_patterns():
     phrase is folded too, because the skeleton reads "m" as "rn"; an "i" may
     be written as "l" or as a character that draws as a vertical stroke
     (STROKES), an "l" as such a stroke. A stroke is no word character, so
-    the left edge holds after one ("|" glued to the phrase)."""
+    the left edge holds after one ("|" glued to the phrase); a cased letter
+    that draws as a stroke stays a letter (LookCharacters)."""
     classes = {"i": f"[il{STROKES}]", "l": f"[l{STROKES}]"}
     return {phrase: verdict_pattern(_skeleton(phrase, False, True), classes)
             for phrase in VERDICT_PHRASES}
 
 
+class LookCharacters(dict):
+    """The str.translate table verdict_look_fold applies before the skeleton,
+    filled per character on first use. The skeleton alone would lose what the
+    source character is:
+    - ZERO_WIDTH_CONTROLS read as nothing, BLANKS_AS_APART as APART;
+    - a character that is no whitespace but whose skeleton holds some (U+00A8
+      and the other spacing diacritics) draws a sign, so it reads as U+FFFD
+      and is no gap;
+    - a compatibility form of one letter (U+02E2, U+24B8) reads as that
+      letter where the skeleton reads another sign, so one phrase may mix it
+      with look-alikes; not U+017F, which draws as an "f";
+    - a cased letter, or a form of an ASCII letter or digit (U+2160), whose
+      skeleton ends in no word character ("I", "1", U+0142, U+00F0) stays a
+      letter, a stroke as "l", so it closes the left edge of a phrase
+      ("AIscam company"); a sign ("|") or a letter without case (U+01C0)
+      that draws as a stroke leaves it open."""
+
+    def __missing__(self, cp):
+        self[cp] = out = self.read(chr(cp))
+        return out
+
+    @staticmethod
+    def read(ch):
+        if ord(ch) in ZERO_WIDTH_CONTROLS:
+            return None
+        if ord(ch) in BLANKS_AS_APART:
+            return APART
+        skeleton, plain = _skeleton(ch, False, True, stroke=True), fold_words(ch)
+        if re.search(r"\s", skeleton) and not ch.isspace():
+            return "\ufffd"
+        if re.fullmatch("[a-z]", plain) and skeleton not in tuple(STROKES) and ch != "\u017f":
+            return plain
+        if unicodedata.category(ch) in ("Lu", "Ll", "Lt") or \
+                re.search(r"[a-z0-9]\Z", plain):
+            letters = re.sub(f"[{STROKES}]", "l", skeleton)
+            return letters if re.search(r"\w\Z", letters) else letters + "x"
+        return ch
+
+
+LOOK_CHARACTERS = LookCharacters()
+
+
 def verdict_look_fold(text):
-    """The look-alike reading of the verdict phrases: the confusables
-    skeleton in its stroke form, of the text in the order a browser draws it,
-    combining marks dropped, ZERO_WIDTH_CONTROLS as nothing and
-    BLANKS_AS_APART as APART. A mark drawn apart is dropped as well and is
-    never a gap, so apart stays False (Replikanti/interviewscam#89)."""
-    text = text.translate({**BLANKS_AS_APART, **dict.fromkeys(ZERO_WIDTH_CONTROLS)})
-    return " ".join(_skeleton(text, False, True, visual=True, stroke=True).split())
+    """The look-alike reading of the verdict phrases: the text in the order a
+    browser draws it, each character read by LOOK_CHARACTERS, then the
+    confusables skeleton in its stroke form, combining marks dropped. A mark
+    drawn apart is dropped as well and is never a gap, so apart stays False
+    (Replikanti/interviewscam#89)."""
+    text = visual_order(text).translate(LOOK_CHARACTERS)
+    return " ".join(_skeleton(text, False, True, stroke=True).split())
+
+
+def verdict_look_phrases(text):
+    """The VERDICT_PHRASES in the look-alike reading of text: written with
+    look-alike letters or with U+007F (Replikanti/interviewscam#89)."""
+    look = verdict_look_fold(text.translate(STROKE_FORGERY))
+    return {phrase for phrase, pattern in verdict_look_patterns().items() if pattern.search(look)}
 
 
 def verdict_phrases(text):
@@ -1629,15 +1679,12 @@ def verdict_phrases(text):
     either of two readings. The plain fold (fold_words), but a character that
     draws as a blank and is no whitespace (BLANKS_AS_APART) separates two
     words as a space does and is transparent inside a word, as the fold that
-    dropped it read it (Replikanti/interviewscam#71). And the look-alike fold
-    (verdict_look_fold), which finds a phrase written with look-alike letters
-    or with U+007F (Replikanti/interviewscam#89). The result is the union, so
-    the second reading loses nothing the first finds."""
-    text = text.translate(STROKE_FORGERY)
-    plain, look = fold_words(text.translate(BLANKS_AS_APART)), verdict_look_fold(text)
-    return {phrase for phrase in VERDICT_PHRASES
-            if verdict_patterns()[phrase].search(plain)
-            or verdict_look_patterns()[phrase].search(look)}
+    dropped it read it (Replikanti/interviewscam#71). And the look-alike
+    reading (verdict_look_phrases). The result is the union, so the second
+    reading loses nothing the first finds."""
+    folded = fold_words(text.translate(STROKE_FORGERY).translate(BLANKS_AS_APART))
+    return {phrase for phrase, pattern in verdict_patterns().items() if pattern.search(folded)} \
+        | verdict_look_phrases(text)
 
 
 def verdict_problems(record):
@@ -7181,8 +7228,13 @@ def persona_label_problems(page, personas, own=None):
 
 
 def verdict_page_problems(page):
-    """Rule 5: no R14 verdict phrase on a record or section page."""
-    found = set().union(*map(verdict_phrases, page_texts(page) + hidden_texts(page)))
+    """Rule 5: no R14 verdict phrase on a record or section page. The
+    look-alike reading takes the page also as Element.bidi_text joins it,
+    without and with its hidden content: a browser orders each block on its
+    own, so a right-to-left letter in one leaves the next as it is stored."""
+    found = set().union(*map(verdict_phrases, page_texts(page) + hidden_texts(page)),
+                        *map(verdict_look_phrases, (page.root.bidi_text(),
+                                                    page.root.bidi_text(shown=False))))
     return [f"rule 5: the page contains the verdict phrase {phrase!r}; labels state "
             "facts, never a verdict (D7, R14)" for phrase in sorted(found)]
 

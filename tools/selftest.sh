@@ -5703,19 +5703,23 @@ for cp in BLANKS:
 # Replikanti/interviewscam#89): verdict_phrases also searches the confusables
 # skeleton (verdict_look_fold). verdict-lookalike-table: for each phrase and
 # each of its letters, every source of the pinned table that the stroke
-# skeleton folds to that letter, for "i" and "l" also to a stroke, no
-# category left out; at least 4,624 texts (Python 3.11's Unicode database;
-# 4,690 on 3.12.3), so the row cannot pass empty. verdict-lookalike-forms:
-# literal texts, found and not found; the four after "plain reading" are
-# found by the plain fold only. "IIS" is found because a stroke is no word
-# character at the left edge (it fails closed, ADR-0004).
+# skeleton folds to that letter, for "i" also to "l", for both also to a
+# stroke, no category left out; at least 4,732 texts (Python 3.11's Unicode
+# database; 4,798 on 3.12.3), so the row cannot pass empty.
+# verdict-lookalike-forms: literal texts, found and not found; the ones after
+# "plain reading" are found by the plain fold only, the ones after "either
+# reading" hold a letter only the plain fold reads (U+02E2) next to one only
+# the skeleton reads. Under "scam company" the plain fold finds another
+# phrase of the same text, so the look-alike reading runs always, not only
+# when the plain one finds nothing; the plural and the phrase after 3,000
+# characters hold the open right edge and the whole text (QA round 1).
 try:
     vp, strokes = sc.verdict_phrases, (sc.STROKE, sc.STROKE_CJK)
     folds = {chr(cp): sc._skeleton(chr(cp), False, True, stroke=True) for cp in sc.confusable_tables()[0]}
     texts = [(p, i, s) for p in PHRASES for i, c in enumerate(p) if c != " "
-             for want in ((sc._skeleton(c, False, True), *(strokes if c in "il" else ())),)
+             for want in ((sc._skeleton(c, False, True), *("l" if c == "i" else ""), *(strokes if c in "il" else ())),)
              for s, fold in folds.items() if fold in want]
-    got = (len(texts) >= 4624, [f"{p!r} {i} U+{ord(s):04X}" for p, i, s in texts
+    got = (len(texts) >= 4732, [f"{p!r} {i} U+{ord(s):04X}" for p, i, s in texts
                                 if p not in vp("This " + p[:i] + s + p[i + 1:])][:20])
     detail = f"{len(texts)} texts"
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
@@ -5723,28 +5727,52 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("verdict-lookalike-table", got == (True, []), f"{detail}, got (enough texts, missed) {got!r}")
 FOUND = {
     "is a scam": ("is a \u0455cam", "is a sc\u0430m", "ls a scam", "\u4e28s a scam", "1s a sc\u0430m", "is a scarn",
-                  "Is IIS a scam?",
                   # plain reading
                   "x\x7fis a scam", "x\u20d2is a scam", "\u00d7is a scam", "x \ue002is a scam"),
     "verified scam": ("v\u0435rified scam", "verified \u0455cam", "verified sc\u0430m", "VERlFIED SCAM", "VER\u0406FIED SCAM",
                       "VERIFl\u0415D SCAM", "ver1f1ed scam", "|v\u0435rified scam|", "v\u0435rified\u3164scam",
                       "v\u0435r\u2800ified scam", "v\u0435rified \u2800 scam", "ve\u0301rified sc\u0430m",
                       "\uff56\uff45\uff52\uff49\uff46\uff49\uff45\uff44 \uff53\uff43\u0430\uff4d",
-                      "ver\u07d3\u07caied scam", "v\u0435r\u200bified scam", "v\u0435rified\n  scam"),
+                      "ver\u07d3\u07caied scam", "v\u0435r\u200bified scam", "v\u0435rified\n  scam",
+                      "verified sc\u0430ms", "x " * 1500 + "v\u0435rified scam",
+                      # a stroke that is no cased letter leaves the edge open
+                      "\u2223v\u0435rified scam", "\u01c0v\u0435rified scam", "\u4e28v\u0435rified scam",
+                      # either reading
+                      "verified \u02e2c\u0430m", "v\u0435\u24c7ified s\u24b8am"),
     "confirmed scam": ("c0nf1rmed scam", "c\u043enfirmed scam", "confirrned scam"),
-    "scam company": ("scarn cornpany", "\u0455cam comp\u0430ny"),
-    "fraudulent company": ("frauduIent company", "fraudu1ent company", "fraudu\u4e28ent company", "fr\u0430udulent company"),
+    "scam company": ("scarn cornpany", "\u0455cam comp\u0430ny", "is a scam and a sc\u0430m company", "AI sc\u0430m company",
+                     "scam c\u00bamp\u0430ny"),
+    "fraudulent company": ("frauduIent company", "fraudu1ent company", "fraudu\u4e28ent company", "fr\u0430udulent company", "fr\u0430udu\u24dbent company", "\u017fr\u0430udulent company"),
 }
 UNFOUND = ("", " ", "\u3164", "\x7f", "xv\u0435rified scam", "this\u0430 scam", "v\u0435rifiedscam", "v\u0435rified\x7fscam",
            "v\u0435rified\u200bscam", "v\u0435rified\u20d2scam", "verified\u20d2scam", "v\u0435rified-scam",
            "ver\u07ca\u07d3ied scam", "v\u0435rified\ue004scam", "ver\ue002fied scam", "ver\ue003fied scam",
-           "is it a company", "this is a scan", "a confirmed company")
+           "is it a company", "this is a scan", "a confirmed company",
+           # a cased letter or a form of an ASCII letter or digit glued to the left edge
+           "Is IIS a scam?", "The AIscam company", "ISCAM COMPANY", "AIverified scam", "1verified scam", "\U0001d7cfverified scam",
+           "\u0142scam company", "\u00f0verified scam", "\u0198verified scam", "\u0406scam company",
+           "\u2160verified scam", "\u2070verified scam",
+           # U+017F draws as an f
+           "is a \u017fc\u0430m")
+# Every character that the skeleton turns into a space and that is no
+# whitespace itself (U+00A8, a spacing diacritic) draws a sign, so it is no
+# gap: taken from the skeleton over the whole Unicode range, at least the 22
+# that stand alone and the two Arabic word ligatures.
+SIGNS = [chr(cp) for cp in range(0x80, 0x20000) if not 0xD800 <= cp < 0xF900 and not chr(cp).isspace()
+         and " " in unicodedata.normalize("NFKC", chr(cp)) and " " in sc._skeleton(chr(cp), False, True)]
 try:
     got = ([ascii(t) for p, found in FOUND.items() for t in found if p not in vp(t)],
            [ascii(t) for t in UNFOUND if vp(t)])
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("verdict-lookalike-forms", got == ([], []), f"got (missed, wrongly found) {got!r}")
+try:
+    got = (len(SIGNS) >= 24 and "\u00a8" in SIGNS and "\u2017" in SIGNS and "\ufe70" in SIGNS,
+           [ascii(s) for s in SIGNS if vp(f"verified{s}scam") or vp(f"v\u0435rified{s}scam") or vp(f"is{s}a{s}scam")
+            or vp(f"v\u0435rified {s} scam") or not vp(f"{s}v\u0435rified scam{s}")])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("verdict-lookalike-signs", got == (True, []), f"{len(SIGNS)} signs, got (enough signs, read wrong) {got!r}")
 # verdict-page-lookalike and verdict-record-lookalike: the four forms of the
 # issue and U+007F after a space through each rule's own function and every
 # kind of text it reads, and one text per kind that stays unflagged.
@@ -5760,6 +5788,24 @@ try:
 except Exception as exc:  # noqa: BLE001
     got = repr(exc)
 row("verdict-page-lookalike", got == [[1] * 6 + [0]] * 5, f"got {got!r}")
+# verdict-page-drawn-blocks: every block is a bidi paragraph of its own, so a
+# right-to-left letter in one leaves the next as it is stored. Found after a
+# <p>, <li>, <br> and <h2>, before one, with a hidden element inside the
+# phrase (the shown text alone holds it) and in the loose text of a closed
+# <details> after a block (the text with hidden content alone holds it); in
+# one paragraph the letters draw reversed and stay unflagged, as do glued words.
+T8 = "\u05d8erified scam"
+try:
+    got = [len(sc.verdict_page_problems(sc.parse_render_page(
+        f"<!doctype html><html><body><main>{body}</main></body></html>"))) for body in (
+            f"<p>\u05d0</p><p>{T8}</p>", "<p>\u05d0</p><p>1s a scam</p>", f"<ul><li>\u05d0</li><li>{T8}</li></ul>",
+            f"<p>\u05d0<br>{T8}</p>", f"<h2>\u05d0</h2><p>{T8}</p>", "<p>This scam compan\u07cc</p><p>\u05d0</p>",
+            "<p>\u05d0</p><p>\u05d8erified <span hidden>x</span>scam</p>",
+            f"<details><summary>x</summary>\u05d0<p>y</p>{T8}</details>",
+            f"<p>\u05d0{T8}</p>", f"<p><b>\u05d0</b>{T8}</p>", "<p>\u05d0</p><p>\u05d8erifiedscam</p>")]
+except Exception as exc:  # noqa: BLE001
+    got = repr(exc)
+row("verdict-page-drawn-blocks", got == [1] * 8 + [0] * 3, f"got {got!r}")
 try:
     got = [[len(sc.verdict_problems(types.SimpleNamespace(
         data={"params": {"summary": summary}}, body=body, artifacts=[]))) for summary, body in (
