@@ -327,6 +327,9 @@ class Inventory(unittest.TestCase):
                 texts = (f"the pinned declaration {sitecheck.show(f'{prop}:{value}')} of "
                          f"{sitecheck.show(selector)} is in no top-level rule",)
                 self.one(sitecheck.css_inventory_problems([css]), *texts)
+                # With another value it is another declaration.
+                self.one(sitecheck.css_inventory_problems([css + selector + "{" + prop + ":x}"]),
+                         *texts)
                 # Only inside a block it is missing too; twice is allowed.
                 again = selector + "{" + f"{prop}:{value}" + "}"
                 self.one(sitecheck.css_inventory_problems(
