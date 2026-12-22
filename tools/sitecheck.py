@@ -4551,7 +4551,7 @@ def apart_runs():
     return re.compile(f"([^{marks[1:]})({marks}+)")
 
 
-def apart_marks(text, kana_lookalikes=True):
+def apart_marks(text):
     """text with every combining mark that the end run would not take after
     its base (end_marks of the base's script_word) read as APART, a
     separator, except a mark the confusables table reads as a name
@@ -4567,20 +4567,30 @@ def apart_marks(text, kana_lookalikes=True):
     invisibles: a Hangul filler (U+3164) or a musical format character
     (U+1D173) in front of a mark no longer lends it its script (fix round
     2, review run 2 finding 2). An invisible that is no mark stays as it
-    is; one that is a mark (U+FE0F, U+180B) is read as a mark. With
-    kana_lookalikes, a kana sound mark after a look-alike of a kana letter
-    stays too (kana_prototypes); without it, it reads as APART there. In
+    is; one that is a mark (U+FE0F, U+180B) is read as a mark. A kana
+    sound mark (KANA_VOICING) after a kana letter, or after a look-alike of
+    one (kana_prototypes), that it does not compose with reads as
+    KANA_MARK, the voiced kana or a stray mark (Replikanti/interviewscam#86);
+    one it composes with (カ + U+3099, canonically ガ) stays with the table,
+    so a voiced kana and its unvoiced letter stay different letters. In
     the readings a Hangul filler is APART already (_skeleton), so it is
     the base of the marks after it (Replikanti/interviewscam#68 fix round
     1)."""
+    keep = marks_as_name_text()
+
     def move(m):
-        takes = end_mark_test(script_word(m.group(1)))
-        keep = marks_as_name_text()
-        voiced = kana_lookalikes and m.group(1) in kana_prototypes()
-        return m.group(1) + "".join(
-            c if unicodedata.category(c)[0] != "M" or takes(c) or ord(c) in keep
-            or (voiced and ord(c) in KANA_VOICING) else APART
-            for c in m.group(2))
+        base = m.group(1)
+        script = script_word(base)
+        takes = end_mark_test(script)
+        kana = script in KANA_SCRIPTS or base in kana_prototypes()
+
+        def read(c):
+            if unicodedata.category(c)[0] != "M":
+                return c
+            if kana and ord(c) in KANA_VOICING and len(unicodedata.normalize("NFC", base + c)) > 1:
+                return KANA_MARK
+            return c if takes(c) or ord(c) in keep else APART
+        return base + "".join(map(read, m.group(2)))
     return apart_runs().sub(move, text)
 
 
@@ -4589,18 +4599,17 @@ def kana_prototypes():
     """The characters the confusables table reads a kana letter as, one
     each (カ as U+529B 力, ハ as U+516B 八, ト as U+535C 卜): before a
     kana sound mark (KANA_VOICING) such a character stands for the kana
-    letter, so apart_marks leaves the mark to the table as after the kana
-    letter itself; "力" + U+3099 + "ク" is "ガク" to a reader
+    letter; "力" + U+3099 + "ク" is "ガク" to a reader
     (Replikanti/interviewscam#68 fix round 1, review run 1 finding 2).
     Twelve of them are CJK ideographs, which also stand for themselves:
-    in "王力" + U+3099 + "宏" the mark sits on a kanji of a name, so a
-    reader sees "王力宏" with a stray mark. Which one the text means
-    depends on its context, so the readings fail closed by reading it
-    both ways: R1 and R3 (and V1, V3) leave the mark to the table, the
-    kana letter, and R2 (and V2) reads it as APART, the stray mark
-    (_skeleton; fix round 2, review run 2 finding 1). R1 and R3 must
-    agree, because R1 is R3 with every stroke read as "l"
-    (reading_folds)."""
+    in "例力" + U+3099 + "名" the mark sits on a kanji of a name, so a
+    reader sees "例力名" with a stray mark. Which one the text means
+    depends on its context, so apart_marks reads the mark after such a
+    character as KANA_MARK, and the patterns of every reading past R0
+    take it either way (Replikanti/interviewscam#86; before, R1 and R3
+    read the kana letter and R2 the stray mark, so a name that needed R3
+    for a Latin look-alike too, "lvan 例力" + U+3099 + "名", was found by
+    none)."""
     return frozenset(target for cp, target in confusable_tables()[0].items()
                      if script_word(chr(cp)) in KANA_SCRIPTS and len(target) == 1)
 
@@ -5203,7 +5212,18 @@ FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
 # (Replikanti/interviewscam#71, ADR-0004 Numbers). The name readings need no
 # U+2800: it is no letter, so it ends a name there already.
 BLANKS_AS_APART = {**FILLERS_AS_APART, 0x2800: APART}
-STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd"})
+# KANA_MARK stands for a kana sound mark that has two meanings where it is
+# (apart_marks, Replikanti/interviewscam#86): the mark of a voiced kana
+# ("力" + U+3099 for ガ), which the skeleton reads as a space, or a stray
+# mark on a letter of a name, a separator as APART is. The text cannot tell
+# which, so every pattern past R0 takes both at each place: GAP, the run of
+# separators inside a name's token, holds it, and a space of the name
+# matches it too (stroke_pattern). In the text itself it is read as U+FFFD
+# first, as the strokes and APART are.
+KANA_MARK = "\ue005"
+GAP = f"[{APART}{KANA_MARK}]*"
+STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
+                                KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
 # digits in the name readings (fix rounds 2 and 4): the table reads "1" as
 # "l" and "0" as "O", which holds for digits written inside a word
@@ -5740,11 +5760,10 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     case fold turns into a letter (an iota), to U+0328, another mark, so
     U+0345 never reaches the case fold. With visual, the text is read in
     the order a browser draws it first (visual_order). With apart, a mark
-    a name's end run would not take after its base reads as APART
-    (apart_marks; with capital_i also a kana sound mark after a look-alike
-    of a kana letter, so R2 reads it as a stray mark where R1 and R3 read
-    the kana letter, kana_prototypes), after visual_order, so the separator changes no bidi
-    class, and so does a Hangul filler (FILLERS_AS_APART;
+    a name's end run would not take after its base reads as APART, and a
+    kana sound mark after a kana letter or its look-alike that it does not
+    compose with as KANA_MARK (apart_marks), after visual_order, so the
+    separator changes no bidi class, and so does a Hangul filler (FILLERS_AS_APART;
     Replikanti/interviewscam#68), before apart_marks, so a mark after a
     filler takes the APART as its base and reads as APART too: the mark
     draws on the filler's blank, not on the letter before it (fix round 1,
@@ -5756,7 +5775,7 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     if visual:
         text = visual_order(text)
     if apart:
-        text = apart_marks(text.translate(FILLERS_AS_APART), kana_lookalikes=not capital_i)
+        text = apart_marks(text.translate(FILLERS_AS_APART))
     normalize = unicodedata.normalize
     s = normalize("NFD", normalize("NFD", text).translate(INVISIBLE).translate(first))
     if marks:
@@ -5786,7 +5805,13 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
     U+07FA to "_" itself), a run of APART with whitespace on both sides
     read as that whitespace (Replikanti/interviewscam#68: the skeleton
     reads "ガ" as U+529B and a space, so a separator after it and a space
-    kept "ガク" from its one space), NFC, whitespace collapsed. name_fold
+    kept "ガク" from its one space), KANA_MARK in it or not, NFC, whitespace
+    collapsed. Before that, a run of APART and KANA_MARK keeps one
+    KANA_MARK, its first character, and the rest of it reads as APART
+    (Replikanti/interviewscam#86): KANA_MARK is both a separator and the
+    space of a name, so a pattern search over a run of them would take
+    quadratic time, and the length stays, so a name that holds separators
+    of its own meets as many as before. name_fold
     matches the persona names with it (Replikanti/interviewscam#28 PR 2)."""
     text = DIGIT_RUN.sub(lambda m: m.group().translate(DIGIT_HOLD),
                          text.translate(STROKE_FORGERY))
@@ -5794,7 +5819,12 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
         text = caps_l(text)
     folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
     folded = folded.translate(DIGIT_RELEASE)
-    folded = re.sub(rf"(?<=\s){APART}+(?=\s)", "", folded)
+
+    def one_kana_mark(m):
+        run = m.group()
+        return KANA_MARK + APART * (len(run) - 1) if KANA_MARK in run else run
+    folded = re.sub(f"[{APART}{KANA_MARK}]{{2,}}", one_kana_mark, folded)
+    folded = re.sub(rf"(?<=\s)[{APART}{KANA_MARK}]+(?=\s)", "", folded)
     return " ".join(unicodedata.normalize("NFC", folded).split())
 
 
@@ -5895,19 +5925,38 @@ def stroke_pattern(text, reading):
     alias "Il" does not meet the "'ll" of "I'll" and a dotted "i" of the
     name never meets a written "l" ("Ali", "all"), and a space also as
     either stroke (a stroke between two words reads as their separator)
-    (fix rounds 1 and 2). Past R0, APART may stand between any two
+    (fix rounds 1 and 2). Past R0, GAP may stand between any two
     characters, so a mark the text adds inside a name leaves it whole, as
     when the readings dropped it (Replikanti/interviewscam#56 fix round
-    1)."""
+    1). KANA_MARK has both its meanings at each place of the text
+    (Replikanti/interviewscam#86): GAP holds it, a stray mark, and a space
+    of the name matches it, the mark of a voiced kana (the skeleton reads
+    "ガ" as U+529B and a space). An APART of the name matches it too. A
+    KANA_MARK of the name itself, with the rest of its run, stands for a
+    space, any separators or nothing. At the end of the name it drops with
+    the space before it, the one of a voiced kana ("ガ" + U+309A folds to
+    U+529B, a space and KANA_MARK), as the fold strips a space there: the
+    space that follows is the label's or the next word's. It drops at the
+    end of each token of name_pattern too, and before the period of an
+    initial, where no space follows, name_pattern takes the text with that
+    space or without it. A name of nothing else matches nothing, as one
+    that folds to no text. No two GAPs meet over a run of separators unless
+    the name holds an APART of its own, so the search stays linear in the
+    text."""
     if reading == 0:
         return re.escape(text)
-    gap = f"{APART}*"
-    if not NAME_READING_FORMS[reading][1]:
-        return gap.join(re.escape(c) for c in text)
-    stroke = f"(?:[i{STROKES}]|l(?!l))"
-    classes = {"i": f"[i{STROKES}]", "l": f"[l{STROKES}]", STROKE: stroke,
-               STROKE_CJK: stroke, " ": f"[ {STROKES}]"}
-    return gap.join(classes.get(c) or re.escape(c) for c in text)
+    classes = {" ": f"[ {KANA_MARK}]", APART: f"[{APART}{KANA_MARK}]"}
+    space = " "
+    if NAME_READING_FORMS[reading][1]:
+        stroke, space = f"(?:[i{STROKES}]|l(?!l))", f" {STROKES}"
+        classes |= {"i": f"[i{STROKES}]", "l": f"[l{STROKES}]", STROKE: stroke,
+                    STROKE_CJK: stroke, " ": f"[{space}{KANA_MARK}]"}
+    text = re.sub(f"(?: ?{KANA_MARK}{APART}*)+$", "", text)
+    if not text:
+        return NEVER.pattern
+    own = re.split(f"{KANA_MARK}{APART}*", text)
+    return f"{GAP}(?:[{space}]{GAP})?".join(
+        GAP.join(classes.get(c) or re.escape(c) for c in part) for part in own)
 
 
 def name_bounds(reading, word):
@@ -5926,8 +5975,12 @@ def label_pattern(reading):
     """The D10 label after a name, with its space, under a reading; past
     R0 after any APART too, so the separator read for a mark drawn apart
     right after a name does not hide the label from the readings that
-    also find the name there (Replikanti/interviewscam#56 fix round 1)."""
-    return re.compile((f"{APART}*" if reading else "")
+    also find the name there (Replikanti/interviewscam#56 fix round 1).
+    KANA_MARK is such a separator too, but never the space before the
+    label, so a label glued to the mark stays bare, except after a voiced
+    kana, whose own space in the fold stands before the mark and reads as
+    the label's (Replikanti/interviewscam#86)."""
+    return re.compile((f"{GAP}(?!{KANA_MARK})" if reading else "")
                       + stroke_pattern(" " + name_fold(PERSONA_LABEL, reading, drawn=True),
                                        reading))
 
@@ -6357,9 +6410,17 @@ def name_pattern(name, reading=0):
             return NEVER
         if i:
             parts.append(r"[\W_]*" if joinable or initial(tokens[i - 1]) else r"[\W_]+")
-        # Past R0 APART may stand before an initial's period as inside a
+        # Past R0 GAP may stand before an initial's period as inside a
         # token ("J" + U+20D2 + "."; fix round 2, review run 2 finding 1).
-        period = (rf"{APART}*\." if reading else r"\.") if initial(tok) else ""
+        # stroke_pattern drops the KANA_MARK at the end of an initial with
+        # the space of a voiced kana before it, and no space follows here, so
+        # the period takes the text with that space and without it
+        # (Replikanti/interviewscam#86 fix round 2). Only the stroke readings
+        # keep the marks of a name, so a stroke stands for the space too.
+        gap = GAP if reading else ""
+        if reading and re.search(f" {KANA_MARK}{APART}*$", text):
+            gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
+        period = rf"{gap}\." if initial(tok) else ""
         parts.append(stroke_pattern(text, reading) + period)
     return re.compile(f"{before}{''.join(parts)}{after}")
 
@@ -17736,6 +17797,16 @@ REFLOW_REGION_CELL_SCRIPT = r"""
 (() => ({w: innerWidth, h: innerHeight, page: document.documentElement.scrollWidth,
          media: %(queries)s.map((q) => matchMedia(q).matches)}))()
 """ % {"queries": json.dumps([p.removeprefix("@media") for p in SITE_MEDIA_PRELUDES])}
+# The width of the page and of the emulated viewport, read before the region
+# captures of every caller (reflow_hits) and once on Home before case (8)'s
+# first query (search_case; Replikanti/interviewscam#77):
+# screen.width is what reflow_emulate sets, and it holds on a wide page,
+# where innerWidth grows. A third script, so that the two above stay as
+# Replikanti/interviewscam#79 measures them.
+REFLOW_PAGE_WIDTH_SCRIPT = r"""
+(() => ({page: document.documentElement.scrollWidth,
+         screen: screen.width}))()
+"""
 
 
 def cell_state_problem(width, height, seen):
@@ -17762,20 +17833,23 @@ def english_list(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def region_width_problem(width, seen):
-    """None when the page of a region cell is at most width CSS px wide, else
-    the finding: the captures of a page that scrolls sideways resample its
-    regions (Replikanti/interviewscam#76), so the cell is not checked. Read
-    before cell_state_problem, because under mobile emulation such a page
-    widens innerWidth, and the proof would end the run with exit 2 instead
-    of naming the page."""
+def region_width_problem(width, seen,
+                         skipped="the region checks did not run in this cell"):
+    """None when the page is at most width CSS px wide, else the finding,
+    which ends with what was skipped: the captures of a page that scrolls
+    sideways resample its regions (Replikanti/interviewscam#76). A region
+    cell reads it before cell_state_problem, because under mobile emulation
+    such a page widens innerWidth, and the proof would end the run with exit
+    2 instead of naming the page; reflow_hits reads it before the captures
+    of every caller, and search_case before its first query, because on such
+    a Home the tap can miss the form (Replikanti/interviewscam#77)."""
     page = seen.get("page")
     number = isinstance(page, (int, float)) and not isinstance(page, bool)
     if number and page <= width:
         return None
     return (f"(1) the page is {page if number else show(page)} CSS px wide at a {width} px "
             "viewport, so captures of its regions are not comparable "
-            "(Replikanti/interviewscam#76); the region checks did not run in this cell")
+            f"(Replikanti/interviewscam#76); {skipped}")
 
 
 REFLOW_REGION_CELLS_NOT_RUN = "region cells: not run (--no-region-cells)"
@@ -18231,6 +18305,33 @@ def reflow_hover_finding(extra, phase, what):
                 "pointer rests on the page is unknown and its pixels are not compared "
                 "(Replikanti/interviewscam#55)")
     return reflow_hover_message(phase, what, names) if names else None
+
+
+def reflow_view_finding(extra, inner, phase, what):
+    """The finding for one read of the visual viewport in a step's extra
+    ([x, y, width, height] in page coordinates), or None when the captured
+    slice inner (whole pixels, page coordinates) lies wholly inside it. Edges
+    are inclusive and there is no tolerance: outside the visual viewport
+    Chrome can leave an old raster tile in a capture (the pixel rows that
+    deviated in the captures of Replikanti/interviewscam#76 lay wholly
+    there), and an old second capture would equal the first and hide a
+    cover. So a slice that reaches outside only in part is refused too. A
+    read of another shape fails closed (Replikanti/interviewscam#77)."""
+    view = extra.get("view")
+    if not (isinstance(view, list) and len(view) == 4
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in view)):
+        return (f"(isolation) {phase} of {what}, the visual viewport was not read "
+                f"({show(view)}), so whether the captured slice lies inside it is unknown and "
+                "the region's pixels are not compared (Replikanti/interviewscam#77)")
+    left, top, right, bottom = view[0], view[1], view[0] + view[2], view[1] + view[3]
+    x0, y0 = inner["x"], inner["y"]
+    x1, y1 = x0 + inner["width"], y0 + inner["height"]
+    if left <= x0 and top <= y0 and x1 <= right and y1 <= bottom:
+        return None
+    return (f"(isolation) {phase} of {what}, the captured slice (x {x0} to {x1}, y {y0} to "
+            f"{y1} of the page) lies outside the visual viewport (x {left} to {right}, y {top} "
+            f"to {bottom}), where a capture can show an old raster tile, so the region's pixels "
+            "are not compared (Replikanti/interviewscam#77)")
 
 
 def reflow_region_id(tools, session, index, where):
@@ -18960,6 +19061,12 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
   function hovered() {
     return Array.prototype.map.call(document.querySelectorAll(":hover"), label);
   }
+  // The visual viewport in page coordinates, as the clip of a capture is
+  // (Replikanti/interviewscam#77): x, y, width, height, or null.
+  function view() {
+    var v = window.visualViewport;
+    return v ? [v.pageLeft, v.pageTop, v.width, v.height] : null;
+  }
   // Whole pixels (Replikanti/interviewscam#58): the captures start on a
   // whole viewport pixel, so the 1 px stripes are not resampled.
   if (mode === "scroll") window.scrollTo(0, Math.floor(%(y)s));
@@ -18992,7 +19099,8 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
   // back, with the focus compared in every case. These three steps also
   // read :hover (hovered), which must be empty at each: the pointer is
   // parked outside the page (SEARCH_PARK_X), so a rule keyed on :hover
-  // cannot differ between the two captures.
+  // cannot differ between the two captures. And they read the visual
+  // viewport (view), which must hold the captured slice at each.
   if (el && mode === "freeze") {
     var f = document.activeElement;
     var kept = f && el.contains(f) && !(f.isContentEditable ||
@@ -19003,7 +19111,7 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
     window.__iscFocused = f;
     if (f && f !== document.body && f !== document.documentElement && !kept && f.blur)
       f.blur();
-    extra = {running: running(), hover: hovered()};
+    extra = {running: running(), hover: hovered(), view: view()};
   } else if (el && mode === "isolate") {
     var chain = [], p = el;
     for (; p && p !== document.documentElement; p = p.parentElement) chain.unshift(p);
@@ -19038,7 +19146,7 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
         });
       }
       extra = {moved: box(el) !== before, running: running(), rules: sheet.cssRules.length,
-               lines: lines, hover: hovered()};
+               lines: lines, hover: hovered(), view: view()};
     }
   } else if (el && mode === "blank") {
     // saved holds the forced canvas of this blank capture, a colour of
@@ -19056,6 +19164,7 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
     var sheets = window.__iscSheets, back = window.__iscFocused;
     if (el && window.__iscBox !== undefined)
       extra = {moved: box(el) !== window.__iscBox, running: running()};
+    extra.view = view();
     if (sheets) document.adoptedStyleSheets = sheets;
     if (back && back !== document.activeElement && back !== document.body &&
         back !== document.documentElement && back.focus)
@@ -19161,7 +19270,11 @@ def reflow_hits(tools, session, findings, where, revealed=None):
     """The hit test and the paint check of the pinned regions (see
     REFLOW_HIT_SCRIPT); revealed: the id of a revealed result section, which
     is then the only region. A region without a box is a "(shown)" finding.
-    Returns the number of regions checked, those without a box left out."""
+    On a page wider than the emulated viewport the hit test runs and no
+    region is captured, a "(1)" finding (Replikanti/interviewscam#77): here
+    and not in the callers, so every viewport and every revealed section has
+    it. Returns the number of regions checked, those without a box left out,
+    0 when the captures were refused."""
     seen = reflow_value(tools, session, REFLOW_HIT_SCRIPT % {
         "kinds": json.dumps(REFLOW_HIT_KINDS), "revealed": json.dumps(revealed)}, where) or []
     regions = [region for region in seen if not region.get("absent")]
@@ -19171,6 +19284,16 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                          "box in this cell (display none on it or an ancestor, or display "
                          "contents), so nothing of it can be seen, tapped or captured; a "
                          "pinned region shows in every cell")
+    refused = None
+    if any(region["height"] > 0 and region["width"] > 0 for region in regions):
+        widths = reflow_value(tools, session, REFLOW_PAGE_WIDTH_SCRIPT, where)
+        screen = widths.get("screen")
+        if type(screen) is not int:
+            raise UsageError(f"reflow: the width of the emulated viewport was not read on "
+                             f"{where} (screen width {show(screen)})")
+        refused = region_width_problem(screen, widths, "its regions were not captured")
+        if refused:
+            findings.add(where, refused)
     for region in regions:
         what = f"{region['kind']} ({show(region['label'], 80)})"
         for layer in region.get("over", [])[:REFLOW_NAMED]:
@@ -19196,6 +19319,8 @@ def reflow_hits(tools, session, findings, where, revealed=None):
             if region.get("content"):
                 findings.add(where, f"(paint) {what} holds text or controls but has no "
                              "box to paint them in")
+            continue
+        if refused:
             continue
         # Viewport-high slices from the region's top, the last one ending
         # at its bottom, so no slice is a sliver of border or corner.
@@ -19223,7 +19348,9 @@ def reflow_hits(tools, session, findings, where, revealed=None):
             # region's box (a pixel the box only partly covers also shows
             # its neighbours' antialiased edges). Both captures are taken
             # with no focus and no running animation (freeze and the reads
-            # after the hiding and after the second capture), the hiding is
+            # after the hiding and after the second capture) and with the
+            # slice inside the visual viewport at the same three reads
+            # (reflow_view_finding), the hiding is
             # proven on the DOM snapshot (isolation_problems), and the
             # images are compared only when every guard and the proof hold;
             # each finding says why a slice is not compared.
@@ -19251,6 +19378,10 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                     frozen, "before the first capture", what)):
                 findings.add(where, problem_hover)
                 blocked = True
+            if (problem_view := reflow_view_finding(
+                    frozen, inner, "before the first capture", what)):
+                findings.add(where, problem_view)
+                blocked = True
             first = capture()
             hidden = step("isolate")
             if hidden.get("broken"):
@@ -19266,6 +19397,10 @@ def reflow_hits(tools, session, findings, where, revealed=None):
             if not hidden.get("broken") and (problem_hover := reflow_hover_finding(
                     hidden, "after the hiding", what)):
                 findings.add(where, problem_hover)
+                blocked = True
+            if not hidden.get("broken") and (problem_view := reflow_view_finding(
+                    hidden, inner, "after the hiding", what)):
+                findings.add(where, problem_view)
                 blocked = True
             if hidden.get("moved"):
                 moved = blocked = True
@@ -19316,6 +19451,10 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                     back, "after the second capture", what)):
                 findings.add(where, problem_hover)
                 blocked = True
+            if (problem_view := reflow_view_finding(
+                    back, inner, "after the second capture", what)):
+                findings.add(where, problem_view)
+                blocked = True
             if back.get("moved"):
                 moved = blocked = True
             if back.get("running"):
@@ -19364,7 +19503,7 @@ def reflow_hits(tools, session, findings, where, revealed=None):
         if problem:
             findings.add(where, problem)
     reflow_value(tools, session, "(function () { window.scrollTo(0, 0); return {}; })()", where)
-    return len(regions)
+    return 0 if refused else len(regions)
 
 
 def reflow_emulate(tools, session, width, height):
@@ -19617,6 +19756,14 @@ def search_case(tools, session, findings, public, origin, load):
         setup = open_home()
         if not setup.get("form"):
             findings.add(where, "(8) Home has no input #q in a form the browser sees")
+            return "; search: not run"
+        # On a Home wider than the viewport the submit's tap can miss the
+        # form; then no region is captured and reflow_hits cannot name the
+        # page (Replikanti/interviewscam#77).
+        problem = region_width_problem(width, reflow_value(
+            tools, session, REFLOW_PAGE_WIDTH_SCRIPT, where), "the search was not run")
+        if problem:
+            findings.add(where, problem)
             return "; search: not run"
         before = setup.get("sections") or {}
         submits = 0
@@ -23290,6 +23437,11 @@ RECORDS_TOP = (".git", ".github", ".gitignore", "CLAUDE.md", "README.md", "conte
 # nothing read; M6 (Replikanti/interviewscam#7) adds the deploy workflow in
 # one reviewed change.
 RECORDS_WORKFLOWS = ("ci.yml", "lighthouse.yml", "links-external.yml")
+# The most records the timeout of the records-mode jobs is derived for,
+# reports and campaigns together (ADR-0007 Numbers, "The private timeout").
+# Another value is decided there first. Never below the number of records
+# on the records repo's main: the pin bump that brought it would fail.
+RECORDS_MAX = 16
 # Workflow identity (ADR-0007 part 5, PR E): each records workflow is its
 # canonical template in RECORDS_TEMPLATE_DIR of the public checkout at the
 # pin, byte for byte, with the pin written where the template holds
@@ -23304,9 +23456,9 @@ RECORDS_WORKFLOWS = ("ci.yml", "lighthouse.yml", "links-external.yml")
 RECORDS_FIXTURE_PIN = "0123456789abcdef0123456789abcdef01234567"
 RECORDS_TEMPLATE_DIR = "tests/fixtures/records-repo/pass-shapes/.github/workflows"
 RECORDS_WORKFLOW_SHA256 = {
-    "ci.yml": "d6b31ac99650822dd8d65595571a1dd9334b6cfbd6c9a46f2868b47a0651fb28",
-    "lighthouse.yml": "516b500c183b96ac344bd95eeeb4b25942f5ab753b9bf509bf8bfc85e136bc45",
-    "links-external.yml": "e17a103d45b7098d9b87a96b390cdb8d53ceec4d15ac863679b2a9f583f5c638",
+    "ci.yml": "b40bfcb6f166075e8a084deb8bf28caaf64336716938294ef4ae9fdf99649bf1",
+    "lighthouse.yml": "79a7becda232dedb61ff76aff1cff23de7c5f808dd96bb2c2d8633de464cb9ab",
+    "links-external.yml": "0bd29aaaebbc1d7608283874a168899fd6fe77ba75ff9c9c3563d7f5af95dd68",
 }
 # The run steps of a records repo workflow: check.sh in records mode, from
 # the public checkout in site/ on the records checkout in records/, and in
@@ -23382,7 +23534,7 @@ RECORDS_PUBLIC_CHECKOUT = {"persist-credentials": "false", "repository": PUBLIC_
 # request, 24 times the slowest measured call (0.83 s); 3 tries 5 s apart on
 # a connection error or a 5xx only, because a 4xx (a 404, a rate limit) does
 # not clear in seconds; worst case 3 x 20 + 2 x 5 = 70 s, inside the private
-# job's 600 s cap.
+# job's 900 s cap.
 GITHUB_API = "https://api.github.com"
 PIN_API_OVERRIDE = re.compile(r"http://127\.0\.0\.1:[0-9]{1,5}")
 PIN_TIMEOUT = 20
@@ -23981,6 +24133,11 @@ def cmd_records_repo(args):
     n_records = n_workflows = n_identical = 0
     if files is not None:
         n_records = records_layout(rdir, files, findings)
+        if n_records > RECORDS_MAX:
+            findings.add("records repo: content/", f"{n_records} records, past RECORDS_MAX = "
+                         f"{RECORDS_MAX}: the timeout of the records-mode jobs is derived for "
+                         f"at most {RECORDS_MAX} (ADR-0007 Numbers); decide it again there "
+                         "first")
         n_identical = records_workflow_identity(root, rdir, files, sha, findings)
         workflows = [f for f in files if f.startswith(".github/workflows/")
                      and (rdir / f).is_file() and not (rdir / f).is_symlink()]
@@ -23989,7 +24146,8 @@ def cmd_records_repo(args):
         guard_lighthouse_workflow(rdir, workflows, findings, records_mode=True)
     return findings.report(f"records-repo checked: {len(files or ())} files, {n_records} "
                            f"records, {n_workflows} workflows ({n_identical} identical to "
-                           f"the templates), against the pin {sha[:12]}")
+                           f"the templates), room for {max(RECORDS_MAX - n_records, 0)} more "
+                           f"records, against the pin {sha[:12]}")
 
 
 class PinNoRedirect(urllib.request.HTTPRedirectHandler):

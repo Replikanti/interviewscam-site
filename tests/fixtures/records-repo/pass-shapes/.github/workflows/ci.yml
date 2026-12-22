@@ -17,10 +17,10 @@ jobs:
   # `check` from the GitHub Actions app.
   check:
     runs-on: ubuntu-24.04
-    # ADR-0007 Numbers, "Private timeout": max(2 x 300 s, 300 s + 2 x 75 s
-    # + 70 s) = 600 s, so 10 min; a hung job costs at most 10 billed
-    # minutes.
-    timeout-minutes: 10
+    # ADR-0007 Numbers, "The private timeout": 900 s hold a job of 449 s,
+    # 18 records; sitecheck records-repo stops at 16 (RECORDS_MAX). A hung
+    # job costs at most 15 billed minutes.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
