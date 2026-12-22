@@ -5647,6 +5647,44 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {got!r}")
+# R5 with a filler where a name has its space (Replikanti/interviewscam#90):
+# per filler and for two names, the filler for the space, doubled, inside a
+# word plus one for the space (all R1), and next to a space or only inside a
+# word (R0 as before); then a stroke, a Cyrillic and a stroke reading name,
+# and a mark drawn apart for the space. name-hangul-filler-space-cost: a run
+# of 100,000 fillers stays linear, because r5_reading collapses it.
+try:
+    def r5(name, text):
+        return sc.r5_reading(sc.r5_patterns(name), text)
+
+    rows = [(f"U+{cp:04X}", name,
+             tuple(r5(name, t) for t in (name.replace(" ", f), name.replace(" ", f + f),
+                                         name.replace(" ", f).replace("l", "l" + f, 1),
+                                         name.replace(" ", " " + f),
+                                         name.replace("l", "l" + f, 1))))
+            for name in ("Riley Placeholder", "Avery J. Exampleton")
+            for cp in FILLERS for f in (chr(cp),)]
+    bad = [r for r in rows if r[2] != (1, 1, 1, 0, 0)]
+    got = (bad, r5("Ivan Petrov", "Ivan\uffa0Petrov"), r5("Лука Петров", "Лука\u1160Петров"),
+           r5("Ivan Petrov", "lvan\u3164Petrov"),
+           r5("Riley Placeholder", "Riley\u20d2Placeholder"))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-hangul-filler-space", got == ([], 2, 3, 3, 1),
+    f"got (members read wrong, Latin, Cyrillic, stroke, apart mark) {got!r}")
+try:
+    import time
+
+    patterns = sc.r5_patterns("Riley Placeholder")
+    text = "Riley" + "\u3164" * 100_000 + "x"
+    variants = {(text, r): sc.word_variants(text, r) for r in range(len(sc.NAME_READINGS))}
+    start = time.process_time()
+    hit = sc.r5_reading(patterns, text, variants)
+    got = (hit, time.process_time() - start)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-hangul-filler-space-cost",
+    isinstance(got, tuple) and got[0] is None and got[1] < 5, f"got (reading, seconds) {got!r}")
 # The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:

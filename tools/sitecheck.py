@@ -1610,19 +1610,27 @@ def r5_patterns(name):
     NAME_READINGS: each variant of the name (word_variants) as written,
     with no word character right before or after (name_bounds: under R3
     and V3 no stroke either), its "i", "l" and strokes read as in
-    stroke_pattern."""
+    stroke_pattern. Per reading a pair of lists from the same variants: the
+    patterns of the name as above, and the ones whose space also matches
+    APART (stroke_pattern, blank; past R0 only, at R0 the two are equal),
+    so a Hangul filler written where the name has its space does not hide it
+    (Replikanti/interviewscam#90)."""
     patterns = []
     for reading in range(len(NAME_READINGS)):
         folded = word_variants(name, reading, True)
         before, after = name_bounds(reading, r"\w")
-        patterns.append([re.compile(f"{before}{stroke_pattern(text, reading)}{after}")
-                         for text in sorted(t for t in folded if t)])
+        texts = sorted(t for t in folded if t)
+        patterns.append(tuple(
+            [re.compile(f"{before}{stroke_pattern(text, reading, blank)}{after}")
+             for text in texts] for blank in (False, reading > 0)))
     return patterns
 
 
 def r5_reading(patterns, text, variants=None):
     """The first reading under which text holds a name of patterns
-    (r5_patterns), or None; variants caches word_variants per text."""
+    (r5_patterns), or None; variants caches word_variants per text. The
+    blank patterns read each form with a run of APART as one, so their cost
+    stays linear in it (Replikanti/interviewscam#90)."""
     for reading, at in enumerate(patterns):
         if variants is None:
             forms = word_variants(text, reading)
@@ -1630,7 +1638,11 @@ def r5_reading(patterns, text, variants=None):
             if (text, reading) not in variants:
                 variants[text, reading] = word_variants(text, reading)
             forms = variants[text, reading]
-        if any(pattern.search(v) for pattern in at for v in forms):
+        plain, blank = at
+        if any(pattern.search(v) for pattern in plain for v in forms):
+            return reading
+        collapsed = [re.sub(f"{APART}{{2,}}", APART, v) for v in forms]
+        if any(pattern.search(v) for pattern in blank for v in collapsed):
             return reading
     return None
 
@@ -5916,7 +5928,7 @@ def reading_folds(texts, drawn, reading, memo, uncached):
     return memo[reading]
 
 
-def stroke_pattern(text, reading):
+def stroke_pattern(text, reading, blank=False):
     """The regex of a folded name, token or label under a reading: the
     text itself, and under R3 and V3 an "i" or an "l" also as either
     stroke, a stroke of the name (a capital I, folded to STROKE) as "i",
@@ -5942,7 +5954,11 @@ def stroke_pattern(text, reading):
     space or without it. A name of nothing else matches nothing, as one
     that folds to no text. No two GAPs meet over a run of separators unless
     the name holds an APART of its own, so the search stays linear in the
-    text."""
+    text. With blank (R5, r5_patterns) a space of the name also matches
+    APART, a Hangul filler or a mark drawn apart written in its place
+    (Replikanti/interviewscam#90); GAP then stands next to a class that
+    holds APART, so such a pattern is linear only on a text whose runs of
+    APART are collapsed (r5_reading)."""
     if reading == 0:
         return re.escape(text)
     classes = {" ": f"[ {KANA_MARK}]", APART: f"[{APART}{KANA_MARK}]"}
@@ -5951,6 +5967,8 @@ def stroke_pattern(text, reading):
         stroke, space = f"(?:[i{STROKES}]|l(?!l))", f" {STROKES}"
         classes |= {"i": f"[i{STROKES}]", "l": f"[l{STROKES}]", STROKE: stroke,
                     STROKE_CJK: stroke, " ": f"[{space}{KANA_MARK}]"}
+    if blank:
+        classes[" "] = f"[{space}{APART}{KANA_MARK}]"
     text = re.sub(f"(?: ?{KANA_MARK}{APART}*)+$", "", text)
     if not text:
         return NEVER.pattern
