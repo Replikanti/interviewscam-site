@@ -1,1 +1,1 @@
-permissions: write-all: Pages stays off until M6
+permissions: write-all: the public repo never deploys Pages (D4, ADR-0011 part 2)

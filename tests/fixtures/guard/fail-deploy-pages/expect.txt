@@ -1,1 +1,1 @@
-actions/deploy-pages: Pages stays off until M6
+actions/deploy-pages: the public repo never deploys Pages (D4, ADR-0011 part 2)

@@ -1,0 +1,71 @@
+name: deploy
+
+# Builds the site from the real records and publishes it on GitHub Pages
+# (D4, ADR-0011 part 1). The job `build` runs the whole records-mode check
+# and uploads exactly the build it checked; the job `deploy` runs none of
+# our code and holds the only Pages rights of either repo (ADR-0011
+# part 2). A push to main is a merged PR, so every merge deploys, a removal
+# included. The manual start publishes main again after an outside cause
+# has cleared (ADR-0011 part 4). Start a new run for that, never re-run an
+# old one: a re-run publishes the commit of the old run.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One group for every run, and a running deploy is never cancelled. At most
+# one run waits, and a newer one takes its place (GitHub docs, workflow
+# syntax, `concurrency`), so of two merges in a row the newer tree is
+# published last and an older one cannot undo a removal.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # Load-bearing job names: the guard reads this file by them (ADR-0011
+  # part 2).
+  build:
+    runs-on: ubuntu-24.04
+    # ADR-0011 Numbers, "Timeout of the job build": 10 min.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: records
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: Replikanti/interviewscam-site
+          ref: 0123456789abcdef0123456789abcdef01234567
+          path: site
+      # The same step as the job check of ci.yml: a tree that fails one
+      # check is never uploaded, so it is never published.
+      - name: bash site/tools/check.sh --records records
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash site/tools/check.sh --records records
+      # The checked production build, nothing else: no fixture page, no
+      # records source, no script.
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    # Exactly the two rights the one action below needs. No checkout and no
+    # run step, so no code of either repo ever holds them.
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    # ADR-0011 Numbers, "Timeout of the job deploy": the action gives up
+    # after 10 min by itself, plus 1 min for the job's set-up.
+    timeout-minutes: 11
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

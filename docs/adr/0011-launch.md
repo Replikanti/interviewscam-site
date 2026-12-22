@@ -1,0 +1,133 @@
+# ADR-0011: Launch, the deploy workflow and the Pages guard
+
+## Status
+
+Accepted, 2026-12-22 (operator, Replikanti/interviewscam#7, STOP 1). The operator decided part 4 (emergency removal) and, in part 5, that the DNS records wait for the legal review. Parts 1, 2, 3 and 6 and the rest of part 5 are the planner's decisions under the operator's standing rule for this project. Amends [ADR-0007](0007-repo-split.md) part 6 (the private job set, the Lighthouse cadence, the cost rows) and answers the open M6 points of [ADR-0002](0002-check-toolchain.md) (the emergency path), [ADR-0003](0003-browser-checks.md) (the deploy path reads nothing that registry code can write) and [ADR-0004](0004-record-model.md) (`robots.txt`).
+
+This ADR lands with the canonical template of `deploy.yml` and the rules that hold it. The private copy arrives with the launch pin bump, the first bump to a commit that holds this ADR. The rows of Numbers marked "at launch" are measured then and filled in by a later docs PR.
+
+## Context
+
+- **Nothing is published.** Read on 2026-12-22: the Pages API answers 404 for both repos, `interviewscam.com` has no A record at a public resolver, and the records repo has no environment.
+- **A Pages site is public.** On GitHub Team a site published from a private repo is public as soon as it deploys (SPEC D4), so the first deploy is a publication, not a rehearsal.
+- **What publishing needs.** `actions/deploy-pages` needs `pages: write` and `id-token: write` in its job, publishes an artifact of its own run, and "should target the `github-pages` environment (you may use a different environment name if needed, but this is not recommended)" (its README at v5.0.1). GitHub creates an environment that a job names and that does not exist, without protection rules (GitHub docs, "Managing environments for deployment"). Branch policies are available to private repos on Team (GitHub docs, "Deployments and environments").
+- **Concurrency.** Without a group, two runs run side by side. In a group at most one run is in progress and, by default, one waits; a newer run replaces the waiting one. Runs leave the queue in the order in which they started waiting, and GitHub states that ordering is not guaranteed (GitHub docs, workflow syntax, `concurrency`). A re-run uses the commit of the original run (GitHub docs, "Re-running workflows and jobs").
+- **Unpublishing.** "Unpublish site" in the repo's Pages settings removes the current deployment and keeps the settings and the content; the next successful workflow run publishes again (GitHub docs, "Unpublishing a GitHub Pages site").
+- **Measured private jobs** (jobs API, `completed_at - started_at`, 3 campaigns and 1 report): `check` 57 s (run 49860671976), Lighthouse `build` 59 s and `lighthouse` 501 s (run 49861039821), `links-external` 77 s (run 49861045889).
+
+## Decision
+
+### 1. The deploy workflow
+
+The records repo gets a fourth workflow, `deploy.yml`. Its canonical template is `tests/fixtures/records-repo/pass-shapes/.github/workflows/deploy.yml`, pinned and compared byte for byte like the other three (ADR-0007 part 5). It runs on every push to `main` and on manual start.
+
+- The job `build` checks out the records repo and this repo at the pin, runs `bash site/tools/check.sh --records records` and uploads exactly `site/public` with `actions/upload-pages-artifact`.
+- The job `deploy` needs `build` and holds one step, `actions/deploy-pages` with no input. It has no checkout and no run step.
+- One top-level concurrency group, `pages`, with `cancel-in-progress: false`.
+
+**Why:** the goal is that a merged change, a removal above all, reaches the site without anyone remembering a step, and that only a tree that passed every content check is published. `build` runs the check in the same job that uploads, so the published bytes are the checked ones, and a failed check leaves the previous deployment live. The split into two jobs keeps the Pages rights away from the job that runs our code and the pinned tools. The concurrency group stops an older tree from finishing last: without it two merges in a row race, and the loser can put a removed record back. A running deploy is not cancelled, because a cancelled one stops midway.
+**Weak point:** GitHub does not guarantee the order of runs in a group, and a re-run of an old run publishes the commit of that run. So a deploy is repeated by a new dispatch on `main`, never by a re-run, and after a removal the commit of the latest `github-pages` deployment is compared with `main` (Consequences).
+
+**Rejected:**
+
+- *Deploying the artifact of the PR's `check`:* it needs a download across runs with `actions: read`, and puts a PR run on the deploy path.
+- *A deploy job in `ci.yml`:* `pages: write` would sit in the workflow of the required check, which runs on PRs; ADR-0007 part 6 already rejected it.
+- *Manual deploys only:* a removal would wait until somebody remembers it.
+- *`actions/configure-pages`:* Pages is configured once, by hand, before the first deploy. A workflow that can write that setting on every run is a right nobody needs.
+- *`queue: max` in the concurrency group:* every waiting tree would be deployed in turn. Each costs 3 minutes, and only the newest matters.
+
+### 2. The Pages guard
+
+The guard's Pages rules stay: any line of a workflow that names `deploy-pages`, `configure-pages`, `pages: write`, `id-token: write` or `write-all`, in a comment too, is a finding. This repo never deploys Pages, so here nothing passes. In records mode, and only there, three members pass on the lines of one job, `deploy` of `.github/workflows/deploy.yml`: `actions/deploy-pages`, `pages: write` and `id-token: write`. `configure-pages` and `write-all` pass nowhere. A jobs block the guard cannot read by indentation gives no exemption.
+
+The records rules (ADR-0007 part 5) then hold that workflow to one shape: the steps of both jobs in order, `needs: build`, the exact permissions block of `deploy`, `environment: github-pages` as written and in no other job, the exact concurrency block and in no other workflow, `path: site/public` as the only input of the upload, and no input on `deploy-pages`.
+
+**Why:** the deploy right is the right to put anything on the site, so it exists in one place that runs none of our code. The rules name that place exactly, because the byte compare with the template cannot: the template itself is what a mistaken edit here would change, and these rules fail that edit in this repo's self-test before it can be pinned.
+**Weak point:** a workflow file on a private PR branch runs before any check judges it (Consequences, "What stays open").
+
+**Rejected:**
+
+- *An exemption for the whole file:* the job `build` runs `check.sh` and would be allowed a Pages token.
+- *Dropping the Pages rules at launch:* the repo settings (allowed actions, default token) can change without a PR; a guard rule changes only through a reviewed `tools/` change (the reasoning of ADR-0007 part 4).
+
+### 3. The Lighthouse cadence
+
+The weekly run stays. In addition every private PR, a records PR and a pin bump alike, gets a manual start of `lighthouse.yml` on its head before it merges, and a records PR also one of `links-external.yml`. The PR's QA reads both runs at the PR's head commit. The record pages themselves, which records mode does not audit (ADR-0007 Numbers), are measured once at launch through the PageSpeed Insights API, as evidence for Replikanti/interviewscam#7 and not as a gate.
+
+**Why:** from the launch on every merge publishes, so the weekly run alone would leave a page below a §8 threshold public for up to a week. The only run that catches it in time is one before the merge. The records PRs of milestone 5 were already handled this way.
+**Weak point:** the start is a step of the review, not a required check, so a forgotten one shows only on the next Monday.
+
+**Rejected:**
+
+- *A measurement inside the deploy run:* the job `lighthouse` runs registry code and holds a runtime token that can replace the artifacts of its own run (ADR-0003 part 2), so it may never share a run with the Pages artifact.
+- *A push trigger on `main`:* it costs the same minutes and measures after the deploy.
+- *A daily run:* about 360 minutes a month (30 x 12), and a breach still stays public for up to a day.
+- *A `pull_request` trigger:* it would run on every push to a PR, 12 minutes each, where one run on the final head is enough.
+- *The PageSpeed Insights API as a gate:* it needs the page to be public already, and it is a third-party service.
+
+### 4. Emergency removal when a deploy cannot run
+
+The bypass of SPEC §9 covers the merge of an urgent removal. The deploy after it runs the same `check.sh`, so what stopped the check stops the deploy too. Two cases (operator, STOP 1):
+
+- **An outside cause** (a registry or GitHub outage, a vanished image digest): the operator unpublishes the whole site in the Pages settings, and the main session starts `deploy.yml` by dispatch once the cause has cleared.
+- **The private minutes are used up:** the operator lifts the $0 Actions budget stop for that one redeploy.
+
+No deploy path skips a check.
+
+**Why:** a removal protects a person or a company, so it must not wait for a third party, and a site that is down for some hours harms nobody named on it. Unpublishing is one action and publishes no unchecked tree. Used-up minutes are different, because they come back only when the month turns, so unpublishing could take the warnings offline for weeks; one redeploy costs 3 minutes (Numbers).
+**Weak point:** unpublishing takes every page down for one record, and both cases need the operator in person.
+
+**Rejected:**
+
+- *A deploy that skips the failing check:* every session that holds the operator's GitHub token could start it, at any time, and an unchecked tree can carry a live attacker link or a wrong state on a real name.
+- *Leaving the page up until the cause clears:* the end of an outage is unknown, and the removal is urgent by definition.
+
+### 5. The launch order
+
+1. The domain is verified for Pages in the organisation, then the records repo gets Pages with GitHub Actions as its source and the custom domain, and the `github-pages` environment is checked to allow deploys from `main` only.
+2. The launch pin bump deploys while no DNS record points at GitHub. Every served file is compared with the checked artifact.
+3. After the legal review of the licence and the texts has its result, the DNS records are created. Then come HTTPS, the production checks, Search Console and the link on the organisation profile, in that order.
+
+The launch date is set after the result of the legal review. The TXT record `_github-pages-challenge-Replikanti` stays permanently.
+
+**Why:** the domain is verified before any record points at GitHub, because an unverified domain that points at Pages can be claimed by another account (SPEC §9). The first deploy comes before DNS, because a defect in the deploy path would otherwise be public from the first minute; without DNS no visitor reaches the site by its name. DNS waits for the review because it is the first public step, and the licence grant cannot be taken back from the moment the data is public ([ADR-0010](0010-data-licence.md) part 4). Nothing links to the site before HTTPS works. The TXT record stays because GitHub's protection against a takeover rests on it.
+**Weak point:** between step 2 and DNS the site is already served to a client that asks GitHub's addresses for the host by hand. Its content is meant for publication and nobody is pointed there, but the review may still be running (operator, STOP 1: the first deploy does not wait for it).
+
+**Rejected:** DNS together with the first deploy (a defect is public at once); DNS before the custom domain (the takeover window of SPEC §9); a test deploy under another name (it would publish the records without the domain's checks, and the tree has the domain in every absolute URL).
+
+### 6. No `robots.txt` at launch
+
+The site ships no `robots.txt`. The sitemap is submitted in Search Console.
+
+**Why:** a missing file answers 404, and RFC 9309 section 2.3.1.3 lets a crawler access everything then, which is what the site wants. The only line it would hold is `Sitemap:`, and Search Console takes that address directly.
+**Weak point:** a crawler outside Search Console finds the pages by links only, not by the sitemap.
+**Rejected:** a static file with that one line: `literals` refuses any file of `static/` it cannot read (ADR-0004), so it would need a safety-net rule of its own.
+
+## Numbers
+
+Minutes are billed per job, rounded up (ADR-0007 Numbers, "Billing rounding"). A records-mode job is planned at 2 minutes and `lighthouse` at 10, as there.
+
+| Number | Value | Derivation, and what breaks at another value |
+|---|---|---|
+| Timeout of the job `deploy` | 11 minutes | The action stops waiting after its own limit of 600,000 ms (the default and the maximum of its `timeout` input at v5.0.1) and then cancels the deployment. The job's set-up comes on top: 1 s on a job without a checkout (run 44172301083). 601 s rounded up to a whole minute is 11. Lower: the runner kills the job before the action can cancel its deployment. Higher: a hung job bills more. |
+| Timeout of the job `build` | 10 minutes | The records-mode cap of ADR-0007 Numbers with one more term, the Pages upload, 1 s (run 44172301112). Of its three terms the largest is the budget plus the worst case of the downloads: 300 + 294 + 1 = 595 s, still under 600 s. The budget holds while T(P) = 62.2 s + 2.5 s x P stays at or under 300 s, up to 95 pages. Lower: a slow but healthy run is cancelled and a removal is not published. Higher: a hung job costs more of the metered minutes. |
+| Cost of a deploy | 3 minutes per merge or manual start | `build` 2 (T(P) up to 23 pages) plus `deploy` 1 (the smallest billed unit; the job's length is measured at launch). |
+| Cost of the runs before a merge | 12 for `lighthouse.yml`, 3 for `links-external.yml` | ADR-0007 Numbers: `build` 2 + `lighthouse` 10, and 3 for a `links-external` run. Measured (Context): 1 + 9 and 2. |
+| A records PR | 30 minutes at 6 pushes, 60 at 21 | 6 pushes are the private median and 21 the maximum (ADR-0007 Context): 6 x 2 + 12 + 3 + 3 = 30 and 21 x 2 + 12 + 3 + 3 = 60. Before the launch it was 12 and 42. |
+| A pin bump of one push | 17 minutes, 527 in the worst month | 2 + 12 + 3 = 17; one bump a day (ADR-0007 part 5) for 31 days is 527. Before the launch it was 2 and 62. |
+| Capacity | 78 records PRs a month at 6 pushes, 39 at 21 | 3,000 - 61 (other private repos, ADR-0007's figure of 2026-11-17, read again at launch) - 14 (`links-external`, weekly) - 53 (Lighthouse, weekly) - 527 (bumps) = 2,345. 2,345 / 30 = 78.2 and 2,345 / 60 = 39.1, rounded down. An M5-sized month (4 records PRs, 10 bumps) takes 4 x 30 + 10 x 17 + 14 + 53 + 61 = 418 minutes, 13.9 % of 3,000. Beyond the capacity every private run stops, deploys included, and part 4 applies. |
+| Median Lighthouse score | 95 passes, 94 fails, per category | SPEC §8 and ADR-0003 part 3, unchanged. The launch reads the PageSpeed Insights score the same way (score x 100, rounded). |
+| Wait for the HTTPS certificate | at launch | Until the certificate exists the site answers over HTTP only, and nothing links to it. |
+| CDN lifetime of a page | at launch | The `cache-control` max-age that Pages sends. A removed page can be served from GitHub's cache for that long after its deploy. |
+
+## Consequences
+
+- Every merge to the records repo's `main` publishes the site within the time of one `build` and one `deploy`. A pin bump publishes too, so a change here goes live with the bump that brings it in.
+- From this ADR's merge on, the next pin bump has to add `deploy.yml` (the records rules require every canonical workflow), and its merge deploys. So the pin stays where it is until the launch.
+- `deploy.yml` is never disabled, because a removal would then not reach the site. A deploy is repeated with `gh workflow run deploy.yml --ref main`, never with a re-run (part 1). After a removal the reviewer checks that the latest `github-pages` deployment names the merge commit or a later one, and that the page is gone once the CDN lifetime has passed.
+- **What stays open.** A private PR branch can add a workflow of its own with `pages: write` and `id-token: write` (ADR-0007 part 5, "What stays open"). Its `check` turns red, but the workflow runs anyway, and from the launch on it could publish. The branch policy of the `github-pages` environment (`main` only, read before the first deploy) stops a job that names this environment. It does not cover a job that names another one, which the action's README allows; whether GitHub refuses such a deployment has not been tested. That case is held by the rule that `.github/` changes there only as a reviewed pin bump, and by the operator's account being the only one with access to that repo (read on 2026-12-22).
+- When the minutes run out before a removal PR's own `check` has run, that run needs its 2 minutes as well. Part 4 names the redeploy only.
+- If the domain ever gets a CAA record, it has to allow `letsencrypt.org`, which issues the certificate of a Pages site. None exists on 2026-12-22.
+- A downgrade from GitHub Team turns Pages off for a private repo (SPEC D4). The verified domain then still protects against a takeover.
+- The first deploy that fails leaves nothing served; every later one leaves the previous deployment live.
+- `lighthouse.yml` never names the Pages artifact, `deploy.yml` never downloads an artifact, and no workflow restores a cache, so the deploy path reads nothing that registry code can write (ADR-0003 part 2). The guard holds all three.

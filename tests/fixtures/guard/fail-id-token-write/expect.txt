@@ -1,1 +1,1 @@
-id-token: write: Pages stays off until M6
+id-token: write: the public repo never deploys Pages (D4, ADR-0011 part 2)
