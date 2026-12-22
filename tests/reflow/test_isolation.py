@@ -921,6 +921,8 @@ REGION_ROW = {"kind": "a pinned line", "label": "p.lead", "index": 0, "controls"
               "width": 40, "content": True}
 SHOWN = png(marks=[(x, 3, (0x0F, 0x17, 0x2A)) for x in range(5, 30)])
 STRIPES = stripes()
+# The visual viewport of a page scrolled to its top: x, y, width, height.
+VIEW = [0, 0, 320, 640]
 
 
 class FakeTools:
@@ -928,18 +930,20 @@ class FakeTools:
     extras of each step mode, the snapshot, the region, and the eight
     screenshots of a slice (as rendered, hidden outside, every element
     hidden on black, on white and on the stripes, then the paint check's
-    three)."""
+    three), and the widths of the page and of the emulated viewport."""
 
-    def __init__(self, extras=None, snapshot=None, shots=None, region=None):
+    def __init__(self, extras=None, snapshot=None, shots=None, region=None, page_width=320,
+                 screen=320):
         # An override replaces keys of the default extra, not the whole dict,
-        # so a scenario names only what it changes (the :hover read is []);
-        # a list answers the calls of that mode one by one, as given.
-        defaults = {"freeze": {"running": [], "hover": []},
+        # so a scenario names only what it changes (the :hover read is [],
+        # the visual viewport VIEW); a list answers the calls of that mode
+        # one by one, as given.
+        defaults = {"freeze": {"running": [], "hover": [], "view": VIEW},
                     "isolate": {"moved": False, "running": [], "rules": 1, "lines": [],
-                                "hover": []},
+                                "hover": [], "view": VIEW},
                     "blank": {"rules": 2},
                     "unisolate": {"moved": False, "running": [], "sheets": True,
-                                  "focus": True, "hover": []}}
+                                  "focus": True, "hover": [], "view": VIEW}}
         self.extras = {}
         for mode, extra in defaults.items():
             over = (extras or {}).get(mode, {})
@@ -947,8 +951,9 @@ class FakeTools:
         self.snapshot = snapshot if snapshot is not None else page()[0].reply()
         self.shots = list(shots or [SHOWN, SHOWN, png(pixel=BLACK), png(pixel=WHITE), STRIPES,
                                     SHOWN, png(), SHOWN])
-        self.region = dict(REGION_ROW, **(region or {}))
-        self.calls = []
+        self.regions = [dict(REGION_ROW, **(region or {}))]
+        self.width = {"page": page_width, "screen": screen}
+        self.calls, self.clips = [], []
 
     def send(self, method, params=None, session=None, budget=None):
         params = params or {}
@@ -960,12 +965,16 @@ class FakeTools:
         if method == "DOMSnapshot.captureSnapshot":
             return self.snapshot
         if method == "Page.captureScreenshot":
+            self.clips.append(params["clip"])
             return {"data": self.shots.pop(0)}
         if method != "Runtime.evaluate":
             return {}
         expression = params["expression"]
         if "window.__iscRegions = regions" in expression:
-            return {"result": {"value": [dict(self.region)]}}
+            return {"result": {"value": [dict(region) for region in self.regions]}}
+        if expression == sitecheck.REFLOW_PAGE_WIDTH_SCRIPT:
+            self.calls.append("page width")
+            return {"result": {"value": dict(self.width)}}
         if "return {vh: innerHeight}" in expression:
             return {"result": {"value": {"vh": 640}}}
         found = re.search(r'var mode = "(\w+)"', expression)
@@ -981,9 +990,14 @@ class FakeTools:
 
 
 def run(tools):
+    return counted(tools)[1]
+
+
+def counted(tools):
+    """(the number of regions reflow_hits counts as checked, its findings)."""
     findings = sitecheck.Findings()
-    sitecheck.reflow_hits(tools, "s", findings, "w")
-    return findings.items
+    count = sitecheck.reflow_hits(tools, "s", findings, "w")
+    return count, findings.items
 
 
 PIXELS = "(occlusion) the pixels of"
@@ -1003,7 +1017,7 @@ class Plumbing(unittest.TestCase):
                             ({"focus": None}, "the focus did not come back")):
             with self.subTest(extra=extra):
                 back = {"moved": False, "running": [], "sheets": True, "focus": True,
-                        "hover": []}
+                        "hover": [], "view": VIEW}
                 back.update(extra)
                 for key in [k for k, v in back.items() if v is None]:
                     del back[key]
@@ -1250,6 +1264,231 @@ class Plumbing(unittest.TestCase):
         self.assertEqual(len(items), 1, items)
         self.assertIn("the focus did not come back (focus on 'h2#search-answer-heading' "
                       "before, on 'body' after)", items[0])
+
+
+SHOT = "Page.captureScreenshot"
+
+
+def differing_shots():
+    """The hidden capture differs from the rendered one, so a slice that is
+    compared gives the pixel finding."""
+    return [SHOWN, png(), png(pixel=BLACK), png(pixel=WHITE), STRIPES, SHOWN, png(), SHOWN]
+
+
+class PageWidth(unittest.TestCase):
+    """reflow_hits captures no region of a page wider than the emulated
+    viewport, whoever calls it (Replikanti/interviewscam#77)."""
+
+    def test_page_width_bound_inclusive(self):
+        for width in (300, 320):
+            with self.subTest(width=width):
+                tools = FakeTools(page_width=width)
+                self.assertEqual(counted(tools), (1, []))
+                self.assertEqual(tools.calls.count(SHOT), 8)
+                self.assertEqual(tools.calls.count("page width"), 1)
+                self.assertLess(tools.calls.index("page width"), tools.calls.index(SHOT))
+
+    def test_wide_page_captures_nothing(self):
+        for width in (321, 320.5, 705):
+            with self.subTest(width=width):
+                tools = FakeTools(shots=differing_shots(), page_width=width)
+                tools.regions.append(dict(REGION_ROW, label="h1", index=1))
+                self.assertEqual(counted(tools), (0, [
+                    f"FAIL: w: (1) the page is {width} CSS px wide at a 320 px viewport, so "
+                    "captures of its regions are not comparable (Replikanti/interviewscam#76); its "
+                    "regions were not captured"]))
+                self.assertNotIn(SHOT, tools.calls)
+
+    def test_width_is_the_emulated_viewports(self):
+        self.assertEqual(counted(FakeTools(page_width=412, screen=412)), (1, []))
+        count, items = counted(FakeTools(page_width=413, screen=412))
+        self.assertEqual((count, len(items)), (0, 1), items)
+        self.assertIn("(1) the page is 413 CSS px wide at a 412 px viewport", items[0])
+
+    def test_page_width_unreadable_fails_closed(self):
+        for how, value in (("missing", None), ("null", None), ("text", "320"), ("bool", True)):
+            with self.subTest(how=how):
+                tools = FakeTools(page_width=value)
+                if how == "missing":
+                    del tools.width["page"]
+                count, items = counted(tools)
+                self.assertEqual((count, len(items)), (0, 1), items)
+                self.assertIn("(1) the page is ", items[0])
+                self.assertIn("; its regions were not captured", items[0])
+                self.assertNotIn(SHOT, tools.calls)
+
+    def test_viewport_width_unreadable_ends_the_run(self):
+        for how, value in (("missing", None), ("null", None), ("text", "320"), ("bool", True),
+                           ("float", 320.0)):
+            with self.subTest(how=how):
+                tools = FakeTools(page_width=1, screen=value)
+                if how == "missing":
+                    del tools.width["screen"]
+                with self.assertRaisesRegex(sitecheck.UsageError, "viewport.* on w "):
+                    run(tools)
+                self.assertNotIn(SHOT, tools.calls)
+
+    def test_width_not_read_without_a_capture(self):
+        # Nothing is captured of a page without a region, or with only empty
+        # ones (the production /a-z/ list before M5), so its width decides
+        # nothing here and the count stays.
+        empty = dict(REGION_ROW, height=0, content=False)
+        narrow = dict(REGION_ROW, width=0, content=False)
+        for regions in ([], [empty], [narrow], [empty, narrow]):
+            with self.subTest(regions=len(regions)):
+                tools = FakeTools(page_width=705)
+                tools.regions = regions
+                self.assertEqual(counted(tools), (len(regions), []))
+                self.assertNotIn("page width", tools.calls)
+        # One region with a box is enough, wherever it stands in the list.
+        for regions in ([empty, REGION_ROW], [REGION_ROW, empty]):
+            with self.subTest(boxed=regions.index(REGION_ROW)):
+                tools = FakeTools(page_width=705)
+                tools.regions = regions
+                count, items = counted(tools)
+                self.assertEqual((count, len(items)), (0, 1), items)
+
+    def test_hit_findings_stand_on_a_wide_page(self):
+        # Geometry is no capture: a covered control, a layer, a
+        # pseudo-element and text without a box are still named.
+        tools = FakeTools(page_width=705, region={
+            "controls": 1, "misses": ["a hits div"], "over": ["div.x"], "pseudo": ["p::before"]})
+        tools.regions.append(dict(REGION_ROW, label="h1", index=1, height=0))
+        count, items = counted(tools)
+        self.assertEqual((count, len(items)), (0, 5), items)
+        for text in ("(1) the page is 705 CSS px wide at a 320 px viewport",
+                     "'div[.]x' lies over a pinned line", "the pseudo-element 'p::before'",
+                     "(hit) in a pinned line ('p[.]lead'), the centre of 'a hits div'",
+                     "(paint) a pinned line ('h1') holds text or controls but has no box"):
+            self.assertEqual(sum(text in item for item in items), 1, (text, items))
+        self.assertNotIn(SHOT, tools.calls)
+
+
+class View(unittest.TestCase):
+    """The captured slice lies wholly inside the visual viewport at each of
+    the three reads around the pair of captures, or the pair is not compared
+    (Replikanti/interviewscam#77)."""
+
+    PHASES = Plumbing.HOVER_PHASES
+    OUTSIDE = "lies outside the visual viewport"
+
+    def differing(self, view, region=None):
+        """view: the read of every step, or a dict with some steps' reads."""
+        if not isinstance(view, dict):
+            view = {mode: view for mode, _ in self.PHASES}
+        tools = FakeTools({mode: {"view": seen} for mode, seen in view.items()},
+                          shots=differing_shots(), region=region)
+        return tools, run(tools)
+
+    def test_view_edges_inclusive(self):
+        # The slice covers x 100 to 140 and y 200 to 210.
+        region = {"left": 100, "top": 200}
+        for name, touching, beyond in (
+                ("left", [100, 0, 320, 640], [101, 0, 320, 640]),
+                ("top", [0, 200, 320, 640], [0, 201, 320, 640]),
+                ("right", [0, 0, 140, 640], [0, 0, 139, 640]),
+                ("bottom", [0, 0, 320, 210], [0, 0, 320, 209])):
+            with self.subTest(edge=name, view="touching"):
+                _, items = self.differing(touching, region)
+                self.assertEqual(len(items), 1, items)
+                self.assertIn(PIXELS, items[0])
+            with self.subTest(edge=name, view="beyond"):
+                _, items = self.differing(beyond, region)
+                self.assertEqual(len(items), 3, items)
+                for item in items:
+                    self.assertIn("the captured slice (x 100 to 140, y 200 to 210 of the "
+                                  f"page) {self.OUTSIDE} (x {beyond[0]} to "
+                                  f"{beyond[0] + beyond[2]}, y {beyond[1]} to "
+                                  f"{beyond[1] + beyond[3]})", item)
+
+    def test_view_no_tolerance(self):
+        # A fraction of a pixel is outside, and the finding prints it.
+        _, items = self.differing({"freeze": [0.0000001, 0, 320, 640]})
+        self.assertEqual(len(items), 1, items)
+        self.assertIn("(x 1e-07 to 320.0000001, y 0 to 640)", items[0])
+
+    def test_view_each_read_reports_and_blocks(self):
+        for mode, phase in self.PHASES:
+            with self.subTest(mode=mode):
+                _, items = self.differing({mode: [0, 5, 320, 640]})
+                self.assertEqual(items, [
+                    f"FAIL: w: (isolation) {phase} of a pinned line ('p[.]lead'), the captured "
+                    "slice (x 0 to 40, y 0 to 10 of the page) lies outside the visual viewport "
+                    "(x 0 to 320, y 5 to 645), where a capture can show an old raster tile, so "
+                    "the region's pixels are not compared (Replikanti/interviewscam#77)"])
+
+    def test_view_unreadable_fails_closed(self):
+        for mode, phase in self.PHASES:
+            for how, value in (("missing", None), ("null", None), ("three", [0, 0, 320]),
+                               ("five", [0, 0, 320, 640, 1]), ("text", [0, 0, "320", 640]),
+                               ("null inside", [0, 0, 320, None]), ("bool", [False, 0, 320, 640]),
+                               ("string", "0000"), ("dict", {"0": 0})):
+                with self.subTest(mode=mode, how=how):
+                    tools = FakeTools(shots=differing_shots())
+                    if how == "missing":
+                        del tools.extras[mode]["view"]
+                    else:
+                        tools.extras[mode]["view"] = value
+                    items = run(tools)
+                    self.assertEqual(len(items), 1, items)
+                    self.assertIn(f"w: (isolation) {phase} of ", items[0])
+                    self.assertIn("the visual viewport was not read", items[0])
+                    self.assertIn("Replikanti/interviewscam#77", items[0])
+
+    def test_view_full_height_slice_at_a_fraction(self):
+        # The scroll step lands on y 10; the pair's clip is whole pixels.
+        tools, items = self.differing([0, 10, 320, 640], {"top": 10.6, "height": 640})
+        self.assertEqual(len(items), 1, items)
+        self.assertIn(PIXELS, items[0])
+        self.assertEqual((tools.clips[0]["y"], tools.clips[0]["height"]), (11, 639))
+
+    def test_view_read_for_every_slice(self):
+        # Two slices, y 0 to 640 and y 360 to 1000: the view holds the first
+        # alone, so each of the three reads reports the second and its pair,
+        # which differs here, is not compared.
+        tools = FakeTools(shots=[SHOWN, SHOWN, png(pixel=BLACK), png(pixel=WHITE), STRIPES,
+                                 SHOWN, png(), SHOWN] + differing_shots(),
+                          region={"height": 1000})
+        items = run(tools)
+        self.assertEqual(tools.calls.count(SHOT), 16)
+        self.assertEqual(len(items), 3, items)
+        for (_, phase), item in zip(self.PHASES, items):
+            self.assertIn(f"(isolation) {phase} of ", item)
+            self.assertIn("(x 0 to 40, y 360 to 1000 of the page) " + self.OUTSIDE, item)
+
+    def test_view_region_left_of_the_page(self):
+        # The clip starts at the page's edge and keeps the region's width, so
+        # it reaches past the viewport: a finding, which no template meets.
+        _, items = self.differing(VIEW, {"left": -30, "width": 350})
+        self.assertEqual(len(items), 3, items)
+        for item in items:
+            self.assertIn("(x 0 to 350, y 0 to 10 of the page) " + self.OUTSIDE, item)
+
+    def test_view_not_read_after_broken_isolate(self):
+        tools = FakeTools(shots=differing_shots())
+        tools.extras["isolate"] = {"broken": "the region is not in the document's element tree",
+                                   "view": [0, 5, 320, 640]}
+        items = run(tools)
+        self.assertEqual(len(items), 1, items)
+        self.assertIn("so everything outside it cannot be hidden", items[0])
+
+    def test_view_read_in_page_coordinates(self):
+        # The clip of a capture is in page coordinates, so the view is read
+        # with pageLeft and pageTop; offsetLeft and offsetTop count from the
+        # layout viewport, 0 on a scrolled page. Read once per step, after
+        # the blur, after the hiding and while everything is still hidden.
+        script = sitecheck.REFLOW_REGION_PAINT_SCRIPT
+        self.assertIn("var v = window.visualViewport;\n"
+                      "    return v ? [v.pageLeft, v.pageTop, v.width, v.height] : null;", script)
+        self.assertNotIn("offsetLeft", script)
+        self.assertNotIn("offsetTop", script)
+        self.assertEqual(script.count("view()"), 4)
+        order = [script.index(text) for text in (
+            "function view()", "f.blur();", "hover: hovered(), view: view()};",
+            "extra = {broken:", "= window.__iscSheets.concat([sheet]);",
+            "lines: lines, hover: hovered(), view: view()};", 'mode === "unisolate"',
+            "extra.view = view();", "if (sheets) document.adoptedStyleSheets = sheets;")]
+        self.assertEqual(order, sorted(order))
 
 
 if __name__ == "__main__":
