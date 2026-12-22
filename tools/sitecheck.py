@@ -17678,6 +17678,15 @@ REFLOW_WIDE = (1280, 800)
 REFLOW_REGION_CELLS = tuple(
     (width, REFLOW_HEIGHT, state) for width, state in REFLOW_REVEAL_CELLS) + tuple(
     (*REFLOW_WIDE, state) for state in REFLOW_REVEAL_STATES)
+# The cells records mode runs after the base cell (Replikanti/interviewscam#82,
+# ADR-0007 part 1, `--wide-region-cells`): the wide viewport in both script
+# states, the wide end of a record's text geometry (widest column, fewest
+# lines), while the base cell holds the narrow end. The five narrow cells
+# stay with the public check while the four stylesheet premises of
+# tests/reflow/test_region_cells.py (Premises) hold; premise (d) refuses the
+# covers whose landing width a record's text sets, which no set of cells
+# catches (review run 1 of Replikanti/interviewscam-site#55).
+REFLOW_WIDE_REGION_CELLS = tuple(c for c in REFLOW_REGION_CELLS[1:] if c[:2] == REFLOW_WIDE)
 # The proof that a cell's state applied: the viewport and, per prelude,
 # whether its media query matches.
 REFLOW_CELL_SCRIPT = r"""
@@ -17739,15 +17748,19 @@ def region_width_problem(width, seen):
 REFLOW_REGION_CELLS_NOT_RUN = "region cells: not run (--no-region-cells)"
 
 
-def region_cells_summary(measured, cells, regions, honeypots):
-    """The summary segment of the region cells, the base cell left out."""
+def region_cells_summary(measured, cells, regions, honeypots, run_cells=None):
+    """The summary segment of the region cells, the base cell left out. The
+    sizes and states named are those of run_cells, the cells the run used
+    (REFLOW_WIDE_REGION_CELLS in records mode, Replikanti/interviewscam#82);
+    None names every region cell (REFLOW_REGION_CELLS)."""
+    run_cells = REFLOW_REGION_CELLS if run_cells is None else run_cells
     widths = {}
-    for width, height, _ in REFLOW_REGION_CELLS:
+    for width, height, _ in run_cells:
         at = widths.setdefault(height, [])
         if width not in at:
             at.append(width)
     sizes = " and ".join(f"{english_list(at)} x {height}" for height, at in widths.items())
-    states = dict.fromkeys(state for _, _, state in REFLOW_REGION_CELLS)
+    states = dict.fromkeys(state for _, _, state in run_cells)
     return (f"region cells: {measured} of {cells} measured ({sizes} CSS px, "
             f"{english_list(REFLOW_STATES[s] for s in states)}): regions {regions}, "
             f"honeypots without a box {honeypots}")
@@ -19381,16 +19394,41 @@ def region_checks(tools, session, findings, copy_state, cell, state, honeypots, 
     return regions, unboxed
 
 
-def region_cells(tools, session, findings, load, url, where, checks):
-    """The region checks in every cell but the base one (Replikanti/
-    interviewscam#74): each a fresh load with its viewport and script state
-    set before the navigation, as the reveal cells do it. A page that does
-    not load or is wider than the cell is a finding and the next cell runs;
-    a cell whose state the browser does not confirm ends the run (exit 2).
-    checks(cell, state) runs the checks under the label cell. The base
-    cell's state is restored at the end. Returns the cells measured."""
+def region_cell_time(timing, key, where, started):
+    """Adds the seconds since started to timing[key] (the region cell key):
+    the total, the pages, the most one page took and that page, and the same
+    four over the record pages alone (PREVIEW_RECORD_PAGE), which ADR-0007
+    part 1 prices apart from the fixed pages (review run 1 of
+    Replikanti/interviewscam-site#55, finding 2)."""
+    seconds = time.monotonic() - started
+    entry = timing.setdefault(key, {"seconds": 0.0, "pages": 0, "most": 0.0, "page": None,
+                                    "record_seconds": 0.0, "record_pages": 0,
+                                    "record_most": 0.0, "record_page": None})
+    prefixes = ("",) + (("record_",) if PREVIEW_RECORD_PAGE.fullmatch(where) else ())
+    for prefix in prefixes:
+        entry[prefix + "seconds"] += seconds
+        entry[prefix + "pages"] += 1
+        if entry[prefix + "page"] is None or seconds > entry[prefix + "most"]:
+            entry[prefix + "most"], entry[prefix + "page"] = seconds, where
+
+
+def region_cells(tools, session, findings, load, url, where, checks,
+                 cells=REFLOW_REGION_CELLS[1:], timing=None):
+    """The region checks in every cell of cells, by default every one but
+    the base one (Replikanti/interviewscam#74); records mode passes
+    REFLOW_WIDE_REGION_CELLS (Replikanti/interviewscam#82). Each is a fresh
+    load with its viewport and script state set before the navigation, as
+    the reveal cells do it. A page that does not load or is wider than the
+    cell is a finding and the next cell runs; a cell whose state the browser
+    does not confirm ends the run (exit 2). checks(cell, state) runs the
+    checks under the label cell. With a timing dict, each cell's seconds,
+    from its emulation through its checks, a load error or a page too wide
+    included, go into it under (width, height, state) (region_cell_time).
+    The base cell's state is restored at the end. Returns the cells
+    measured."""
     measured = 0
-    for width, height, state in REFLOW_REGION_CELLS[1:]:
+    for width, height, state in cells:
+        started = time.monotonic()
         size = f"{width} x {height} CSS px {REFLOW_STATES[state]}"
         cell = f"{where} at {size}"
         reflow_emulate(tools, session, width, height)
@@ -19399,17 +19437,20 @@ def region_cells(tools, session, findings, load, url, where, checks):
         error = load(url)
         if error:
             findings.add(where, f"did not load at {size}: {error}")
-            continue
-        seen = reflow_value(tools, session, REFLOW_REGION_CELL_SCRIPT, cell)
-        problem = region_width_problem(width, seen)
-        if problem:
-            findings.add(cell, problem)
-            continue
-        problem = cell_state_problem(width, height, seen)
-        if problem:
-            raise UsageError(f"reflow: the cell {size} did not apply on {where}: {problem}")
-        measured += 1
-        checks(cell, state)
+        else:
+            seen = reflow_value(tools, session, REFLOW_REGION_CELL_SCRIPT, cell)
+            problem = region_width_problem(width, seen)
+            if problem:
+                findings.add(cell, problem)
+            else:
+                problem = cell_state_problem(width, height, seen)
+                if problem:
+                    raise UsageError(f"reflow: the cell {size} did not apply on {where}: "
+                                     f"{problem}")
+                measured += 1
+                checks(cell, state)
+        if timing is not None:
+            region_cell_time(timing, (width, height, state), where, started)
     tools.send("Emulation.setScriptExecutionDisabled", {"value": False}, session=session)
     reflow_emulate(tools, session, REFLOW_WIDTH, REFLOW_HEIGHT)
     return measured
@@ -19821,6 +19862,12 @@ def cmd_reflow(args):
     # included (both on one runner, so their ratio is free of its speed).
     n_region_cells = n_region_measured = n_cell_regions = n_cell_honeypots = 0
     base_seconds = cell_seconds = 0.0
+    # The cells after the base one: all seven, or records mode's two wide
+    # ones (Replikanti/interviewscam#82); their seconds per cell
+    # (region_cells' timing), printed to stderr for the cost rows of
+    # ADR-0007 Numbers.
+    region_set = REFLOW_WIDE_REGION_CELLS if args.wide_region_cells else REFLOW_REGION_CELLS[1:]
+    cell_timing = {}
     # The pinned skip-link style (Replikanti/interviewscam#63): the cells
     # compared and those as pinned; the table loads before Chrome starts, so
     # a refused table exits 2 at once.
@@ -20348,9 +20395,10 @@ def cmd_reflow(args):
                     n_cell_honeypots += unboxed
 
                 started = time.monotonic()
-                n_region_cells += len(REFLOW_REGION_CELLS) - 1
+                n_region_cells += len(region_set)
                 n_region_measured += region_cells(tools, session, findings, load,
-                                                  origin + path, where, cell_checks)
+                                                  origin + path, where, cell_checks,
+                                                  region_set, cell_timing)
                 cell_seconds += time.monotonic() - started
             n_copy += len(static_hidden["copy"])
             n_search += len(static_hidden["search-out"])
@@ -20361,6 +20409,20 @@ def cmd_reflow(args):
             print(f"reflow: region checks: {base_seconds:.1f} s in the base cell, "
                   f"{cell_seconds:.1f} s in {n_region_cells} more cells", file=sys.stderr,
                   flush=True)
+            # One line per cell run (Replikanti/interviewscam#82); stderr
+            # only, no verdict reads it.
+            for key in region_set:
+                if key in cell_timing:
+                    entry = cell_timing[key]
+                    record = (f"record pages {entry['record_seconds']:.1f} s on "
+                              f"{entry['record_pages']}")
+                    if entry["record_pages"]:
+                        record += (f", at most {entry['record_most']:.2f} s "
+                                   f"({entry['record_page']})")
+                    print(f"reflow: region cell {key[0]} x {key[1]} CSS px "
+                          f"{REFLOW_STATES[key[2]]}: {entry['seconds']:.1f} s on "
+                          f"{entry['pages']} pages, at most {entry['most']:.2f} s "
+                          f"({entry['page']}); {record}", file=sys.stderr, flush=True)
         for error in sorted(set(SiteHandler.errors)):
             findings.add("public", f"the local server answered {error}; a page was "
                          "measured without one of its files")
@@ -20405,8 +20467,10 @@ def cmd_reflow(args):
                            f"{n_hit_regions}; honeypots without a box, counted per state "
                            f"(S0 and S2): {n_honeypots}; "
                            + (REFLOW_REGION_CELLS_NOT_RUN if args.no_region_cells else
-                              region_cells_summary(n_region_measured, n_region_cells,
-                                                   n_cell_regions, n_cell_honeypots))
+                              region_cells_summary(
+                                  n_region_measured, n_region_cells, n_cell_regions,
+                                  n_cell_honeypots,
+                                  REFLOW_WIDE_REGION_CELLS if args.wide_region_cells else None))
                            + search_summary)
 
 
@@ -24128,11 +24192,15 @@ def build_parser():
     # reflow-cells rows leave the comparison out; check.sh never passes it.
     p.add_argument("--no-style-baseline", action="store_true")
     # The region cells (Replikanti/interviewscam#74): the self-test's
-    # hand-made reflow fixtures and row tables but reflow-region-cells, and
-    # records mode (metered minutes; every stylesheet, script and template
-    # is pinned here, where the public check runs all the cells) leave them
-    # out; step_reflow never passes it.
-    p.add_argument("--no-region-cells", action="store_true")
+    # hand-made reflow fixtures and row tables but reflow-region-cells and
+    # reflow-region-records leave them out (--no-region-cells); records mode
+    # runs the base cell and the two wide cells only (--wide-region-cells,
+    # REFLOW_WIDE_REGION_CELLS, Replikanti/interviewscam#82, ADR-0007 part
+    # 1: metered minutes, and the wide cells hold a record's short-text
+    # end). step_reflow passes neither. Both together are a usage error.
+    region = p.add_mutually_exclusive_group()
+    region.add_argument("--no-region-cells", action="store_true")
+    region.add_argument("--wide-region-cells", action="store_true")
     p.add_argument("public")
     p.set_defaults(func=cmd_reflow)
     p = sub.add_parser("guard", allow_abbrev=False)
