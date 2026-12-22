@@ -71,6 +71,9 @@ FIXTURE_SKIP=(.git .github .gitignore .hugo_build.lock .tools .fixture-site
 # run removes it at its end (step_records_cleanup): no later step of the
 # job, such as an artifact upload, can find it.
 RECORDS_SITE="$CHECK_ROOT/.records-site"
+# The seconds a records-mode run may take before its job no longer fits the
+# private timeout (ADR-0007 Numbers, "Seconds on the records pass line").
+RECORDS_RUN_LIMIT=430
 RECORDS_NOT_RUN_LINE="NOT RUN (records mode): machinery only, held by the pinned commit's green check"
 # shellcheck source=tools/fetch-tools.sh
 source "$CHECK_ROOT/tools/fetch-tools.sh"
@@ -908,7 +911,9 @@ check_main() {
 
 # check_summary <public|records> [<sha12>]: the step table and the final
 # line. Records mode never prints the public all-pass wording: its machinery
-# steps did not run here.
+# steps did not run here. In CI its pass line names the seconds since
+# check.sh started, for the reader of a records PR or a pin bump; no run
+# fails on them (ADR-0007 part 6).
 check_summary() {
   local i failed_steps=() skipped_steps=() not_run=0
   # Every run ends here, also when a records-repo step failed and the reflow
@@ -934,7 +939,7 @@ check_summary() {
   if [[ "$1" == records && $not_run -eq 1 ]]; then
     line="RECORDS LOCAL PASS on $2, HTML validation and reflow not run (CI only)"
   elif [[ "$1" == records ]]; then
-    line="RECORDS PASS on $2: every content check ran and passed"
+    line="RECORDS PASS on $2: every content check ran and passed, in $SECONDS s (the job timeout holds up to $RECORDS_RUN_LIMIT s)"
   elif [[ $not_run -eq 1 ]]; then
     line="LOCAL PASS, HTML validation and reflow not run (CI only)"
   else

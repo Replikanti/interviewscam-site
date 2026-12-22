@@ -23290,6 +23290,11 @@ RECORDS_TOP = (".git", ".github", ".gitignore", "CLAUDE.md", "README.md", "conte
 # nothing read; M6 (Replikanti/interviewscam#7) adds the deploy workflow in
 # one reviewed change.
 RECORDS_WORKFLOWS = ("ci.yml", "lighthouse.yml", "links-external.yml")
+# The most records the timeout of the records-mode jobs is derived for,
+# reports and campaigns together (ADR-0007 Numbers, "The private timeout").
+# Another value is decided there first. Never below the number of records
+# on the records repo's main: the pin bump that brought it would fail.
+RECORDS_MAX = 16
 # Workflow identity (ADR-0007 part 5, PR E): each records workflow is its
 # canonical template in RECORDS_TEMPLATE_DIR of the public checkout at the
 # pin, byte for byte, with the pin written where the template holds
@@ -23304,9 +23309,9 @@ RECORDS_WORKFLOWS = ("ci.yml", "lighthouse.yml", "links-external.yml")
 RECORDS_FIXTURE_PIN = "0123456789abcdef0123456789abcdef01234567"
 RECORDS_TEMPLATE_DIR = "tests/fixtures/records-repo/pass-shapes/.github/workflows"
 RECORDS_WORKFLOW_SHA256 = {
-    "ci.yml": "d6b31ac99650822dd8d65595571a1dd9334b6cfbd6c9a46f2868b47a0651fb28",
-    "lighthouse.yml": "516b500c183b96ac344bd95eeeb4b25942f5ab753b9bf509bf8bfc85e136bc45",
-    "links-external.yml": "e17a103d45b7098d9b87a96b390cdb8d53ceec4d15ac863679b2a9f583f5c638",
+    "ci.yml": "b40bfcb6f166075e8a084deb8bf28caaf64336716938294ef4ae9fdf99649bf1",
+    "lighthouse.yml": "79a7becda232dedb61ff76aff1cff23de7c5f808dd96bb2c2d8633de464cb9ab",
+    "links-external.yml": "0bd29aaaebbc1d7608283874a168899fd6fe77ba75ff9c9c3563d7f5af95dd68",
 }
 # The run steps of a records repo workflow: check.sh in records mode, from
 # the public checkout in site/ on the records checkout in records/, and in
@@ -23382,7 +23387,7 @@ RECORDS_PUBLIC_CHECKOUT = {"persist-credentials": "false", "repository": PUBLIC_
 # request, 24 times the slowest measured call (0.83 s); 3 tries 5 s apart on
 # a connection error or a 5xx only, because a 4xx (a 404, a rate limit) does
 # not clear in seconds; worst case 3 x 20 + 2 x 5 = 70 s, inside the private
-# job's 600 s cap.
+# job's 900 s cap.
 GITHUB_API = "https://api.github.com"
 PIN_API_OVERRIDE = re.compile(r"http://127\.0\.0\.1:[0-9]{1,5}")
 PIN_TIMEOUT = 20
@@ -23981,6 +23986,11 @@ def cmd_records_repo(args):
     n_records = n_workflows = n_identical = 0
     if files is not None:
         n_records = records_layout(rdir, files, findings)
+        if n_records > RECORDS_MAX:
+            findings.add("records repo: content/", f"{n_records} records, past RECORDS_MAX = "
+                         f"{RECORDS_MAX}: the timeout of the records-mode jobs is derived for "
+                         f"at most {RECORDS_MAX} (ADR-0007 Numbers); decide it again there "
+                         "first")
         n_identical = records_workflow_identity(root, rdir, files, sha, findings)
         workflows = [f for f in files if f.startswith(".github/workflows/")
                      and (rdir / f).is_file() and not (rdir / f).is_symlink()]
@@ -23989,7 +23999,8 @@ def cmd_records_repo(args):
         guard_lighthouse_workflow(rdir, workflows, findings, records_mode=True)
     return findings.report(f"records-repo checked: {len(files or ())} files, {n_records} "
                            f"records, {n_workflows} workflows ({n_identical} identical to "
-                           f"the templates), against the pin {sha[:12]}")
+                           f"the templates), room for {max(RECORDS_MAX - n_records, 0)} more "
+                           f"records, against the pin {sha[:12]}")
 
 
 class PinNoRedirect(urllib.request.HTTPRedirectHandler):

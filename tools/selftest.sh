@@ -6978,7 +6978,8 @@ PY
 # output and exits with the check's exit code (the fixture loop judges
 # it). table: one line per row of tests/fixtures/records-repo/cases.tsv on
 # a copy of the base case, each row one edit; a find string absent or
-# present twice fails the row. wiring: cmd_records_repo must hand every
+# present twice fails the row, and @records fills the repo to a number of
+# records (Replikanti/interviewscam#88). wiring: cmd_records_repo must hand every
 # workflow of the records repo to guard_workflows in records mode, which
 # calls guard_workflow_hardening (PR B's shared rules) and
 # records_workflow_rules on each, guard_lighthouse_workflow in records
@@ -7192,6 +7193,17 @@ for line in table.read_text(encoding="utf-8").splitlines():
                 bad = f"unknown @root form {find!r}"
         elif rel == "@nested":
             target = rdir / find
+        elif rel == "@records":
+            # Add records to the section replace until the repo holds find of
+            # them, in both sections together (_index.md is none).
+            section, have = rdir / "content" / replace, 0
+            for path in (rdir / "content").glob("*/*.md"):
+                have += path.name != "_index.md"
+            if not section.is_dir() or int(find) <= have:
+                bad = f"@records cannot reach {find} records from {have} in {replace!r}"
+            else:
+                for i in range(int(find) - have):
+                    (section / f"count-fixture-{i + 1}.md").write_text("+++\n+++\n")
         elif find == "+":
             path = rdir / rel
             if path.exists():
@@ -7216,8 +7228,9 @@ for line in table.read_text(encoding="utf-8").splitlines():
         set_pin(rdir, sha)
         git("-C", str(rdir), "init", "-q")
         rc, out = run_inline(root, target, sha)
-    if expect == "PASS":
-        ok = rc == 0
+    if expect == "PASS" or expect.startswith("PASS "):
+        # PASS <text>: a pass whose output holds the text.
+        ok = rc == 0 and expect[len("PASS "):] in out
     elif expect.startswith("ONLY "):
         # Exactly one finding, the row's: no other rule saw the edit.
         fails = [out_line for out_line in out.splitlines() if out_line.startswith("FAIL: ")]
@@ -11175,6 +11188,25 @@ PY
       n_passed=$((n_passed + 1))
     else
       echo "FAIL wiring/records-token-unset: check_records_main in tools/check.sh does not run the pin step first with \`unset GH_TOKEN GITHUB_TOKEN\` right after it"
+      n_failed=$((n_failed + 1))
+    fi
+
+    # wiring/records-pass-line-seconds (Replikanti/interviewscam#88): in CI
+    # the records pass line prints the seconds of the run next to what the
+    # job timeout holds; a run with NOT RUN (CI only) steps ends with the
+    # local line, without them. unset makes SECONDS a plain variable, so no
+    # clock tick changes it.
+    local pass_line_ci pass_line_local
+    pass_line_ci="$(unset SECONDS; SECONDS=123; STEP_NAMES=(reflow); STEP_RESULTS=(PASS)
+      check_summary records 0123456789ab | tail -n 1)"
+    pass_line_local="$(unset SECONDS; SECONDS=123; STEP_NAMES=(reflow); STEP_RESULTS=("NOT RUN (CI only)")
+      check_summary records 0123456789ab | tail -n 1)"
+    if [[ "$pass_line_ci" == "RECORDS PASS on 0123456789ab: every content check ran and passed, in 123 s (the job timeout holds up to 430 s)" \
+        && "$pass_line_local" == "RECORDS LOCAL PASS on 0123456789ab, HTML validation and reflow not run (CI only)" ]]; then
+      echo "ok   wiring/records-pass-line-seconds (the CI line prints the seconds and the 430 s of ADR-0007, the local line does not)"
+      n_passed=$((n_passed + 1))
+    else
+      echo "FAIL wiring/records-pass-line-seconds: got '$pass_line_ci' and '$pass_line_local'"
       n_failed=$((n_failed + 1))
     fi
 

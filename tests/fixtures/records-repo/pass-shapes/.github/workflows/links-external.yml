@@ -15,8 +15,8 @@ permissions:
 jobs:
   links-external:
     runs-on: ubuntu-24.04
-    # ADR-0007 Numbers, "Private timeout": 10 min.
-    timeout-minutes: 10
+    # ADR-0007 Numbers, "The private timeout": 15 min.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
