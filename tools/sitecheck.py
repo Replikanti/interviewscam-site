@@ -197,7 +197,8 @@ INVISIBLE = dict.fromkeys(c for lo, hi in DEFAULT_IGNORABLE for c in range(lo, h
 # not a Unicode property. INVISIBLE keeps them: the host fold, IGNORED, the
 # search oracle's ignorables and the name reading R0 still drop them; only
 # the readings past R0 read one as APART (FILLERS_AS_APART), a separator
-# as a space is, so a name glued by a filler to the next word is found.
+# as a space is, so a name glued by a filler to the next word is found, and
+# the verdict phrases read one as APART too (BLANKS_AS_APART).
 HANGUL_FILLERS = (0x115F, 0x1160, 0x3164, 0xFFA0)
 TO_DOT = str.maketrans(dict.fromkeys(DOT_CHARS, "."))
 # The bidi controls, Unicode's Bidi_Control property (PropList.txt): the
@@ -1077,8 +1078,9 @@ ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 INDEX_KEYS = ("title", "description")
 # R14: a heuristic net for the D7 label rule, not a proof; review stays
 # binding. A word may not run into a phrase from the left (this is a scam).
-VERDICT_PHRASE = re.compile(r"(?<!\w)(?:verified scam|confirmed scam|is a scam|"
-                            r"scam company|fraudulent company)")
+# Both nets, R14 and render rule 5, read their text through verdict_phrases.
+VERDICT_PHRASES = ("verified scam", "confirmed scam", "is a scam", "scam company",
+                   "fraudulent company")
 
 
 def comparison_variants(text):
@@ -1100,16 +1102,22 @@ def slugify(name):
     return re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")
 
 
+def written_variants(text):
+    """The text as written, entity-decoded, Markdown-unescaped and with its
+    markup stripped, not folded (R5, R14)."""
+    variants = {text, html.unescape(text)}
+    variants |= {MD_ESCAPE.sub(r"\1", v) for v in list(variants)}
+    return variants | {strip_markup(v) for v in list(variants)}
+
+
 def word_variants(text, reading=0, name=False):
     """The text as written, entity-decoded, Markdown-unescaped and with its
     markup stripped: NFKC, case-folded, invisibles dropped, whitespace
-    collapsed (R5, R14); with a reading other than R0, each variant under
+    collapsed (R5); with a reading other than R0, each variant under
     that reading of NAME_READINGS instead (R5, Replikanti/interviewscam#28
     PR 2). With name, the text is a persona name, which V1 to V3 read in
     its drawn order whether or not that differs from the stored one."""
-    variants = {text, html.unescape(text)}
-    variants |= {MD_ESCAPE.sub(r"\1", v) for v in list(variants)}
-    variants |= {strip_markup(v) for v in list(variants)}
+    variants = written_variants(text)
     if reading and name and not NAME_READING_FORMS[reading][1]:
         # As name_pattern: only the stroke readings keep the name's case.
         variants = {unicodedata.normalize("NFKC", v).casefold() for v in variants}
@@ -1566,11 +1574,31 @@ def text_problems(record):
     return problems
 
 
+@functools.cache
+def verdict_patterns():
+    """The pattern of each of VERDICT_PHRASES on a text whose blanks read as
+    APART: a run of spaces and APART between two words, APART nowhere or
+    anywhere inside a word. No gap stands next to a separator, so no two
+    quantifiers meet on one run and the cost stays linear."""
+    return {phrase: re.compile(r"(?<!\w)" + f"[ {APART}]+".join(
+        f"{APART}*".join(word) for word in phrase.split())) for phrase in VERDICT_PHRASES}
+
+
+def verdict_phrases(text):
+    """The VERDICT_PHRASES that text holds, for R14 and render rule 5: the
+    plain fold (fold_words), but a character that draws as a blank and is
+    no whitespace (BLANKS_AS_APART) separates two words as a space does and
+    is transparent inside a word, as the fold that dropped it read it
+    (Replikanti/interviewscam#71)."""
+    folded = fold_words(text.translate(STROKE_FORGERY).translate(BLANKS_AS_APART))
+    return {phrase for phrase, pattern in verdict_patterns().items() if pattern.search(folded)}
+
+
 def verdict_problems(record):
     """R14: no verdict phrase in a free-text string or the body."""
     problems = []
     for path, text in free_text(record) + [("body", record.body)]:
-        found = {m.group() for v in word_variants(text) for m in VERDICT_PHRASE.finditer(v)}
+        found = set().union(*map(verdict_phrases, written_variants(text)))
         for phrase in sorted(found):
             problems.append(f"{path}: contains the verdict phrase {phrase!r}; labels "
                             "state facts, never a verdict (R14, D7)")
@@ -5178,6 +5206,12 @@ CJK_STROKE = "\u4e28"
 # (HANGUL_FILLERS, FILLERS_AS_APART).
 APART = "\ue004"
 FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
+# What the verdict phrases (verdict_phrases) read as APART: every code point
+# that the site's font stacks draw as a blank and that str.split does not
+# take as whitespace, the four Hangul fillers and U+2800, the braille blank
+# (Replikanti/interviewscam#71, ADR-0004 Numbers). The name readings need no
+# U+2800: it is no letter, so it ends a name there already.
+BLANKS_AS_APART = {**FILLERS_AS_APART, 0x2800: APART}
 # KANA_MARK stands for a kana sound mark that has two meanings where it is
 # (apart_marks, Replikanti/interviewscam#86): the mark of a voiced kana
 # ("力" + U+3099 for ガ), which the skeleton reads as a space, or a stray
@@ -7091,8 +7125,7 @@ def persona_label_problems(page, personas, own=None):
 
 def verdict_page_problems(page):
     """Rule 5: no R14 verdict phrase on a record or section page."""
-    found = {m.group() for text in page_texts(page) + hidden_texts(page)
-             for m in VERDICT_PHRASE.finditer(fold_words(text))}
+    found = set().union(*map(verdict_phrases, page_texts(page) + hidden_texts(page)))
     return [f"rule 5: the page contains the verdict phrase {phrase!r}; labels state "
             "facts, never a verdict (D7, R14)" for phrase in sorted(found)]
 
