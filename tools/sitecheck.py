@@ -200,6 +200,16 @@ INVISIBLE = dict.fromkeys(c for lo, hi in DEFAULT_IGNORABLE for c in range(lo, h
 # as a space is, so a name glued by a filler to the next word is found, and
 # the verdict phrases read one as APART too (BLANKS_AS_APART).
 HANGUL_FILLERS = (0x115F, 0x1160, 0x3164, 0xFFA0)
+# The controls a browser draws as nothing and no fold drops: of U+0001 to
+# U+001F and U+007F to U+009F only U+007F adds 0.00 px in headless Chrome 143
+# and 147, in both font stacks of the site, inside a word and next to a space
+# (Replikanti/interviewscam#89, ADR-0004 Numbers). Tab, line feed and carriage
+# return draw as a space, which split reads; every other one draws a visible
+# sign. A literal, because it is a measurement of the browser, not a Unicode
+# property. Only the look-alike reading of the verdict phrases
+# (verdict_look_fold) reads one as nothing: in fold_words a name written with
+# U+007F between its words would be glued and lost.
+ZERO_WIDTH_CONTROLS = (0x7F,)
 TO_DOT = str.maketrans(dict.fromkeys(DOT_CHARS, "."))
 # The bidi controls, Unicode's Bidi_Control property (PropList.txt): the
 # Arabic letter mark, the two marks, the five embeddings and overrides and
@@ -1078,7 +1088,9 @@ ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 INDEX_KEYS = ("title", "description")
 # R14: a heuristic net for the D7 label rule, not a proof; review stays
 # binding. A word may not run into a phrase from the left (this is a scam).
-# Both nets, R14 and render rule 5, read their text through verdict_phrases.
+# Both nets, R14 and render rule 5, read their text through verdict_phrases,
+# which reads it twice, plain and with look-alike letters
+# (Replikanti/interviewscam#89).
 VERDICT_PHRASES = ("verified scam", "confirmed scam", "is a scam", "scam company",
                    "fraudulent company")
 
@@ -1574,24 +1586,110 @@ def text_problems(record):
     return problems
 
 
+def verdict_pattern(phrase, classes):
+    """The pattern of one phrase on a text whose blanks read as APART: a run
+    of spaces and APART between two words, APART nowhere or anywhere inside a
+    word, each character read as classes.get(c, c). No gap stands next to a
+    separator, so no two quantifiers meet on one run and the cost stays
+    linear."""
+    return re.compile(r"(?<!\w)" + f"[ {APART}]+".join(
+        f"{APART}*".join(classes.get(c, c) for c in word) for word in phrase.split()))
+
+
 @functools.cache
 def verdict_patterns():
-    """The pattern of each of VERDICT_PHRASES on a text whose blanks read as
-    APART: a run of spaces and APART between two words, APART nowhere or
-    anywhere inside a word. No gap stands next to a separator, so no two
-    quantifiers meet on one run and the cost stays linear."""
-    return {phrase: re.compile(r"(?<!\w)" + f"[ {APART}]+".join(
-        f"{APART}*".join(word) for word in phrase.split())) for phrase in VERDICT_PHRASES}
+    """The pattern of each of VERDICT_PHRASES on the plain fold."""
+    return {phrase: verdict_pattern(phrase, {}) for phrase in VERDICT_PHRASES}
+
+
+@functools.cache
+def verdict_look_patterns():
+    """The pattern of each of VERDICT_PHRASES on verdict_look_fold: the
+    phrase is folded too, because the skeleton reads "m" as "rn"; an "i" may
+    be written as "l" or as a character that draws as a vertical stroke
+    (STROKES), an "l" as such a stroke. A stroke is no word character, so
+    the left edge holds after one ("|" glued to the phrase); a cased letter
+    that draws as a stroke stays a letter (LookCharacters)."""
+    classes = {"i": f"[il{STROKES}]", "l": f"[l{STROKES}]"}
+    return {phrase: verdict_pattern(_skeleton(phrase, False, True), classes)
+            for phrase in VERDICT_PHRASES}
+
+
+class LookCharacters(dict):
+    """The str.translate table verdict_look_fold applies before the skeleton,
+    filled per character on first use. The skeleton alone would lose what the
+    source character is:
+    - ZERO_WIDTH_CONTROLS read as nothing, BLANKS_AS_APART as APART;
+    - a character that is no whitespace but whose skeleton holds some (U+00A8
+      and the other spacing diacritics) draws a sign, so it reads as U+FFFD
+      and is no gap; so does one that is no mark but whose skeleton is marks
+      alone, which are dropped (U+309C, U+2982). Category C stays dropped:
+      an invisible (U+200B), or a character this Python does not know, which
+      may be a newer mark of the table (U+1AD9);
+    - a compatibility form of one letter (U+02E2, U+24B8) reads as that
+      letter where the skeleton reads another sign, so one phrase may mix it
+      with look-alikes; not U+017F, which draws as an "f";
+    - a cased letter, or a form of an ASCII letter or digit (U+2160), whose
+      skeleton ends in no word character ("I", "1", U+0142, U+00F0) stays a
+      letter, a stroke as "l", so it closes the left edge of a phrase
+      ("AIscam company"); a sign ("|") or a letter without case (U+01C0)
+      that draws as a stroke leaves it open."""
+
+    def __missing__(self, cp):
+        self[cp] = out = self.read(chr(cp))
+        return out
+
+    @staticmethod
+    def read(ch):
+        if ord(ch) in ZERO_WIDTH_CONTROLS:
+            return None
+        if ord(ch) in BLANKS_AS_APART:
+            return APART
+        skeleton, plain = _skeleton(ch, False, True, stroke=True), fold_words(ch)
+        if re.search(r"\s", skeleton) and not ch.isspace():
+            return "\ufffd"
+        if not skeleton and unicodedata.category(ch)[0] not in "MC":
+            return "\ufffd"
+        if re.fullmatch("[a-z]", plain) and skeleton not in tuple(STROKES) and ch != "\u017f":
+            return plain
+        if unicodedata.category(ch) in ("Lu", "Ll", "Lt") or \
+                re.search(r"[a-z0-9]\Z", plain):
+            letters = re.sub(f"[{STROKES}]", "l", skeleton)
+            return letters if re.search(r"\w\Z", letters) else letters + "x"
+        return ch
+
+
+LOOK_CHARACTERS = LookCharacters()
+
+
+def verdict_look_fold(text):
+    """The look-alike reading of the verdict phrases: the text in the order a
+    browser draws it, each character read by LOOK_CHARACTERS, then the
+    confusables skeleton in its stroke form, combining marks dropped. A mark
+    drawn apart is dropped as well and is never a gap, so apart stays False
+    (Replikanti/interviewscam#89)."""
+    text = visual_order(text).translate(LOOK_CHARACTERS)
+    return " ".join(_skeleton(text, False, True, stroke=True).split())
+
+
+def verdict_look_phrases(text):
+    """The VERDICT_PHRASES in the look-alike reading of text: written with
+    look-alike letters or with U+007F (Replikanti/interviewscam#89)."""
+    look = verdict_look_fold(text.translate(STROKE_FORGERY))
+    return {phrase for phrase, pattern in verdict_look_patterns().items() if pattern.search(look)}
 
 
 def verdict_phrases(text):
-    """The VERDICT_PHRASES that text holds, for R14 and render rule 5: the
-    plain fold (fold_words), but a character that draws as a blank and is
-    no whitespace (BLANKS_AS_APART) separates two words as a space does and
-    is transparent inside a word, as the fold that dropped it read it
-    (Replikanti/interviewscam#71)."""
+    """The VERDICT_PHRASES that text holds, for R14 and render rule 5, in
+    either of two readings. The plain fold (fold_words), but a character that
+    draws as a blank and is no whitespace (BLANKS_AS_APART) separates two
+    words as a space does and is transparent inside a word, as the fold that
+    dropped it read it (Replikanti/interviewscam#71). And the look-alike
+    reading (verdict_look_phrases). The result is the union, so the second
+    reading loses nothing the first finds."""
     folded = fold_words(text.translate(STROKE_FORGERY).translate(BLANKS_AS_APART))
-    return {phrase for phrase, pattern in verdict_patterns().items() if pattern.search(folded)}
+    return {phrase for phrase, pattern in verdict_patterns().items() if pattern.search(folded)} \
+        | verdict_look_phrases(text)
 
 
 def verdict_problems(record):
@@ -7294,8 +7392,13 @@ def persona_label_problems(page, personas, own=None):
 
 
 def verdict_page_problems(page):
-    """Rule 5: no R14 verdict phrase on a record or section page."""
-    found = set().union(*map(verdict_phrases, page_texts(page) + hidden_texts(page)))
+    """Rule 5: no R14 verdict phrase on a record or section page. The
+    look-alike reading takes the page also as Element.bidi_text joins it,
+    without and with its hidden content: a browser orders each block on its
+    own, so a right-to-left letter in one leaves the next as it is stored."""
+    found = set().union(*map(verdict_phrases, page_texts(page) + hidden_texts(page)),
+                        *map(verdict_look_phrases, (page.root.bidi_text(),
+                                                    page.root.bidi_text(shown=False))))
     return [f"rule 5: the page contains the verdict phrase {phrase!r}; labels state "
             "facts, never a verdict (D7, R14)" for phrase in sorted(found)]
 
