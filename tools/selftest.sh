@@ -5700,6 +5700,16 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-apart-cap", got == [1, 1, 1, 2, 2, 2, 2, 4], f"got {got!r}")
+# The D10 label takes no filler for its spaces, in any reading: only R5 asks
+# stroke_pattern for blank patterns, so a label drawn with one stays missing.
+try:
+    label = " " + sc.PERSONA_LABEL
+    got = [(r, t) for r in range(len(sc.NAME_READINGS))
+           for t in (label, *(label.replace(" ", chr(cp)) for cp in FILLERS))
+           if bool(sc.label_pattern(r).match(sc.name_fold("Avery" + t, r, drawn=True), 5)) != (t == label)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-hangul-filler-label", got == [], f"read wrong (reading, text) {got!r}")
 # The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:
