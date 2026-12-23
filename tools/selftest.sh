@@ -5774,8 +5774,12 @@ row("name-r5-language", pairs_seen > 0 and hits_seen > 0 and not bad,
     f"{pairs_seen} pairs, {hits_seen} hits, differ (reading, name, text, wanted): {bad[:3]!r}")
 # The search of R5 costs the length of the name times the length of the text
 # and nothing else (r5_finds): each name on whole copies of a text made for it.
+# Names of 200 different digit words and of 1,000 different characters hold
+# that no step scans the text for its word again.
 try:
     m, k = "ミ", "ミ\u3099"
+    numbers = " ".join(str(n) for n in range(1000, 1200))
+    han = [chr(0x4E00 + n) for n in range(1_000)]
     crafted = ((" ".join([k] * 16), (k + " \u20d2") * 15 + "ミx "),
                (" ".join([k + "I"] * 16), "\u3164ミII" * 16 + "x "),
                (" ".join(["II"] * 16), "\u3164I\u3164I" * 16 + "I" * 64 + "x "),
@@ -5786,6 +5790,9 @@ try:
                ("10 Avery", "10" * 50_000 + " x"),
                ("Avery 11 11 11 Smith", "Avery" + "\u31641" * 50_000 + " x"),
                ("11 " * 9 + "Smith", "\u31641" * 60 + " x"),
+               (numbers + " Smith", numbers + " x " + "\u31641" * 49_500),
+               ("".join(han) + " Smith", "".join(han) + " x " + "\u31641" * 49_500),
+               (" ".join(han) + " Smith", " ".join(han) + " x " + "\u31641" * 49_000),
                ("Bodogohom".replace("o", "o\u0329"), "Bodogohom".replace("o", "o" + "\u20d2" * 2_000) + "x "))
     got = []
     for name, text in crafted:
@@ -5799,6 +5806,15 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = [(repr(exc), 99)]
 row("name-r5-cost", all(hit is None and seconds < 5 for hit, seconds in got),
     f"got (reading, seconds) {got!r}")
+# A name that ends in an invisible after a character the fold reads as ending
+# in a mark (U+4E00, a voiced kana): found at R0 before a next word, with the
+# invisible and without it, which is why R18 lets it stand.
+try:
+    bad = [(ascii(n), got) for n in ("例 健一\U000e0100", "例 ミガ\ufe0f", "例 ミー\u200b")
+           for got in ((r5(n, n), r5(n, n[:-1])),) if got != (0, 0)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = repr(exc)
+row("name-r5-invisible-end", not bad, f"not read at R0 (name, with it and without): {bad!r}")
 # The names of the pass- rows of records-persona that have a space, each in
 # plain text (R0) and with each filler for its spaces (R1).
 try:

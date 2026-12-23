@@ -228,13 +228,23 @@ counted category plus a katakana name with U+30FC, and `pass-alias-nfkc-square-m
 counts only through NFKC).
 
 From Replikanti/interviewscam#95 ([ADR-0004](../adr/0004-record-model.md) part 5 amendment "Names
-the name rules can search") it also refuses a name with text that the name rules cannot search, one
-finding each: a Hangul filler (`HANGUL_FILLERS`) as written or entity-decoded, and a fold that ends
-in a space and a mark drawn apart (after a voiced kana, U+30FC, another modifier letter or a written
-space); no bound on words, because the search of R5 (`r5_finds`) needs none; rows
-`alias-hangul-filler-*`, `name-hangul-filler-3164`, `alias-*-apart-end`,
-`alias-twenty-words-fillers-in-body` (R5 finds a long name), and the `pass-alias-*` rows for 20
-words, a mark inside a name and the shapes of real names.
+the name rules can search") it also refuses three forms of a name with text that R5 loses past R0,
+one finding each, as written or entity-decoded:
+
+- a Hangul filler (`HANGUL_FILLERS`);
+- a combining mark (category M) at its beginning;
+- a fold that ends in a space and a mark drawn apart (after a voiced kana, U+30FC, another modifier
+  letter or a written space), unless another reading past R0 finds the name before a next word.
+
+The invisibles are left out for the last two, so a name that ends in a variation selector passes;
+there is no bound on words, because the search of R5 (`r5_finds`) needs none. Its cost is bounded
+because the text is looked through once per different character of the name, never once per word:
+keep it so (`confusables/name-r5-cost`).
+
+Rows `alias-hangul-filler-*`, `name-hangul-filler-3164`, `alias-leading-mark-*`,
+`name-leading-mark-0947`, `alias-*-apart-end*`, `alias-twenty-words-fillers-in-body` (R5 finds a
+long name), and the `pass-alias-*` rows for 20 words, a mark inside a name, a selector at the end
+and the shapes of real names.
 
 ### R19, artifact whitespace
 
