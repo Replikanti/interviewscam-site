@@ -6096,8 +6096,12 @@ def stroke_pattern(text, reading, blank=False):
     initial, where no space follows, name_pattern takes the text with that
     space or without it. A name of nothing else matches nothing, as one
     that folds to no text. No two GAPs meet over a run of separators unless
-    the name holds an APART of its own, so the search stays linear in the
-    text. With blank (R5, r5_patterns) a space of the name also matches
+    the name holds an APART of its own, so without one the search is linear
+    in the length of such a run. It is not linear in the text for a name with
+    a word made only of "I", "l" or the "1"s of a digit word that is not its
+    last word: under R3 and V3 those are also strokes, which stand for a
+    space, so on a text crafted of them the time grows polynomially
+    (ADR-0004, Replikanti/interviewscam#91). With blank (R5, r5_patterns) a space of the name also matches
     APART, a Hangul filler or a mark drawn apart written in its place
     (Replikanti/interviewscam#90); GAP then stands next to a class that
     holds APART, so such a pattern is linear in the length of a run of APART
@@ -6136,7 +6140,7 @@ def stroke_pattern(text, reading, blank=False):
             return spell(word)
         near = f"(?:(?<={APART})|(?=[{word}{''.join(read)}]*{APART}))"
         either = GAP.join(f"[{d}{r}]" for d, r in zip(word, read))
-        return f"(?:{spell(word)}|(?<!{STROKE}){near}{either}(?!{STROKE}))"
+        return f"(?:{spell(word)}|(?<![{STROKES}]){near}{either}(?![{STROKES}]))"
 
     def pieces(part):
         return GAP.join(digit_word(piece) if i % 2 else spell(piece)

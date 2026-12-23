@@ -5761,7 +5761,11 @@ cases = [("Agent 2010 Smith", f"Agent{F}2010{F}Smith", [1, 2, 3], 1),
          ("Avery 10", "Avery Lo x", [], None), ("Avery 10", "Avery IO x", [], None),
          ("Avery 10", f"Avery{F}110{F}x", [], None), ("10 Avery", f"101{F}Avery", [], None),
          ("Avery 10", f"Avery{F}100", [], None), ("Avery 10", f"Avery{F}10x", [], None),
-         ("Avery 10", "Avery10", [], None), ("Avery 10", f"Avery{F}12", [], None)]
+         ("Avery 10", "Avery10", [], None), ("Avery 10", f"Avery{F}12", [], None),
+         ("Agent 10 11", f"Agent{F}10{F}11", [1, 2, 3], 1),
+         ("101 Avery", f"Ask 10\u200b1{F}Avery x", [1, 2, 3], 1),
+         ("Avery 10", f"Avery{F}\u4e2810{F}x", [], None),
+         ("Avery 10", "Avery lo\u0329 si", [1, 2], 1)]
 try:
     got = [(n, t, found(n, t)) for n, t, *want in cases if found(n, t) != tuple(want)]
     if not labelled("Avery 10", f"Avery{F}10{L}"):
@@ -5780,16 +5784,22 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-digit-word-only", got == {"Avery 10": [1, 2, 3, 4, 5, 6], "Avery Exampleton": [],
                                     "Agent 42": [], "Avery 1": [], "Avery10": []},
     f"got (name, readings with the second spelling) {got!r}")
+# The last text is for a word of "1"s that is not the last word: in R3 its
+# letters are also strokes, which stand for a space, so the search grows
+# polynomially there (ADR-0004, Replikanti/interviewscam#91). The length
+# keeps it far under the bound today and fails a search some ten times slower.
 try:
     got = []
-    for text in ((f"Avery{F * 100_000}10x ") * 2, f"Avery {'10' * 100_000}{F}x",
-                 f"Avery{f'{F}1' * 100_000}x"):
+    long = [("Avery 10", text) for text in ((f"Avery{F * 100_000}10x ") * 2,
+                                            f"Avery {'10' * 100_000}{F}x",
+                                            f"Avery{f'{F}1' * 100_000}x")]
+    for name, text in (*long, ("Avery 11 Smith", f"Avery{f'{F}1' * 3_000} x")):
         variants = {(text, r): sc.word_variants(text, r) for r in range(len(sc.NAME_READINGS))}
         folds = [sc.name_fold(text, r) for r in range(len(sc.NAME_READINGS))]
-        patterns = sc.r5_patterns("Avery 10")
+        patterns = sc.r5_patterns(name)
         start = time.process_time()
         hit = (sc.r5_reading(patterns, text, variants),
-               [r for r, f in enumerate(folds) if f and sc.name_pattern("Avery 10", r).search(f)])
+               [r for r, f in enumerate(folds) if f and sc.name_pattern(name, r).search(f)])
         got.append((hit, round(time.process_time() - start, 3)))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
