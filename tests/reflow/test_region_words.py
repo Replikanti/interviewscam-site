@@ -208,6 +208,40 @@ class Measure(unittest.TestCase):
         self.assertEqual(starts, [(0, 640, 0), (360, 640, 640)])
         self.assertEqual(tally["words"], 1)
 
+    def test_fractional_top_reads_every_row(self):
+        # A region from y 0.4 to 1500.4, more than two viewports of 640 high:
+        # its slices start at a fraction, and every whole row of it is read
+        # by the captures the pixel comparisons use, and counted for its
+        # words exactly once.
+        for top, height in ((0.4, 1500), (0.4, 1280), (0.5, 640.3), (0.4, 639.5),
+                            (0, 1500), (0.984375, 2000.03125)):
+            with self.subTest(top=top, height=height):
+                counts, shots = [], [iso.SHOWN, iso.SHOWN, shot(pixel=iso.BLACK),
+                                     shot(pixel=iso.WHITE), iso.STRIPES, iso.SHOWN, shot(),
+                                     iso.SHOWN]
+                slices = math.ceil(height / 640)
+                view = {"view": [0, 0, 320, 4000]}
+                tools = iso.FakeTools(
+                    shots=shots * slices, region={"top": top, "height": height},
+                    words={"words": [word(reference=1)]},
+                    extras={k: view for k in ("freeze", "isolate", "unisolate")})
+
+                def ink(second, bare, inner, start, words):
+                    counts.append((inner["y"], inner["height"], start))
+                    words[0].update(painted=9, legible=9)
+
+                with mock.patch.object(sitecheck, "word_ink", ink):
+                    _, items, tally = hits(tools)
+                self.assertEqual((items, tally["words"], len(counts)), ([], 1, slices))
+                rows = list(range(math.ceil(top), math.floor(top + height)))
+                captured = {y for y0, high, _ in counts for y in range(y0, y0 + high)}
+                self.assertEqual(sorted(captured), rows)
+                # word_ink counts from the first row not counted yet.
+                read = [y for y0, high, start in counts for y in range(start, y0 + high)]
+                self.assertEqual(read, rows)
+                # No slice is higher than the viewport it is captured in.
+                self.assertLessEqual(max(high for _, high, _ in counts), 640)
+
     def test_overlap_geometry(self):
         def laid(text, *box, **over):
             return word(text, natural=box[2] - box[0], boxes=[list(box)], **over)

@@ -31,7 +31,7 @@ FIXTURES="$SELFTEST_ROOT/tests/fixtures"
 # reflow-isolation/case-pin. A PR that adds or removes a case there updates
 # its count in the same diff; removing a module or a case is then an edit
 # under tools/ (a safety-net change), not a quiet deletion.
-REFLOW_ISOLATION_CASES=(test_cells:15 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:22 test_page_load:20 test_region_cells:58 test_region_words:27 test_search_stop:7 test_stacking:4 test_style:56)
+REFLOW_ISOLATION_CASES=(test_cells:15 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:22 test_page_load:20 test_region_cells:58 test_region_words:28 test_search_stop:7 test_stacking:4 test_style:56)
 # The version the synthetic Lighthouse reports in tests/fixtures/lighthouse/
 # carry. Fixed, not the pin, so a Lighthouse upgrade does not touch them.
 LIGHTHOUSE_FIXTURE_VERSION=13.6.0

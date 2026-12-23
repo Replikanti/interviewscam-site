@@ -20084,7 +20084,7 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
         starts[-1] = top + height - size
         problem = None
         region_id = reflow_region_id(tools, session, region["index"], where)
-        listed, judged, counted = None, 0, -math.inf
+        listed, judged, counted, ended = None, 0, -math.inf, math.inf
         if words:
             started = time.monotonic()
             listed, unread = region_words(reflow_value(
@@ -20116,7 +20116,12 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
             # images are compared only when every guard and the proof hold;
             # each finding says why a slice is not compared.
             x0, x1 = math.ceil(clip["x"]), math.floor(clip["x"] + clip["width"])
+            # A slice starts at the row the one before ended at: the row that
+            # a fractional top cuts lies in both of them only in part, but
+            # wholly inside the region (review run 1 of interviewscam-site#69).
             y0, y1 = math.ceil(clip["y"]), math.floor(clip["y"] + clip["height"])
+            y0 = min(y0, ended)
+            ended = y1
             inner = {"x": x0, "y": y0, "width": max(x1 - x0, 1), "height": max(y1 - y0, 1),
                      "scale": 1}
 
