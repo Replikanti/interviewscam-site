@@ -18239,13 +18239,15 @@ REFLOW_WIDE_REGION_CELLS = tuple(c for c in REFLOW_REGION_CELLS[1:] if c[:2] == 
 # paints most of its ink, reaches REFLOW_TEXT_CONTRAST and lies on no other
 # word. The smallest size is the smallest `[type]` token of data/tokens.toml
 # (chip, CSS px); the smallest share of its natural width a word may be drawn
-# in; the smallest share of the ink the same word has on a canvas; the
-# smallest distance of two words one above the other, in font sizes; and the
-# part of a word's box, from its top, whose ink counts: the underline takes
-# the glyph fill colour and lies below it.
+# in; the smallest share of the ink the same word has on a canvas, for a word
+# with a letter or digit and for punctuation alone (a comma has 6 pixels, so
+# one of them is a large share); the smallest distance of two words one above
+# the other, in font sizes; and the part of a word's box, from its top, whose
+# ink counts: the underline takes the glyph fill colour and lies below it.
 REFLOW_WORD_MIN_FONT = 13
 REFLOW_WORD_MIN_WIDTH = 0.9
-REFLOW_WORD_MIN_INK = 0.5
+REFLOW_WORD_MIN_INK = 0.79
+REFLOW_SYMBOL_MIN_INK = 0.25
 REFLOW_WORD_MIN_PITCH = 0.8
 REFLOW_WORD_BAND = 0.75
 # The proof that a cell's state applied: the viewport and, per prelude,
@@ -19925,8 +19927,8 @@ REFLOW_WORD_KINDS = (
                    "in it)"),
     ("spacing", f"are drawn narrower than {REFLOW_WORD_MIN_WIDTH} of their natural width, so "
                 "their letters lie on each other"),
-    ("ink", f"paint less than {REFLOW_WORD_MIN_INK} of their ink, so something in the region "
-            "covers, cuts or hides them"),
+    ("ink", f"paint less than {REFLOW_WORD_MIN_INK} of their ink ({REFLOW_SYMBOL_MIN_INK} for "
+            "punctuation alone), so something in the region covers, cuts or hides them"),
     ("contrast", f"have no pixel at {REFLOW_TEXT_CONTRAST}:1 against what lies under them"),
     ("overlap", f"lie on another word (less than {REFLOW_WORD_MIN_PITCH} of the font size "
                 "apart)"))
@@ -19945,10 +19947,11 @@ def word_problem(word):
     drawn = sum(right - left for left, _, right, _ in word["boxes"])
     if drawn < REFLOW_WORD_MIN_WIDTH * natural:
         return "spacing", f"{drawn:.1f} of {natural:.1f} CSS px"
-    if word["painted"] < REFLOW_WORD_MIN_INK * reference:
+    least = REFLOW_WORD_MIN_INK if word["letter"] else REFLOW_SYMBOL_MIN_INK
+    if word["painted"] < least * reference:
         return "ink", f"{word['painted']} of {reference} pixels"
     # Punctuation carries no reading of its own and is too thin to reach the
-    # ratio at every size, so only a letter or digit must.
+    # contrast at every size, so only a letter or digit must.
     if word["letter"] and not word["legible"]:
         return "contrast", f"{word['painted']} pixels painted"
     return None
