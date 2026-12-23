@@ -250,13 +250,15 @@ class HoldStill(unittest.TestCase):
         self.assertNotIn("paint", text)
 
     def test_hold_still_names_the_pixels(self):
-        # 8 x 4: the first and the last pixel, alone and together.
+        # 8 x 4: the first and the last pixel, alone and together. Pixel 9
+        # differs by exactly the tolerance, so it is never counted.
         for marks, where in (((0,), "1 pixel(s) differ, x 0 to 0, y 0 to 0 of the box"),
                              ((31,), "1 pixel(s) differ, x 7 to 7, y 3 to 3 of the box"),
                              ((0, 31), "2 pixel(s) differ, x 0 to 7, y 0 to 3 of the box")):
             for text_step in (False, True):
                 with self.subTest(marks=marks, text_step=text_step):
-                    second = flat(self.GREY, marks={i: (200, 224, 200) for i in marks})
+                    second = flat(self.GREY, marks={9: (200, 208, 200),
+                                                    **{i: (200, 224, 200) for i in marks}})
                     self.assertIn(where + ", by up to 24 of 255",
                                   self.problem(flat(self.GREY), second, text_step))
 

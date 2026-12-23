@@ -15968,9 +15968,12 @@ REFLOW_REVEAL_MIN = 1.5
 # the opacity round trip, differ by 1 at 6 anti-aliased pixels of the
 # rounded corners (the raster path changes), while the link against its
 # box without it differs by far more (its text, primary on card at 6.87:1).
-# At 0 that raster noise fails every page; far above (64) a faint link
+# With --disable-partial-raster (CHROME_FLAGS, Replikanti/interviewscam#79)
+# the largest difference measured is 0, so 8, eight times the noise of
+# Chrome 143, is a margin for a later Chrome. At 0 a Chrome that draws one
+# pixel 1 of 255 apart again fails every page; far above (64) a faint link
 # could count as painting nothing, the safe direction but red on a working
-# page. 8 is eight times the measured noise. A faint link that paints (the
+# page. A faint link that paints (the
 # reflow fixture at opacity .15 differs by 39) now fails the legibility step
 # below instead (Replikanti/interviewscam#34): its text reaches 1.26:1. The pinned
 # regions' pixel occlusion check uses the same 8 with its own reason
