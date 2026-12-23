@@ -19578,7 +19578,12 @@ REFLOW_REGION_PAINT_SCRIPT = REFLOW_REGION_PAINT_SCRIPT.replace(
 # is drawn by the same browser in the same font, so no number of this check
 # depends on the runner's fonts; it is kept per font and word for the page.
 # The canvas is never put into the page. A computed font the canvas does not
-# take gives null for both, which word_problems reports.
+# take gives null for both, which word_problems reports. styles: what can
+# paint in the glyph fill colour next to the letters and so would count as
+# their ink (word_drawing), read on the word's element and on every element
+# around it up to the root, because a text decoration is not inherited but
+# drawn over the descendants; each distinct set once. The same is read on the
+# ::before, ::after and ::marker those elements generate, with its font size.
 REFLOW_WORDS_SCRIPT = r"""
 (function () {
   var el = (window.__iscRegions || [])[%(index)d];
@@ -19612,23 +19617,53 @@ REFLOW_WORDS_SCRIPT = r"""
     known.set(key, out);
     return out;
   }
+  var drawings = new Map();
+  function drawing(style, size) {
+    return {shadow: style.textShadow, line: style.textDecorationLine,
+            form: style.textDecorationStyle, thickness: style.textDecorationThickness,
+            offset: style.textUnderlineOffset, size: size};
+  }
+  function drawn(e) {
+    if (drawings.has(e)) return drawings.get(e);
+    var own = getComputedStyle(e), out = [drawing(own, null)];
+    ["::before", "::after", "::marker"].forEach(function (pseudo) {
+      var made = getComputedStyle(e, pseudo);
+      if (pseudo === "::marker"
+          ? own.display.indexOf("list-item") >= 0 &&
+            (own.listStyleType !== "none" || own.listStyleImage !== "none")
+          : made.content !== "none" && made.content !== "normal")
+        out.push(drawing(made, parseFloat(made.fontSize)));
+    });
+    drawings.set(e, out);
+    return out;
+  }
+  function styles(e) {
+    var sets = new Map();
+    for (; e; e = e.parentElement)
+      drawn(e).forEach(function (set) { sets.set(JSON.stringify(set), set); });
+    return Array.from(sets.values());
+  }
   var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), words = [];
   for (var item = walker.nextNode(); item; item = walker.nextNode()) {
+    if (!/\S/.test(item.data)) continue;
     var parent = item.parentElement, style = getComputedStyle(parent), hidden = false;
+    var around = styles(parent);
     for (var up = parent; up && up !== el; up = up.parentElement)
       hidden = hidden || up.hasAttribute("hidden");
     var run = /\S+/gu, found;
     while ((found = run.exec(item.data))) {
-      var range = document.createRange(), ink = reference(style.font, found[0]);
+      var range = document.createRange();
       range.setStart(item, found.index);
       range.setEnd(item, found.index + found[0].length);
+      var boxes = Array.prototype.map.call(range.getClientRects(), function (r) {
+        return [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY];
+      });
+      var ink = reference(style.font, found[0], boxes[0]);
       words.push({
         text: found[0], letter: /[\p{L}\p{N}]/u.test(found[0]),
         size: parseFloat(style.fontSize), natural: ink[0], reference: ink[1],
-        hidden: hidden,
-        boxes: Array.prototype.map.call(range.getClientRects(), function (r) {
-          return [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY];
-        })});
+        hidden: hidden, styles: around,
+        boxes: boxes});
     }
   }
   return {words: words};
@@ -19698,6 +19733,16 @@ def is_measure(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+WORD_STYLE_KEYS = ("shadow", "line", "form", "thickness", "offset")
+
+
+def is_word_style(style):
+    """True for one set of styles as REFLOW_WORDS_SCRIPT reads them."""
+    return (isinstance(style, dict) and "size" in style
+            and all(isinstance(style.get(key), str) for key in WORD_STYLE_KEYS)
+            and (style["size"] is None or is_measure(style["size"])))
+
+
 def region_words(seen):
     """(the words of one region to measure, None) from the answer of
     REFLOW_WORDS_SCRIPT, or (None, why it cannot be read). Left out is only a
@@ -19719,7 +19764,9 @@ def region_words(seen):
                         for key in ("size", "natural", "reference"))
                 and isinstance(word.get("boxes"), list)
                 and all(isinstance(box, list) and len(box) == 4 and all(map(is_measure, box))
-                        for box in word["boxes"])):
+                        for box in word["boxes"])
+                and isinstance(word.get("styles"), list) and word["styles"]
+                and all(map(is_word_style, word["styles"]))):
             return None, f"the page gave a word as {show(word, 120)}"
         if word["hidden"] and not word["boxes"]:
             continue
@@ -19780,6 +19827,9 @@ REFLOW_WORD_KINDS = (
     ("box", "have no box with a width and a height, so they are not shown"),
     ("unreadable", "could not be measured (no font size, no font the canvas takes, or no ink "
                    "in it)"),
+    ("drawing", "carry a drawing in the colour of their letters that would count as their ink "
+                "(a text shadow, a decoration other than the site's underline, or generated "
+                "text or a marker larger than the word)"),
     ("spacing", f"are drawn narrower than {REFLOW_WORD_MIN_WIDTH} of their natural width, so "
                 "their letters lie on each other"),
     ("ink", f"paint less than {REFLOW_WORD_MIN_INK} of their ink ({REFLOW_SYMBOL_MIN_INK} for "
@@ -19787,6 +19837,42 @@ REFLOW_WORD_KINDS = (
     ("contrast", f"have no pixel at {REFLOW_TEXT_CONTRAST}:1 against what lies under them"),
     ("overlap", f"lie on another word (less than {REFLOW_WORD_MIN_PITCH} of the font size "
                 "apart)"))
+
+
+@functools.lru_cache(maxsize=None)
+def word_underline(root=TOOL_ROOT):
+    """The one text decoration a word may carry, as Chrome computes it: (line,
+    form, thickness, offset), the last two from data/tokens.toml, whose
+    numbers the stylesheet uses for every underline of the text."""
+    try:
+        tokens = tomllib.loads((root / TOKENS_FILE).read_text(encoding="utf-8"))["underline"]
+        sizes = [tokens["thickness"], tokens["offset"]]
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError, TypeError) as exc:
+        raise UsageError(f"reflow: cannot read the underline of {TOKENS_FILE}: {exc!r}") from exc
+    if not all(map(is_measure, sizes)):
+        raise UsageError(f"reflow: the underline of {TOKENS_FILE} is not two numbers: "
+                         f"{show(sizes)}")
+    return ("underline", "solid", *(f"{size:g}px" for size in sizes))
+
+
+def word_drawing(word):
+    """What paints in the glyph fill colour next to the letters of one word
+    (region_words) and so would count as its ink, or None: the ink sheet
+    takes it away together with the glyphs. A bar of line-through over a
+    warning painted 3.7 times the ink of its word (review run 1 of
+    interviewscam-site#69), and whole words reach too much more than their
+    reference for an upper bound of the ink, so the styles are judged."""
+    for style in word["styles"]:
+        if style["shadow"] != "none":
+            return f"text-shadow {show(style['shadow'], 60)}"
+        if style["line"] != "none" and word_underline() != (
+                style["line"], style["form"], style["thickness"], style["offset"]):
+            return (f"text-decoration {show(style['line'], 40)} {show(style['form'], 20)}, "
+                    f"thickness {show(style['thickness'], 20)}, "
+                    f"offset {show(style['offset'], 20)}")
+        if style["size"] is not None and style["size"] > word["size"]:
+            return f"generated text or a marker of {style['size']:g} CSS px"
+    return None
 
 
 def word_problem(word):
@@ -19799,6 +19885,8 @@ def word_problem(word):
         return "box", "no box"
     if size is None or not natural or not reference:
         return "unreadable", "not measured"
+    if (extra := word_drawing(word)):
+        return "drawing", extra
     drawn = sum(right - left for left, _, right, _ in word["boxes"])
     if drawn < REFLOW_WORD_MIN_WIDTH * natural:
         return "spacing", f"{drawn:.1f} of {natural:.1f} CSS px"
