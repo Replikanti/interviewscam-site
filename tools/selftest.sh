@@ -4785,6 +4785,7 @@ PY
 confusables_runner() {
   python3 -I -B - "$1" "$2" "$3" <<'PY'
 import contextlib
+import gc
 import hashlib
 import importlib.util
 import io
@@ -4792,8 +4793,10 @@ import itertools
 import json
 import os
 import re
+import statistics
 import sys
 import tempfile
+import time
 import traceback
 import types
 import unicodedata
@@ -6062,10 +6065,12 @@ row("name-kana-mark-own-initial", got == ([], [], [], []),
     f"got (missed, labelled read as bare, a space before the period, after a kanji) {got!r}")
 # Fix round 2, review run 2 finding 2: caps_l scans each word once per way,
 # so its work is linear in the text. Counted, not timed: a str subclass
-# counts every index and slice caps_l takes of the text; a token four times
-# as long may cost at most 4.5 times the reads (a rescan per hit, as in
-# the fix round 1 head, costs about 16 times), and at most 12 reads per
-# character; every "l" of the token still reads as a stroke.
+# counts only the __getitem__ calls caps_l makes on the text (every index
+# and slice, so per-index rescans; name-caps-l-cost below measures the
+# rest); a token four times as long may cost at most 4.5 times the reads (a
+# rescan per hit, as in the fix round 1 head, costs about 16 times), and at
+# most 12 reads per character; every "l" of the token still reads as a
+# stroke.
 try:
     class Counted(str):
         reads = 0
@@ -6085,6 +6090,69 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got, reads = repr(exc), []
 row("name-caps-l-linear", got == (True, True, True),
     f"reads {reads}" if got == (True, True, True) else f"got (ratio, per character, output) {got!r}, reads {reads}")
+# Replikanti/interviewscam#85: a read count does not see work inside one
+# read (a slice, a str method, the regex engine), so this row measures the
+# growth of thread CPU time (not wall clock: preemption and quota throttling
+# are not counted): 16 calls, each on a text of exactly n characters, against
+# 1 call on a text of exactly 16n. Both samples read 16n characters, so
+# linear cost gives a ratio of 1 and quadratic cost 16. Every timed call gets
+# its own text (a serial number in front, built before the clock starts):
+# on one repeated text a cache on caps_l would leave the row timing cache
+# hits (lru_cache keys by value, so the texts differ by value). The numbers:
+# - top size 16,000: 4 times the 4,000-character token of the report
+#   (9.9 s there);
+# - size factor 16: a wide gap between linear (1) and quadratic (16);
+# - bound 4: the geometric middle of 1 and 16, 4 times room on each side;
+# - first pair 125 / 2,000: a quadratic or cubic caps_l fails here in
+#   seconds and the loop stops instead of running for minutes at 16,000;
+# - median of 5: the thread CPU clock can under-read (a 0 us sample for a
+#   0.2 ms call was seen twice), which would make a minimum useless (ratio
+#   infinite, false FAIL), also why the small side is a batch of 16 calls;
+#   a median moves only when 3 of 5 samples are off;
+# - shapes: the plain token, the invisible branch, the filler branch, many
+#   qualifying words (per-word work over the whole text) and a long word that
+#   does not qualify (a skip only after a qualifying word would rescan it for
+#   every "l").
+# A quadratic term under about 4 times the linear cost at 16,000 passes.
+cost_serial = itertools.count(1)
+
+
+def cost_text(unit, size):
+    head = f"{next(cost_serial)} Ask "
+    return head + (unit * size)[:size - len(head) - 2] + " x"
+
+
+def caps_l_ns(unit, size, calls):
+    texts = [cost_text(unit, size) for _ in range(calls)]
+    start = time.thread_time_ns()
+    for text in texts:
+        sc.caps_l(text)
+    return time.thread_time_ns() - start
+
+
+ratios = []
+try:
+    for cost_small, cost_large in ((125, 2000), (1000, 16000)):
+        for unit in ("Al", "A\u200bl", "A\u3164l", "AAl ", "Ala"):
+            sc.caps_l(cost_text(unit, cost_small))
+            gc.collect()
+            gc.disable()
+            try:
+                rounds = [(caps_l_ns(unit, cost_small, cost_large // cost_small), caps_l_ns(unit, cost_large, 1))
+                          for _ in range(5)]
+            finally:
+                gc.enable()
+            ns_small, ns_large = (statistics.median(times) for times in zip(*rounds))
+            ratios.append(ns_large / max(ns_small, 1))
+            if ratios[-1] > 4:
+                break
+        if ratios[-1] > 4:
+            break
+    got = max(ratios)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-caps-l-cost", isinstance(got, float) and got <= 4,
+    f"worst ratio {got:.2f} of {len(ratios)}" if isinstance(got, float) else f"got {got}")
 # Planning side path C1: an APART with whitespace on both sides reads as
 # that whitespace (skeleton_fold), so the run collapses into the one space
 # of a name. The skeleton reads the precomposed "ガ" as U+529B and a space,
