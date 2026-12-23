@@ -22,6 +22,7 @@ import inspect
 import math
 import re
 import sys
+import tempfile
 import textwrap
 import tomllib
 import unittest
@@ -47,10 +48,24 @@ sitecheck = iso.sitecheck
 GROUND, INK = iso.GROUND, (0x0F, 0x17, 0x2A)
 
 
+def style(**over):
+    """The styles REFLOW_WORDS_SCRIPT reads on one element around a word
+    (size: the font size of generated text or a marker, else None)."""
+    return dict({"shadow": "none", "line": "none", "form": "solid", "thickness": "auto",
+                 "offset": "auto", "size": None}, **over)
+
+
+PLAIN = style()
+# The underline of data/tokens.toml, as Chrome computes it.
+TOKENS = tomllib.loads((ROOT / "data" / "tokens.toml").read_text(encoding="utf-8"))
+UNDERLINE = style(line="underline", thickness=f"{TOKENS['underline']['thickness']}px",
+                  offset=f"{TOKENS['underline']['offset']}px")
+
+
 def word(text="install", **over):
     """A word as REFLOW_WORDS_SCRIPT lists it, whole: 20 px high, 70 wide."""
     return dict({"text": text, "letter": True, "size": 16, "natural": 70, "reference": 200,
-                 "hidden": False, "boxes": [[0, 0, 70, 20]]}, **over)
+                 "hidden": False, "boxes": [[0, 0, 70, 20]], "styles": [PLAIN]}, **over)
 
 
 def inked(*words, painted=200, legible=100):
@@ -207,6 +222,40 @@ class Measure(unittest.TestCase):
         self.assertEqual(items, [])
         self.assertEqual(starts, [(0, 640, 0), (360, 640, 640)])
         self.assertEqual(tally["words"], 1)
+
+    def test_fractional_top_reads_every_row(self):
+        # A region from y 0.4 to 1500.4, more than two viewports of 640 high:
+        # its slices start at a fraction, and every whole row of it is read
+        # by the captures the pixel comparisons use, and counted for its
+        # words exactly once.
+        for top, height in ((0.4, 1500), (0.4, 1280), (0.5, 640.3), (0.4, 639.5),
+                            (0, 1500), (0.984375, 2000.03125)):
+            with self.subTest(top=top, height=height):
+                counts, shots = [], [iso.SHOWN, iso.SHOWN, shot(pixel=iso.BLACK),
+                                     shot(pixel=iso.WHITE), iso.STRIPES, iso.SHOWN, shot(),
+                                     iso.SHOWN]
+                slices = math.ceil(height / 640)
+                view = {"view": [0, 0, 320, 4000]}
+                tools = iso.FakeTools(
+                    shots=shots * slices, region={"top": top, "height": height},
+                    words={"words": [word(reference=1)]},
+                    extras={k: view for k in ("freeze", "isolate", "unisolate")})
+
+                def ink(second, bare, inner, start, words):
+                    counts.append((inner["y"], inner["height"], start))
+                    words[0].update(painted=9, legible=9)
+
+                with mock.patch.object(sitecheck, "word_ink", ink):
+                    _, items, tally = hits(tools)
+                self.assertEqual((items, tally["words"], len(counts)), ([], 1, slices))
+                rows = list(range(math.ceil(top), math.floor(top + height)))
+                captured = {y for y0, high, _ in counts for y in range(y0, y0 + high)}
+                self.assertEqual(sorted(captured), rows)
+                # word_ink counts from the first row not counted yet.
+                read = [y for y0, high, start in counts for y in range(start, y0 + high)]
+                self.assertEqual(read, rows)
+                # No slice is higher than the viewport it is captured in.
+                self.assertLessEqual(max(high for _, high, _ in counts), 640)
 
     def test_overlap_geometry(self):
         def laid(text, *box, **over):
@@ -467,6 +516,20 @@ class Plumbing(unittest.TestCase):
         self.assertIn("(1) the page is 705", items[0])
         self.assertNotIn("words", tools.calls)
 
+    def test_broken_isolate_stops_the_ink_step(self):
+        # The page has no path to the region then, so it can adopt no ink
+        # sheet (FakeTools answers as the page does): the one finding stands.
+        tools = iso.FakeTools({"isolate": {"broken": "the region is gone"}},
+                              words={"words": [SHOWN_WORD]}, bare=iso.SHOWN)
+        _, items, tally = hits(tools)
+        self.assertEqual(len(items), 1, items)
+        self.assertIn("cannot be hidden", items[0])
+        self.assertNotIn("ink", tools.modes)
+        self.assertEqual(tally["words"], 0)
+        tools = iso.FakeTools(words={"words": [SHOWN_WORD]})
+        hits(tools)
+        self.assertIn("ink", tools.modes)
+
     def test_names_defanged(self):
         # Zero-width and look-alike characters, markup, a live-looking domain.
         texts = ("http://evil.example/x", "ev\u200bil\uff0eexample", "<img", "a\u202eb")
@@ -533,6 +596,93 @@ class Plumbing(unittest.TestCase):
                          "region words: not run (--wide-region-cells)")
 
 
+class Drawing(unittest.TestCase):
+    """The styles whose paint takes the glyph fill colour and so counts as
+    ink of the word (review run 1 of interviewscam-site#69)."""
+
+    KIND = "carry a drawing in the colour of their letters"
+
+    def drawn(self, *styles, **over):
+        return problems(word(styles=list(styles), **over))
+
+    def test_site_styles_pass(self):
+        # No drawing, the underline of the tokens on the word or around it,
+        # and a separator or marker no larger than the word.
+        for styles in ([PLAIN], [UNDERLINE], [PLAIN, UNDERLINE], [PLAIN, style(size=16)],
+                       [PLAIN, style(size=9.5)],
+                       # Without a line its form, thickness and offset draw nothing.
+                       [style(form="wavy", thickness="20px", offset="-9px")]):
+            with self.subTest(styles=styles):
+                self.assertEqual(self.drawn(*styles), [])
+
+    def test_each_form_fails(self):
+        for name, bad, said in (
+                ("shadow", style(shadow="rgb(0, 0, 0) 1px 0px 0px"), "text-shadow"),
+                ("line-through", dict(UNDERLINE, line="line-through"), "line-through"),
+                ("overline", dict(UNDERLINE, line="overline"), "overline"),
+                ("two lines", dict(UNDERLINE, line="underline line-through"),
+                 "underline line-through"),
+                ("form", dict(UNDERLINE, form="wavy"), "wavy"),
+                ("thick", dict(UNDERLINE, thickness="20.8px"), "thickness"),
+                ("auto thickness", dict(UNDERLINE, thickness="auto"), "thickness"),
+                ("raised", dict(UNDERLINE, offset="-16px"), "offset"),
+                ("auto offset", dict(UNDERLINE, offset="auto"), "offset"),
+                ("large separator", style(size=16.5), "generated text or a marker of 16.5 CSS")):
+            for where, styles in (("own", [bad]), ("ancestor", [PLAIN, UNDERLINE, bad])):
+                with self.subTest(name=name, where=where):
+                    got = self.drawn(*styles)
+                    self.assertEqual(len(got), 1, got)
+                    self.assertIn(self.KIND, got[0])
+                    self.assertIn(said, got[0])
+
+    def test_ink_does_not_buy_it_back(self):
+        # Many more pixels than the reference: the bar of the review.
+        got = problems(word(styles=[dict(UNDERLINE, line="line-through", thickness="20.8px")]),
+                       painted=720, legible=720)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn(self.KIND, got[0])
+
+    def test_styles_fail_closed(self):
+        for styles in (None, [], {}, "none", [None], [{}], [style(shadow=None)],
+                       [style(line=1)], [style(form=None)], [style(thickness=1)],
+                       [style(offset=None)], [style(size="16px")], [style(size=True)],
+                       [{k: v for k, v in PLAIN.items() if k != "size"}]):
+            with self.subTest(styles=styles):
+                words, problem = sitecheck.region_words({"words": [word(styles=styles)]})
+                self.assertIsNone(words)
+                self.assertIn("the page gave a word as", problem)
+
+    def test_underline_from_tokens(self):
+        # Read from data/tokens.toml of this tree, never a number in the code.
+        self.assertEqual(sitecheck.word_underline(ROOT),
+                         tuple(UNDERLINE[k] for k in ("line", "form", "thickness", "offset")))
+        with tempfile.TemporaryDirectory() as made:
+            root = Path(made)
+            (root / "data").mkdir()
+            tokens = root / "data" / "tokens.toml"
+            tokens.write_text("[underline]\noffset = 4\nthickness = 1.5\n", encoding="utf-8")
+            self.assertEqual(sitecheck.word_underline(root),
+                             ("underline", "solid", "1.5px", "4px"))
+        for text in (None, "[underline", "[underline]\noffset = 4\n",
+                     "[underline]\noffset = 4\nthickness = true\n",
+                     "underline = 3\n"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as made:
+                root = Path(made)
+                (root / "data").mkdir()
+                if text is not None:
+                    (root / "data" / "tokens.toml").write_text(text, encoding="utf-8")
+                with self.assertRaises(sitecheck.UsageError):
+                    sitecheck.word_underline(root)
+
+    def test_script_reads_every_ancestor(self):
+        words = sitecheck.REFLOW_WORDS_SCRIPT
+        for name in ("textShadow", "textDecorationLine", "textDecorationStyle",
+                     "textDecorationThickness", "textUnderlineOffset"):
+            self.assertIn(f".{name}", words)
+        for pseudo in ("::before", "::after", "::marker"):
+            self.assertIn(f'"{pseudo}"', words)
+
+
 class Numbers(unittest.TestCase):
     def test_constants_match_adr(self):
         adr = (ROOT / "docs" / "adr" / "0003-browser-checks.md").read_text(encoding="utf-8")
@@ -562,7 +712,7 @@ class Numbers(unittest.TestCase):
         # The reference counts what word_ink counts: over the tolerance and
         # in the same band of the box.
         words = sitecheck.REFLOW_WORDS_SCRIPT
-        self.assertIn(f"canvas.height = Math.ceil(h * {sitecheck.REFLOW_WORD_BAND});", words)
+        self.assertIn(f"canvas.height = Math.ceil(dy + h * {sitecheck.REFLOW_WORD_BAND});", words)
         self.assertIn(f"< {255 - sitecheck.REFLOW_PAINT_TOLERANCE}", words)
         self.assertNotIn("append", words)
 
