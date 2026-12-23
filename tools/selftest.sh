@@ -5672,8 +5672,8 @@ row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {
 # word plus one for the space (all R1), and next to a space or only inside a
 # word (R0 as before); then a stroke, a Cyrillic and a stroke reading name,
 # and a mark drawn apart for the space. name-hangul-filler-space-cost: two
-# runs of 100,000 fillers stay linear, because r5_reading collapses every
-# one.
+# runs of 100,000 fillers stay linear, because one possessive quantifier of
+# r5_name_pattern takes each whole.
 try:
     def r5(name, text):
         return sc.r5_reading(sc.r5_patterns(name), text)
@@ -5706,19 +5706,110 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-space-cost",
     isinstance(got, tuple) and got[0] is None and got[1] < 5, f"got (reading, seconds) {got!r}")
-# The cap of an APART run (apart_cap), per branch: no name, no run, a space,
-# a mark before a space, two marks inside a word, a run at the end and at the
-# start of a name, and the longest over the variants.
+# R5's patterns past R0 (r5_name_pattern, Replikanti/interviewscam#95) find
+# what their definition says: the reference here is one class per character
+# of the name with any run of separators between, a space of the name also as
+# a separator, a KANA_MARK of the name (with the APARTs after it) as a space,
+# any separators or nothing, dropped at the end with the space before it. All
+# names and texts of a small alphabet with single spaces, in R1 and in R3, so
+# that a rewrite of the pattern loses and gains nothing.
 try:
-    A = sc.APART
-    got = [sc.apart_cap(texts) for texts in (
-        (), ("riley",), ("riley placeholder",), (f"ayo{A} doe",), (f"jo{A}{A}e doe",),
-        (f"ayo doe{A}",), (f"{A}ayo doe",), ("ayo doe", f"ayo{A}{A}{A} doe"))]
+    import itertools
+
+    def reference(name, r):
+        stroke = "(?:[i" + sc.STROKES + "]|l(?!l))"
+        space = " " + (sc.STROKES if r == 3 else "")
+        cls = {" ": "[" + space + sc.APART + sc.KANA_MARK + "]",
+               sc.APART: "[" + sc.APART + sc.KANA_MARK + "]"}
+        if r == 3:
+            cls |= {"i": "[i" + sc.STROKES + "]", "l": "[l" + sc.STROKES + "]", sc.STROKE: stroke}
+        name = re.sub("(?: ?" + sc.KANA_MARK + sc.APART + "*)+$", "", name)
+        if not name:
+            return "(?!)"
+        gap = "[" + sc.APART + sc.KANA_MARK + "]*"
+        return (gap + "(?:[" + space + "]" + gap + ")?").join(
+            gap.join(cls.get(c, c) for c in part)
+            for part in re.split(sc.KANA_MARK + sc.APART + "*", name))
+
+    def folded(alphabet, longest):
+        for n in range(longest + 1):
+            for chars in itertools.product(alphabet, repeat=n):
+                form = "".join(chars)
+                if form == " ".join(form.split()):
+                    yield form
+
+    pairs_seen, hits_seen, bad = 0, 0, []
+    for r, alphabet, name_len, text_len in ((1, "a", 4, 6), (3, "il" + sc.STROKE, 3, 4)):
+        alphabet += " " + sc.APART + sc.KANA_MARK
+        before, after = sc.name_bounds(r, r"\w")
+        texts = list(folded(alphabet, text_len))
+        for name in filter(None, folded(alphabet, name_len)):
+            is_, want = (re.compile(before + p + after).search
+                         for p in (sc.r5_name_pattern(name, r), reference(name, r)))
+            for t in texts:
+                hit = want(t) is not None
+                pairs_seen += 1
+                hits_seen += hit
+                if (is_(t) is not None) != hit:
+                    bad.append((r, name, t, hit))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
-    got = repr(exc)
-row("name-hangul-filler-apart-cap", got == [1, 1, 1, 2, 2, 2, 2, 4], f"got {got!r}")
-# The D10 label takes no filler for its spaces, in any reading: only R5 asks
-# stroke_pattern for blank patterns, so a label drawn with one stays missing.
+    pairs_seen, hits_seen, bad = 0, 0, repr(exc)
+row("name-r5-pattern-language", pairs_seen > 0 and hits_seen > 0 and not bad,
+    f"{pairs_seen} pairs, {hits_seen} hits, differ (reading, name, text, wanted): {bad[:3]!r}")
+# The texts that make R5 slowest, on about 20,000 characters each (whole
+# copies, so none ends in a match), together under 5 s of process time and
+# without a hit (Replikanti/interviewscam#95): 16 words "I" (NAME_WORDS_MAX)
+# on strokes and fillers, the one cost that still grows with the words; 16
+# one-kana words with a sound mark and a filler for each space; a name with
+# 13 marks drawn apart of its own on runs of 8; and one with 4 on runs of
+# 2,000.
+try:
+    import time
+
+    def filled(text):
+        return text * max(1, round(20_000 / len(text)))
+
+    yoruba = ("O\u0329lo\u0329wo\u0329o\u0329ke\u0329re\u0329 Adebo\u0329lajo\u0329 "
+              "O\u0329lo\u0329runfe\u0329mi S\u0329o\u0329la")
+    crafted = (
+        (" ".join("I" * sc.NAME_WORDS_MAX),
+         filled("I\u3164" * (sc.NAME_WORDS_MAX - 1) + "I" * 2 * sc.NAME_WORDS_MAX + "x ")),
+        (" ".join("ミ" * sc.NAME_WORDS_MAX),
+         filled("ミ\u3099\u3164" * (sc.NAME_WORDS_MAX - 1) + "ミx ")),
+        (yoruba, filled(yoruba.replace("\u0329", "\u20d2" * 8).replace(" ", "\u3164") + "x ")),
+        ("Bodogohom".replace("o", "o\u0329"),
+         filled("Bodogohom".replace("o", "o" + "\u20d2" * 2_000) + "x ")))
+    marks = [max(f.count(sc.APART) for f in sc.word_variants(n, 1, True)) for n, _ in crafted]
+    got = []
+    for name, text in crafted:
+        patterns = sc.r5_patterns(name)
+        variants = {(text, r): sc.word_variants(text, r) for r in range(len(sc.NAME_READINGS))}
+        start = time.process_time()
+        hit = sc.r5_reading(patterns, text, variants)
+        got.append((hit, round(time.process_time() - start, 3)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    marks, got = None, repr(exc)
+row("name-r5-words-cost", marks == [0, 0, 13, 4] and all(hit is None for hit, _ in got)
+    and sum(seconds for _, seconds in got) < 5,
+    f"marks of the names {marks}, got (reading, seconds) {got!r}")
+# The names of the pass- rows of records-persona that have a space, each in
+# plain text (R0) and with each filler for its spaces (R1).
+try:
+    names = ("Q R S T U V W X Y Z Q R S T U V", "ミガ\u20d2 Page", "Page Zoe\u20d2",
+             "Page ミガ\u3099",
+             "María de los Ángeles Example de la Placeholder y García de la Fixture",
+             "João Pedro da Conceição de Example e Silva dos Santos Placeholder",
+             "Abd al-Rahman bin Example bin Abd al-Aziz bin Placeholder al-Fixture",
+             "عَلِيُّ مِثَالٍ نَمُوذَجٍ", "Ade\u0329bo\u0329la Olus\u0329o\u0329la\u0329 Exampleton",
+             "שִׁמְעוֹן דֻּגְמָה", "프런트 예시")
+    bad = [(n, got) for n in names
+           for got in (tuple(r5(n, n.replace(" ", s)) for s in (" ", *map(chr, FILLERS))),)
+           if got != (0, 1, 1, 1, 1)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = repr(exc)
+row("name-r5-real-shapes", not bad, f"read wrong (name, plain and per filler) {bad!r}")
+# The D10 label takes no filler for its spaces, in any reading: only R5's own
+# patterns (r5_name_pattern) do, so a label drawn with one stays missing.
 try:
     label = " " + sc.PERSONA_LABEL
     got = [(r, t) for r in range(len(sc.NAME_READINGS))

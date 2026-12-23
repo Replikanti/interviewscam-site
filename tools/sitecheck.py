@@ -1438,6 +1438,26 @@ def labelled_artifact_problems(record):
 # letters but the modifier letters (Lm, which draw as punctuation) and the
 # numbers.
 NAME_TEXT_CATEGORIES = frozenset({"Lu", "Ll", "Lt", "Lo", "Nd", "Nl", "No"})
+# R18: the most words a persona name may have (name_words), because in R3 and
+# V3 the search of R5 grows exponentially with them on a text of strokes
+# (ADR-0004 Numbers).
+NAME_WORDS_MAX = 16
+
+
+@functools.cache
+def folded_names(name):
+    """Every form the readings past R0 give a persona name, the ones the
+    patterns of R5 are built from."""
+    return {form for reading in NAME_READING_FORMS
+            for form in word_variants(name, reading, True)}
+
+
+def name_words(name):
+    """The words of a persona name as the readings past R0 fold it, the most
+    of any reading: a voiced kana, U+30FC and a modifier letter end a word
+    there, and a character reference is read
+    (Replikanti/interviewscam#95)."""
+    return 1 + max(form.count(" ") for form in folded_names(name))
 
 
 def blank_name_problems(record):
@@ -1452,7 +1472,15 @@ def blank_name_problems(record):
     next to other letters ("ユーキ") it stays part of the name. A name
     without one renders as the D10 label next to nothing, a label that
     states something about no name (D7), while the name rules, which read
-    only names with text (record_names), never see it."""
+    only names with text (record_names), never see it.
+
+    A name with text has a form the name rules can search
+    (Replikanti/interviewscam#95): no Hangul filler, as written or
+    entity-decoded, because the name in plain text does not match one; at
+    most NAME_WORDS_MAX words (name_words), because the search of R5 grows
+    exponentially with them on a crafted text (persona_problems skips a
+    longer name); and no mark drawn apart after a voiced kana or U+30FC at
+    its end, which the fold drops from a text where a next word follows."""
     if not is_persona(record):
         return []
     names = [("params.name", record.params.get("name"))]
@@ -1470,6 +1498,25 @@ def blank_name_problems(record):
             problems.append(f"{field}: {show(name)} holds no letter or number (a "
                             "modifier letter alone does not count), so it would render "
                             "as the D10 label next to no name (R18)")
+            continue
+        fillers = sorted({c for form in written_variants(name) for c in form
+                          if ord(c) in HANGUL_FILLERS})
+        if fillers:
+            problems.append(f"{field}: {show(name)} holds a Hangul filler ("
+                            + ", ".join(f"U+{ord(c):04X}" for c in fillers)
+                            + "), which draws as a wide blank, so the name rules do not "
+                            "find the name in plain text; write a space, or nothing "
+                            "inside a word (R18)")
+        words = name_words(name)
+        if words > NAME_WORDS_MAX:
+            problems.append(f"{field}: {show(name)} reads as {words} words, more than the "
+                            f"{NAME_WORDS_MAX} the name rules search; write the form of the "
+                            "name people use (a voiced kana, U+30FC and a modifier letter "
+                            "end a word here) (R18)")
+        if any(re.search(f" {APART}+$", form) for form in folded_names(name)):
+            problems.append(f"{field}: {show(name)} ends in a mark drawn apart after a "
+                            "voiced kana or U+30FC, which R5 loses before a next word; "
+                            "write the name without that mark (R18)")
     return problems
 
 
@@ -1605,47 +1652,84 @@ def verdict_problems(record):
     return problems
 
 
-def apart_cap(texts):
-    """How many APART of one run in a text the blank patterns of r5_patterns
-    can need for the folded names texts: the longest run of spaces and APART
-    in them, each member of which takes one, and one more for a run at the
-    start or the end of a name, so the word boundary there still meets an
-    APART. 1 for a name without an APART of its own
-    (Replikanti/interviewscam#90)."""
-    return max((len(run.group()) + (run.start() == 0 or run.end() == len(text))
-                for text in texts for run in re.finditer(f"[ {APART}]+", text)), default=1)
+def r5_name_pattern(text, reading):
+    """The regex of a folded name in R5 under a reading. At R0 the text
+    itself. Past it a separator (an APART or a KANA_MARK) may stand between
+    any two characters, and an "i", an "l" and a stroke of the name read as
+    in stroke_pattern under R3 and V3. A space of the name matches a space, a
+    separator (a Hangul filler or a mark drawn apart written in its place,
+    Replikanti/interviewscam#90) and, under R3 and V3, a stroke; an APART of
+    the name matches a separator; a KANA_MARK of the name, with the APARTs
+    right after it, a space, a stroke, any separators or nothing, and at the
+    end of the name it drops with the space before it, as in stroke_pattern.
+
+    One class per character with GAP between would say the same, but a run
+    of separators in a text could then be split between them in many ways,
+    and a search that fails tries all of them, for every space of the name
+    (Replikanti/interviewscam#95). So each run of spaces, APART and
+    KANA_MARK of the name is written as the list of its forms instead: which
+    of its characters a space or a stroke of the text takes, and how many
+    separators stand at least before, between and after those. No letter
+    class holds a separator, so a possessive quantifier takes each run whole
+    and loses no match. At the two ends of the name the count is exact: the
+    rest of a longer run is left to the word boundary (name_bounds), which
+    a separator satisfies. What still grows with the words of a name is a
+    stroke, which reads as a letter or as a space; NAME_WORDS_MAX bounds
+    it."""
+    if reading == 0:
+        return re.escape(text)
+    mark = f"[{APART}{KANA_MARK}]"
+    strokes = STROKES if NAME_READING_FORMS[reading][1] else ""
+    letters = {}
+    if strokes:
+        stroke = f"(?:[i{strokes}]|l(?!l))"
+        letters = {"i": f"[i{strokes}]", "l": f"[l{strokes}]", STROKE: stroke,
+                   STROKE_CJK: stroke}
+    text = re.sub(f"(?: ?{KANA_MARK}{APART}*)+$", "", text)
+    if not text:
+        return NEVER.pattern
+    out = []
+    for part in re.finditer(f"([ {APART}{KANA_MARK}]+)|[^ {APART}{KANA_MARK}]+", text):
+        run = part.group(1)
+        if run is None:
+            out.append(f"{mark}*+".join(letters.get(c) or re.escape(c) for c in part.group()))
+            continue
+        # Each form: how many separators stand before, between and after the
+        # characters a space or a stroke takes.
+        forms = {(0,)}
+        for c in re.findall(f"{KANA_MARK}{APART}*|[ {APART}]", run):
+            marked = {f[:-1] + (f[-1] + 1,) for f in forms}  # a separator takes it
+            split = {f + (0,) for f in forms}  # a space or a stroke takes it
+            if c == APART:
+                forms = marked
+            elif c == " ":
+                forms = marked | split
+            else:
+                forms |= split
+        first, last = part.start() == 0, part.end() == len(text)
+        out.append("(?:" + "|".join(f"[ {strokes}]".join(
+            f"{mark}{{{n}}}" if (first and i == 0) or (last and i == len(form) - 1)
+            else f"{mark}{{{n},}}+" for i, n in enumerate(form))
+            for form in sorted(forms, reverse=True)) + ")")
+    return "".join(out)
 
 
 def r5_patterns(name):
     """R5's patterns of one name or alias, a list per reading of
-    NAME_READINGS: each variant of the name (word_variants) as written,
-    with no word character right before or after (name_bounds: under R3
-    and V3 no stroke either), its "i", "l" and strokes read as in
-    stroke_pattern. Per reading two lists from the same variants, the
-    patterns of the name as above and the ones whose space also matches
-    APART (stroke_pattern, blank; past R0 only, at R0 the two are equal),
-    so a Hangul filler written where the name has its space does not hide
-    it, and the cap of an APART run in a text for the second list
-    (apart_cap; Replikanti/interviewscam#90)."""
+    NAME_READINGS: each variant of the name (word_variants) as written
+    (r5_name_pattern), with no word character right before or after
+    (name_bounds: under R3 and V3 no stroke either)."""
     patterns = []
     for reading in range(len(NAME_READINGS)):
-        folded = word_variants(name, reading, True)
         before, after = name_bounds(reading, r"\w")
-        texts = sorted(t for t in folded if t)
-        plain, blank = ([re.compile(f"{before}{stroke_pattern(text, reading, apart)}{after}")
-                         for text in texts] for apart in (False, reading > 0))
-        patterns.append((plain, blank, apart_cap(texts)))
+        patterns.append([re.compile(f"{before}{r5_name_pattern(text, reading)}{after}")
+                         for text in sorted(word_variants(name, reading, True)) if text])
     return patterns
 
 
 def r5_reading(patterns, text, variants=None):
     """The first reading under which text holds a name of patterns
-    (r5_patterns), or None; variants caches word_variants per text. The
-    blank patterns read each form with every run of APART cut to the cap of
-    the reading (apart_cap), so their cost stays linear in the length of a
-    run; it still grows exponentially with the number of spaces of a name on
-    a text that gives each space two ways, such as a kana sound mark or a
-    stroke next to an APART (Replikanti/interviewscam#90)."""
+    (r5_patterns), or None; variants caches word_variants per text."""
     for reading, at in enumerate(patterns):
         if variants is None:
             forms = word_variants(text, reading)
@@ -1653,11 +1737,7 @@ def r5_reading(patterns, text, variants=None):
             if (text, reading) not in variants:
                 variants[text, reading] = word_variants(text, reading)
             forms = variants[text, reading]
-        plain, blank, cap = at
-        if any(pattern.search(v) for pattern in plain for v in forms):
-            return reading
-        collapsed = [re.sub(f"{APART}{{{cap + 1},}}", APART * cap, v) for v in forms]
-        if any(pattern.search(v) for pattern in blank for v in collapsed):
+        if any(pattern.search(v) for pattern in at for v in forms):
             return reading
     return None
 
@@ -1671,7 +1751,9 @@ def persona_problems(records):
     boundary stays \\w in every reading, so "_" (the tatweel's prototype
     too) joins as in R0: a handle such as riley_placeholder_zoë in
     params.campaign.artifact is no name here, and render rules 4 and 9,
-    whose name_pattern reads "_" as a separator, hold the rendered page."""
+    whose name_pattern reads "_" as a separator, hold the rendered page. A
+    name of more than NAME_WORDS_MAX words is R18's finding and is not
+    searched (Replikanti/interviewscam#95)."""
     found = []
     personas = []
     for persona in records:
@@ -1683,7 +1765,7 @@ def persona_problems(records):
         names += [(f"params.aliases[{i}]", a)
                   for i, a in enumerate(aliases if isinstance(aliases, list) else [])]
         for field, name in names:
-            if isinstance(name, str):
+            if isinstance(name, str) and name_words(name) <= NAME_WORDS_MAX:
                 personas.append((persona, field, r5_patterns(name)))
     variants = {}
     for record in records:
@@ -6069,7 +6151,7 @@ def reading_folds(texts, drawn, reading, memo, uncached):
     return memo[reading]
 
 
-def stroke_pattern(text, reading, blank=False):
+def stroke_pattern(text, reading):
     """The regex of a folded name, token or label under a reading: the
     text itself, and under R3 and V3 an "i" or an "l" also as either
     stroke, a stroke of the name (a capital I, folded to STROKE) as "i",
@@ -6095,11 +6177,7 @@ def stroke_pattern(text, reading, blank=False):
     space or without it. A name of nothing else matches nothing, as one
     that folds to no text. No two GAPs meet over a run of separators unless
     the name holds an APART of its own, so the search stays linear in the
-    text. With blank (R5, r5_patterns) a space of the name also matches
-    APART, a Hangul filler or a mark drawn apart written in its place
-    (Replikanti/interviewscam#90); GAP then stands next to a class that
-    holds APART, so such a pattern is linear in the length of a run of APART
-    only on a text whose runs are cut to a fixed length (r5_reading)."""
+    text."""
     if reading == 0:
         return re.escape(text)
     classes = {" ": f"[ {KANA_MARK}]", APART: f"[{APART}{KANA_MARK}]"}
@@ -6108,8 +6186,6 @@ def stroke_pattern(text, reading, blank=False):
         stroke, space = f"(?:[i{STROKES}]|l(?!l))", f" {STROKES}"
         classes |= {"i": f"[i{STROKES}]", "l": f"[l{STROKES}]", STROKE: stroke,
                     STROKE_CJK: stroke, " ": f"[{space}{KANA_MARK}]"}
-    if blank:
-        classes[" "] = f"[{space}{APART}{KANA_MARK}]"
     text = re.sub(f"(?: ?{KANA_MARK}{APART}*)+$", "", text)
     if not text:
         return NEVER.pattern
