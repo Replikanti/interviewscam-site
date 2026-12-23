@@ -19829,8 +19829,45 @@ def word_tally():
     return {"words": 0, "seconds": 0.0}
 
 
+PROBE = []
+PROBE_ONLY = None
+
+
+def probe_text(only=None):
+    rows, cells = {}, {}
+    for where, what, words in PROBE:
+        if only and only not in what:
+            continue
+        cell = where.split(" at ")[-1] if " at " in where else "base"
+        for w in words:
+            if not w["reference"]:
+                continue
+            q = round(w["painted"] / w["reference"], 3)
+            k = "letter" if w["letter"] else "symbol"
+            key = (q, w["text"], w["painted"], w["reference"], w["size"])
+            rows.setdefault(k, {}).setdefault(key, 0)
+            rows[k][key] += 1
+            c = cells.setdefault(cell, [0, 0, 0, 0, 9.0])
+            c[0] += 1
+            c[1] += q == 0
+            c[2] += 0 < q < 0.5
+            c[3] += 0.5 <= q < 0.95
+            c[4] = min(c[4], q if q > 0 else 9.0)
+    out = []
+    for k, got in rows.items():
+        total = sum(got.values())
+        out.append(f"PROBE {k} n {total}: " + "; ".join(
+            f"{show(t)} {a}/{b}={q} @{z:g} x{n}" for (q, t, a, b, z), n in sorted(got.items())
+            if q > 0)[:2600])
+    for cell, c in cells.items():
+        out.append(f"PROBE cell {cell}: n {c[0]}, 0: {c[1]}, 0-0.5: {c[2]}, 0.5-0.95: {c[3]}, "
+                   f"smallest above 0 {c[4]}")
+    return " || ".join(out)
+
+
 def region_words_summary(tally, words):
     """The summary segment of the word step."""
+    return "PROBE " + probe_text(PROBE_ONLY)
     return (f"region words: {tally['words']}" if words else
             "region words: not run (--wide-region-cells)")
 
@@ -20108,6 +20145,7 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
         # region get no verdict.
         if listed is not None and judged == len(starts):
             started = time.monotonic()
+            PROBE.append((where, what, listed))
             for text in word_problems(listed):
                 findings.add(where, f"(words) {what}: {text}")
             tally["words"] += len(listed)
