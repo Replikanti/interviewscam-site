@@ -52,6 +52,9 @@ pass-long-record-cover	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de
 # rows from words-line-through on put a drawing in the colour of the letters
 # over or next to them, which counts as their ink; pass-words-underline is the
 # underline of the site's links on a sentence.
+# words-underline-thick and words-underline-raised hold the closed list of
+# drawings and no hidden text: Chrome leaves an underline out where it meets a
+# letter.
 # words-visually-hidden drops the class's clip-path, which the Backdrop Root
 # list refuses before any word is read, so the row shows that the word step
 # exempts no element for its class.
