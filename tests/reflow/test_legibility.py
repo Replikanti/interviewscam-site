@@ -202,6 +202,67 @@ class Verdict(unittest.TestCase):
         self.assertIn("differ in size or hold a transparent pixel", problem)
 
 
+class HoldStill(unittest.TestCase):
+    """hold_still_problem (Replikanti/interviewscam#79): two captures of the
+    box in the same style are the same picture, at both steps of case (7)."""
+    LABEL, BOX = "'a.visually-hidden'", "172.3 x 50.8 CSS px"
+    GREY = (200, 200, 200)
+
+    def problem(self, first, second, text_step=False):
+        return sitecheck.hold_still_problem(self.LABEL, self.BOX, first, second, text_step)
+
+    def test_hold_still_bound(self):
+        # One channel of one pixel, both ways: 8 of 255 is noise, 9 is not.
+        self.assertEqual(sitecheck.REFLOW_PAINT_TOLERANCE, 8)
+        for text_step in (False, True):
+            for sign in (1, -1):
+                for delta, fails in ((0, False), (8, False), (9, True)):
+                    with self.subTest(text_step=text_step, delta=sign * delta):
+                        second = flat(self.GREY, marks={5: (200, 200, 200 + sign * delta)})
+                        problem = self.problem(flat(self.GREY), second, text_step)
+                        self.assertEqual(problem is not None, fails, problem)
+                        if fails:
+                            self.assertIn("by up to 9 of 255 in a channel (tolerance 8)",
+                                          problem)
+
+    def test_hold_still_size_mismatch(self):
+        for text_step in (False, True):
+            with self.subTest(text_step=text_step):
+                problem = self.problem(flat(self.GREY, width=8), flat(self.GREY, width=9),
+                                       text_step)
+                self.assertIn("by up to 255 of 255 in a channel", problem)
+                self.assertIn("the images differ in size, 8 x 4 and 9 x 4", problem)
+
+    def test_hold_still_names_the_step(self):
+        # The words the reflow fixtures and rows expect, each at its own step.
+        pair = flat(self.GREY), flat(WHITE)
+        head = f"(7) the box of the focused {self.LABEL} ({self.BOX}) changes by itself"
+        tail = "the revealed skip link must hold still on keyboard focus"
+        paint, text = self.problem(*pair), self.problem(*pair, text_step=True)
+        self.assertTrue(paint.startswith(
+            head + ": two screenshots of it with the same style differ by up to 55 of 255"), paint)
+        self.assertIn(f"so its paint cannot be compared; {tail}", paint)
+        self.assertNotIn("text", paint)
+        self.assertTrue(text.startswith(
+            head + " during the text round trip: as shown and restored it differs by up to "
+            "55 of 255"), text)
+        self.assertIn(f"so its text cannot be measured; {tail}", text)
+        self.assertNotIn("paint", text)
+
+    def test_hold_still_names_the_pixels(self):
+        # 8 x 4: the first and the last pixel, alone and together. Pixel 9
+        # differs by exactly the tolerance, so it is never counted.
+        for marks, where in (((0,), "1 pixel(s) differ, x 0 to 0, y 0 to 0 of the box"),
+                             ((31,), "1 pixel(s) differ, x 7 to 7, y 3 to 3 of the box"),
+                             ((0, 31), "2 pixel(s) differ, x 0 to 7, y 0 to 3 of the box")):
+            for text_step in (False, True):
+                with self.subTest(marks=marks, text_step=text_step):
+                    second = flat(self.GREY, marks={9: (200, 208, 200),
+                                                    **{i: (200, 224, 200) for i in marks}})
+                    self.assertIn(where + ", by up to 24 of 255",
+                                  self.problem(flat(self.GREY), second, text_step))
+
+
 class Summary(unittest.TestCase):
     def test_range_is_smallest_to_largest(self):
         # Fix round 1 (QA): every real page counts the same, so only this
