@@ -9234,6 +9234,73 @@ instructions_rows() {
     '| a ` |' '| @docs/f.md ` |' '' 'Put \` and @docs/g.md and \` there.' >>"$ir_root/AGENTS.md"
   ir_row import-stray-backtick 6 "AGENTS.md:6:" "AGENTS.md:8:" "AGENTS.md:11:" "AGENTS.md:13:" \
     "AGENTS.md:16:" "AGENTS.md:18:"
+  # One row per condition of the reader (instructions_unquoted), each found
+  # by a mutant that survived the rows above: which run of backticks closes
+  # a span, and each form of a block end, inside a block quote too.
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'Stray ` then @docs/SPEC.md and ``x``.' >>"$ir_root/AGENTS.md"
+  ir_row stray-before-double-run 1 "AGENTS.md:4:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' '`a `` @docs/SPEC.md` is one span.' >>"$ir_root/AGENTS.md"
+  ir_row double-run-inside-span 0 "instruction files: AGENTS.md 71 of 16384 bytes, 1 files in docs/agents/"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'A ` stray and @docs/SPEC.md here.' >>"$ir_root/AGENTS.md"
+  ir_row lone-backtick 1 "AGENTS.md:4:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\r\n' 'A ` stray.' '' 'See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row crlf-blank-line 1 "AGENTS.md:6:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' '> A ` stray.' '>' '> See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row quote-blank-line 1 "AGENTS.md:6:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'A ` stray.' '~~~' '@docs/SPEC.md and `' '~~~' >>"$ir_root/AGENTS.md"
+  ir_row tilde-fence 1 "AGENTS.md:6:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' '``` @docs/SPEC.md ``` is quoted.' >>"$ir_root/AGENTS.md"
+  ir_row triple-run-at-line-start 0 "instruction files: AGENTS.md 70 of 16384 bytes, 1 files in docs/agents/"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' '> A ` stray.' '> ```' '> @docs/SPEC.md and `' '> ```' >>"$ir_root/AGENTS.md"
+  ir_row quoted-fence 1 "AGENTS.md:6:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'A ` stray.' '# See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row before-heading 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' '> A ` stray.' '> # See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row before-quoted-heading 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'A ` stray.' '* See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row star-item 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'A ` stray.' '+ See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row plus-item 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'A ` stray.' '1. See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row ordered-dot-item 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'A ` stray.' '1) See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row ordered-paren-item 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' '> A ` stray.' '> - See @docs/SPEC.md and `.' >>"$ir_root/AGENTS.md"
+  ir_row quoted-item 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' '> A ` stray.' '> | @docs/SPEC.md ` |' >>"$ir_root/AGENTS.md"
+  ir_row quoted-table-row 1 "AGENTS.md:5:"
 
   # Every finding is printed, not only the first one.
   ir_new

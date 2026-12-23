@@ -179,7 +179,7 @@ State on 2026-12-23: the function and its self-test suite `instructions` exist, 
 
 **Weak points:**
 
-- A code span ends at a blank line, a fence, a heading, a list item or a table row that starts with a pipe. A stray backtick can still pair with one past another kind of block boundary (a table row without a leading pipe, raw HTML), and an at-sign path between the two passes.
+- A code span ends at a blank line, a fence, a heading, a list item or a table row that starts with a pipe. A stray backtick can still pair with one past another kind of block boundary (a table row without a leading pipe, raw HTML), and an at-sign path between the two passes. A balanced code span is cut the same way when it is wrapped so that its next line only looks like a block start, with a pipe or a number like `12. ` at its front: an at-sign path later on that line can pass, and one inside the span is refused.
 - The check compares names. Whether the map sends a reader to the right file, and whether a rule is still understandable after a cut, is for the review.
 - `docs/SPEC.md` and the long ADRs are over the 32,768 bytes and are not checked. They are read by section.
 
