@@ -5384,7 +5384,9 @@ STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "
 # ("2026-11-01") the alias "Il" or "Li". The digits of such a run are held
 # as private-use characters through the skeleton and given back after it.
 # The lookahead refuses a digit too, so "011ie" is not cut back to a held
-# "01" (delta review 3 finding 1).
+# "01" (delta review 3 finding 1). A Hangul filler is a letter here (Lo), so
+# a run next to one is not held, and stroke_pattern reads it both ways from
+# the name's side (Replikanti/interviewscam#94).
 DIGIT_RUN = re.compile(r"(?<![^\W_])[0-9]{2,}(?![^\W_])")
 DIGIT_HOLD = str.maketrans({str(d): chr(0xE010 + d) for d in range(10)})
 DIGIT_RELEASE = str.maketrans({chr(0xE010 + d): str(d) for d in range(10)})
@@ -6099,7 +6101,17 @@ def stroke_pattern(text, reading, blank=False):
     APART, a Hangul filler or a mark drawn apart written in its place
     (Replikanti/interviewscam#90); GAP then stands next to a class that
     holds APART, so such a pattern is linear in the length of a run of APART
-    only on a text whose runs are cut to a fixed length (r5_reading)."""
+    only on a text whose runs are cut to a fixed length (r5_reading).
+
+    A word of two or more digits in a folded name is a held one (DIGIT_RUN):
+    the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
+    to DIGIT_RUN, so a text that puts one next to the digits reads them as
+    the letters of the table. Past R0 a digit word with a "0" or a "1"
+    therefore also matches as those letters (Replikanti/interviewscam#94),
+    only where an APART stands right before it, or inside or right after it,
+    so "Avery Lo" is not the name "Avery 10". A stroke right before or after
+    the letters refuses them: a stroke also stands for a space of the name,
+    so "110" between fillers would read as a separator and "10"."""
     if reading == 0:
         return re.escape(text)
     classes = {" ": f"[ {KANA_MARK}]", APART: f"[{APART}{KANA_MARK}]"}
@@ -6114,8 +6126,22 @@ def stroke_pattern(text, reading, blank=False):
     if not text:
         return NEVER.pattern
     own = re.split(f"{KANA_MARK}{APART}*", text)
-    return f"{GAP}(?:[{space}]{GAP})?".join(
-        GAP.join(classes.get(c) or re.escape(c) for c in part) for part in own)
+
+    def spell(part):
+        return GAP.join(classes.get(c) or re.escape(c) for c in part)
+
+    def digit_word(word):
+        read = [_skeleton(d, False, True, stroke=NAME_READING_FORMS[reading][1]) for d in word]
+        if "".join(read) == word:
+            return spell(word)
+        near = f"(?:(?<={APART})|(?=[{word}{''.join(read)}]*{APART}))"
+        either = GAP.join(f"[{d}{r}]" for d, r in zip(word, read))
+        return f"(?:{spell(word)}|(?<!{STROKE}){near}{either}(?!{STROKE}))"
+
+    def pieces(part):
+        return GAP.join(digit_word(piece) if i % 2 else spell(piece)
+                        for i, piece in enumerate(re.split("([0-9]{2,})", part)) if piece)
+    return f"{GAP}(?:[{space}]{GAP})?".join(map(pieces, own))
 
 
 def name_bounds(reading, word):

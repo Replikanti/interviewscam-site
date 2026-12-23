@@ -5727,6 +5727,74 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-label", got == [], f"read wrong (reading, text) {got!r}")
+# A digit word of a name with a 0 or 1 (Replikanti/interviewscam#94).
+try:
+    def found(name, text):
+        return hits(name, text), sc.r5_reading(sc.r5_patterns(name), text)
+
+    pairs = [(0x3164, f"{i:02}") for i in range(100)]
+    pairs += [(cp, w) for cp in FILLERS for w in ("01", "2010")]
+    bad = [(f"U+{cp:04X}", w) for cp, w in pairs
+           if found(f"Avery {w}", f"Ask Avery{chr(cp)}{w} x") != ([1, 2, 3], 1)]
+    got = (len(bad), bad[:3])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-digit-word-fillers", got == (0, []), f"got (missed of 108, first) {got!r}")
+F = "\u3164"
+cases = [("Agent 2010 Smith", f"Agent{F}2010{F}Smith", [1, 2, 3], 1),
+         ("10 Avery", f"Ask 10{F}Avery x", [1, 2, 3], 1),
+         ("A. 10", f"A.{F}10", [0, 1, 2, 3], 1),
+         ("10", f"x{F}10{F}y", [1, 2, 3], 1),
+         ("Avery 10", "Avery 10 x", [0, 1, 2, 3], 0),
+         ("Avery 10", f"Avery {F}10 x", [0, 1, 2, 3], 0),
+         ("Avery 10", f"Avery 10{F}x", [1, 2, 3], 1),
+         ("Avery 10", f"\u0410very 1{F}0", [1, 2, 3], 1),
+         ("Avery 101", f"Avery{F}1\u200b01", [1, 2, 3], 1),
+         ("\u041b\u0443\u043a\u0430 10", f"\u043b\u0443\u043a\u0430{F}10", [1, 2], 1),
+         ("Ivan 10", f"lvan{F}10", [3], 3),
+         ("Riley Placeholder 10", f"Riley Placeh\u05d5\u05e1der{F}10", [4, 5, 6], 4),
+         ("Riley Placeholder 10", f"R|ley Placeh\u05d5\u05e1der{F}10", [6], 6),
+         ("Billy", f"Bi{F}11{F}y", [1, 2, 3], 1), ("Bill", f"Bi{F}11", [1, 2, 3], 1),
+         ("Billy 10", f"Bi{F}11{F}y{F}10", [1, 2, 3], 1),
+         ("Agent 42", f"Agent{F}42", [1, 2, 3], 1),
+         ("Avery 10", f"Avery{F}Lo x", [1, 2], 1),
+         ("Avery 10", "Avery Lo x", [], None), ("Avery 10", "Avery IO x", [], None),
+         ("Avery 10", f"Avery{F}110{F}x", [], None), ("10 Avery", f"101{F}Avery", [], None),
+         ("Avery 10", f"Avery{F}100", [], None), ("Avery 10", f"Avery{F}10x", [], None),
+         ("Avery 10", "Avery10", [], None), ("Avery 10", f"Avery{F}12", [], None)]
+try:
+    got = [(n, t, found(n, t)) for n, t, *want in cases if found(n, t) != tuple(want)]
+    if not labelled("Avery 10", f"Avery{F}10{L}"):
+        got.append("the label after the digit word")
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-digit-word-edges", got == [], f"{len(cases)} cases, wrong: {got!r}")
+try:
+    near = f"(?<={sc.APART})"
+    got = {n: [r for r in range(len(sc.NAME_READINGS))
+               if near in sc.name_pattern(n, r).pattern
+               or any(near in p.pattern for p in itertools.chain(*sc.r5_patterns(n)[r][:2]))]
+           for n in ("Avery 10", "Avery Exampleton", "Agent 42", "Avery 1", "Avery10")}
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-digit-word-only", got == {"Avery 10": [1, 2, 3, 4, 5, 6], "Avery Exampleton": [],
+                                    "Agent 42": [], "Avery 1": [], "Avery10": []},
+    f"got (name, readings with the second spelling) {got!r}")
+try:
+    got = []
+    for text in ((f"Avery{F * 100_000}10x ") * 2, f"Avery {'10' * 100_000}{F}x",
+                 f"Avery{f'{F}1' * 100_000}x"):
+        variants = {(text, r): sc.word_variants(text, r) for r in range(len(sc.NAME_READINGS))}
+        folds = [sc.name_fold(text, r) for r in range(len(sc.NAME_READINGS))]
+        patterns = sc.r5_patterns("Avery 10")
+        start = time.process_time()
+        hit = (sc.r5_reading(patterns, text, variants),
+               [r for r, f in enumerate(folds) if f and sc.name_pattern("Avery 10", r).search(f)])
+        got.append((hit, round(time.process_time() - start, 3)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-digit-word-cost", isinstance(got, list) and all(h == (None, []) and s < 5 for h, s in got),
+    f"got (found, seconds) {got!r}")
 # The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:
