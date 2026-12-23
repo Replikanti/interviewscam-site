@@ -252,3 +252,6 @@ pass-alias-hangul-letters	content/reports/persona-1.md	aliases = ["A. Exampleton
 pass-alias-twenty-words	content/reports/persona-1.md	aliases = ["A. Exampleton", "Avery E."]	aliases = ["A. Exampleton", "Avery E.", "Q R S T U V W X Y Z Q R S T U V W X Y Z"]	PASS
 alias-twenty-words-fillers-in-body	content/reports/persona-1.md	aliases = ["A. Exampleton", "Avery E."]	aliases = ["A. Exampleton", "Avery E.", "Q R S T U V W X Y Z Q R S T U V W X Y Z"]	COUNT=1 body: contains the params.aliases[2] of the persona record content/reports/persona-1.md	The persona sent	Q\u{3164}R\u{3164}S\u{3164}T\u{3164}U\u{3164}V\u{3164}W\u{3164}X\u{3164}Y\u{3164}Z\u{3164}Q\u{3164}R\u{3164}S\u{3164}T\u{3164}U\u{3164}V\u{3164}W\u{3164}X\u{3164}Y\u{3164}Z saw that the persona sent
 pass-alias-seventeen-voiced-kana	content/reports/persona-1.md	aliases = ["A. Exampleton", "Avery E."]	aliases = ["A. Exampleton", "Avery E.", "ガガガガガガガガガガガガガガガガガ"]	PASS
+# The name of the record is no regex at R0: the period of the alias
+# "A. Exampleton" stands for itself, not for any character.
+pass-alias-period-is-no-wildcard	content/reports/example-front-company.md	The take-home task in	Ask for Ab Exampleton. The take-home task in	PASS
