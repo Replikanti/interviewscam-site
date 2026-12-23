@@ -5825,7 +5825,18 @@ row("name-digit-word-cost", isinstance(got, list) and all(h == (None, []) and s 
 # turns its small letter into a sigma in the name, while the text reads "c").
 # -only-where-needed: ordinary text is read once. -keeps-first: the second
 # reading only adds to the fold. -cost: the test whether to read twice stays
-# linear.
+# linear. U+0345 and the letters that hold it (U+1FB3, U+1FBC) read as no
+# iota, as in the first reading (fix round 1, review finding 2). The Corin
+# and "BI" cases (fix round 1, QA) hold each filler as a blank, an invisible
+# before the first digit, a capital that makes the digits letters, a text
+# where both readings have one digit run but other digits, and a Cherokee
+# capital, which the case fold keeps and str.lower does not.
+# name-second-reading-longer-name: rule 4 on a page that shows the name of a
+# persona and an alias inside it, each with its label, has no finding; with
+# the name shown bare next to it both are found, and with the alias bare it
+# alone (fix round 1, review finding 1). The names hold digits next to a
+# letter outside ASCII, a right-to-left word, or a letter whose mark the
+# table reads together with it, where also the first reading missed the name.
 Z, Q, RTL = "\u200b", "\u02bc", "Riley Placeh\u05d5\u05e1der"
 second = [("Avery 10", f"Avery 10{Q}s", [1, 2, 3], 1), ("Avery 10", f"Avery 10{Q}", [1, 2, 3], 1),
           ("10 Avery", "\u02bb10 Avery", [1, 2, 3], 1),
@@ -5847,7 +5858,13 @@ second = [("Avery 10", f"Avery 10{Q}s", [1, 2, 3], 1), ("Avery 10", f"Avery 10{Q
           ("Avery Li", f"Avery 11{Q}s", [3], 3),
           (f"Avery 10{Q}s", "Avery lo's x", [1, 2, 3], 1),
           (f"Riley Placeholder 10{Q}", f"{RTL} lo' x", [4, 5, 6], 4),
-          ("Avery Exampleton", f"Exampleton 10{Q}s Avery", [], None)]
+          ("Avery Exampleton", f"Exampleton 10{Q}s Avery", [], None),
+          ("Ali", "Ask Al\u0345 x", [], None), ("Ali", "Ask Al\u0345 Л x", [], None),
+          ("Kai", "Ask K\u1fb3 Л x", [], None), ("Kai", "Ask K\u1fbc x", [], None),
+          *(("Corin 10 Vale", f"Corin{chr(cp)}10|Vale", [3], 3) for cp in FILLERS),
+          ("Corin 10", f"Corin {Z}10{Q}s", [1, 2, 3], 1), ("Bill", f"BI{Z}11", [2, 3], 2),
+          ("Corin 10", f"Corin 10{Q}s and Ke{Z}11", [1, 2, 3], 1),
+          ("\u13a0orin 10", f"\u13a0orin 10{Q}s", [1, 2, 3], 1)]
 try:
     got = [(n, t, found(n, t)) for n, t, *want in second if found(n, t) != tuple(want)]
     got += [(n, "labelled", labelled(n, n + L + f" of {Q}10 x")) for n in ("Avery 10", "Лука 42")
@@ -5855,6 +5872,30 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-second-reading", got == [], f"{len(second)} cases, wrong: {got!r}")
+longer = [("Riley Zoë2010", "Riley"), ("Placeholder José01", "Placeholder"),
+          ("Саша Петров1990", "Саша"), ("Riley 山田01", "Riley"), (f"Avery 10{Q}s", "Avery 10"),
+          ("Riley \u05d0\u05d110", "Riley"), ("Лука ガク7", "Лука"), ("Ðorđe Ḫana", "Ðorđe"),
+          ("Riley ガク7", "Riley"), ("Riley Ḫana", "Riley")]
+try:
+    def flagged(name, alias, more=""):
+        record = types.SimpleNamespace(
+            section="reports", rel="content/reports/persona-1.md", data={}, artifacts=[],
+            params={"name_type": "persona", "name": name, "aliases": [alias]})
+        page = sc.parse_render_page(f"<!doctype html><html lang=en><head><title>x</title></head><body>"
+                                    f"<h1>{name}{L}</h1><p>{alias}{L}</p><p>{more}</p></body></html>")
+        return [m[1] for p in sc.persona_label_problems(page, [record])
+                if (m := re.search(r"the params\.(\S+) .* renders without", p))]
+    got = [(n, a, out) for n, a in longer
+           if (out := (flagged(n, a), flagged(n, a, f"Ask {n} x"), flagged(n, a, f"Ask {a} x")))
+           != ([], ["name", "aliases[0]"], ["aliases[0]"])]
+    # Inside a longer word the name is none, so its label covers nothing (with
+    # a Cyrillic o, so R0, which has no further pattern, does not report first).
+    if (out := flagged("Riley Zoë2010 Smith", "Zoë2010", f"MacRiley Z\u043eë2010 Smith{L}")) != ["aliases[0]"]:
+        got.append(("MacRiley", out))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-longer-name", got == [],
+    f"{len(longer)} pairs, wrong (labelled, name bare, alias bare): {got!r}")
 try:
     signs = [chr(cp) for cp in range(sys.maxunicode + 1) if unicodedata.category(chr(cp)) == "Lm"
              and not re.search(r"\w", sc._skeleton(chr(cp), False, True).translate(sc.LM_AS_SPACE))]
@@ -5869,13 +5910,19 @@ try:
         reads, at = found((c + c).lower() + " 42", f"{c}{c}{F}42")
         if at is None or bool(reads) != (c != "\u03f9"):
             bad.append(c)
-    got = ([f"U+{ord(c):04X}" for c in bad], len(signs), seen, len(unseen), len(capitals))
+    # U+0345 and the letters that hold it, over all of Unicode: no iota.
+    iotas = [c for c in map(chr, range(sys.maxunicode + 1)) if "\u0345" in unicodedata.normalize("NFD", c)]
+    bad += [c for c in iotas if sc.small_letters(c) != c.lower()]
+    got = ([f"U+{ord(c):04X}" for c in bad], len(signs), seen, len(unseen), len(capitals),
+           len(iotas))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-second-reading-classes", isinstance(got, tuple) and got[0] == [] and all(got[1:]),
-    f"got (members read wrong, modifier letters, found among them, invisibles, capitals) {got!r}")
+    f"got (members read wrong, modifier letters, found among them, invisibles, capitals, "
+    f"letters with U+0345) {got!r}")
 try:
-    got = [t for t in ("", "Ke11y", "2026-11-01", "é1 x", "10's", "café 10 – 12")
+    got = [t for t in ("", "Ke11y", "2026-11-01", "é1 x", "10's", "café 10 – 12",
+                      "Al\u0345", "K\u1fb3")
            if sc.reads_twice(t, False) or sc.reads_twice(t, True)]
     got += [r for r, want in ((False, False), (True, True)) if sc.reads_twice("ЛУКА", r) != want]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash

@@ -5505,6 +5505,11 @@ SEEN_DIGIT_RUN = re.compile(rf"(?<![0-9A-Za-z])(?<!{UNSEEN}){UNSEEN}*+[0-9](?:{U
 # "o", so no name written in letters and digits folds to a lone "0", and
 # none runs from the first reading into the second.
 SECOND_READING = " 0 "
+# U+0345 and every letter that holds it, all in the Greek Extended block
+# (confusables/name-second-reading-classes). str.casefold turns the mark into
+# the letter iota, while _skeleton reads it as a mark and drops it.
+IOTA_SUBSCRIPT = mark_class([0x345] + [cp for cp in range(0x1F00, 0x2000)
+                                       if "\u0345" in unicodedata.normalize("NFD", chr(cp))])
 # Rule (a) of caps_l: a written "l" next to a Latin capital, also with
 # invisibles between them (INVISIBLE, the Hangul fillers included), which
 # draw no gap or a blank the readings past R0 read through
@@ -6070,11 +6075,18 @@ def hold_digits(text, seen=False):
         lambda m: m.group().translate(DIGIT_HOLD), text)
 
 
+def small_letters(text):
+    """text case-folded as a name is, but for IOTA_SUBSCRIPT, which only
+    takes its small letter: "Al" + U+0345 is not the name "Ali"."""
+    return "".join(part.lower() if i % 2 else part.casefold()
+                   for i, part in enumerate(re.split(f"({IOTA_SUBSCRIPT})", text)))
+
+
 @functools.cache
 def case_apart(c):
     """c is a capital that the R2 table reads differently from its small
     letter, as it does many Greek and Cyrillic ones ("Л" and "л")."""
-    low = c.casefold()
+    low = small_letters(c)
     return low != c and _skeleton(c, True, True) != _skeleton(low, True, True)
 
 
@@ -6108,10 +6120,10 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False)
     matches the persona names with it (Replikanti/interviewscam#28 PR 2).
     With seen, the second reading of a text (Replikanti/interviewscam#97):
     the digits a reader sees apart are held (SEEN_DIGIT_RUN), and with
-    capital_i the text is case-folded first, as the name is."""
+    capital_i the text is case-folded first, as the name is (small_letters)."""
     text = hold_digits(text.translate(STROKE_FORGERY), seen)
     if seen and capital_i:
-        text = text.casefold()
+        text = small_letters(text)
     if stroke:
         text = caps_l(text)
     folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
@@ -6769,6 +6781,25 @@ def name_pattern(name, reading=0):
         period = rf"{gap}\." if initial(tok) else ""
         parts.append(stroke_pattern(text, reading) + period)
     return re.compile(f"{before}{''.join(parts)}{after}")
+
+
+@functools.lru_cache(maxsize=4096)
+def label_covers(name, reading):
+    """The patterns of a name whose label covers a shorter one inside it
+    (rule 4): name_pattern, and past R0 the name as a page writes it, folded
+    as the page is, once for each reading of a text (name_fold). name_pattern
+    reads the name once and without its marks, so it misses "Riley Zoë2010"
+    in the second reading, which holds the digits, and "Riley Ḫana" in both,
+    where the table reads the letter with its mark (Replikanti/interviewscam#97
+    fix round 1). These patterns only cover; no rule finds a name with them."""
+    patterns = [name_pattern(name, reading)]
+    if reading:
+        capital_i, stroke, visual = NAME_READING_FORMS[reading]
+        shown = visual_order(name) if visual else name
+        before, after = name_bounds(reading, r"[^\W_]")
+        patterns += [re.compile(before + stroke_pattern(text, reading) + after) for text in
+                     (skeleton_fold(shown, capital_i, False, stroke, seen) for seen in (False, True))]
+    return patterns
 
 
 def document_titles(page):
@@ -7445,7 +7476,7 @@ def persona_label_problems(page, personas, own=None):
             # A shorter name inside a labelled longer one (an alias that
             # is part of the name) is covered by that label.
             covered = [(m.start(), m.end()) for _, other in names
-                       for m in name_pattern(other, reading).finditer(text)
+                       for cover in label_covers(other, reading) for m in cover.finditer(text)
                        if label.match(text, m.end())]
             # The span exemption applies to the joined texts only:
             # attribute values and JSON-LD strings get none, so a marker
