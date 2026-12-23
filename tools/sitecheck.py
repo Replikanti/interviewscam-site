@@ -19996,38 +19996,6 @@ def word_problems(words):
     return out
 
 
-M1 = {"ink": [], "width": [], "pitch": []}  # M1 only
-
-
-def m1_sample(words, where):  # M1 only
-    for w in words:
-        if w["natural"] and w["reference"]:
-            M1["ink"].append((w["painted"] / w["reference"], w["text"][:12], w["size"],
-                              where[-60:]))
-            M1["width"].append((sum(b[2] - b[0] for b in w["boxes"]) / w["natural"],
-                                w["text"][:12], w["size"]))
-    boxes = sorted((b[1], b[0], b[2], b[3], w["size"], k, w["text"][:12])
-                   for k, w in enumerate(words) for b in w["boxes"])
-    for i, a in enumerate(boxes):
-        for b in boxes[i + 1:]:
-            if b[0] > a[3] + 40:
-                break
-            if a[5] != b[5] and min(a[2], b[2]) - max(a[1], b[1]) > 1:
-                apart = min(a[3] - a[0], b[3] - b[0]) - (min(a[3], b[3]) - b[0])
-                M1["pitch"].append((apart / min(a[4], b[4]), a[6], b[6], a[4]))
-
-
-def m1_print():  # M1 only
-    for name, values in M1.items():
-        values.sort()
-        n = len(values)
-        if n:
-            print(f"reflow: M1 {name}: n {n}, 0.1 % {values[n // 1000][0]:.3f}, median "
-                  f"{values[n // 2][0]:.3f}, smallest "
-                  + "; ".join(show(f"{v[0]:.3f} {v[1:]}", 160) for v in values[:6]),
-                  file=sys.stderr, flush=True)
-
-
 def word_tally():
     """What the word step did in a run: the words judged, and its seconds."""
     return {"words": 0, "seconds": 0.0}
@@ -20312,7 +20280,6 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
         # region get no verdict.
         if listed is not None and judged == len(starts):
             started = time.monotonic()
-            m1_sample(listed, where)  # M1 only
             for text in word_problems(listed):
                 findings.add(where, f"(words) {what}: {text}")
             tally["words"] += len(listed)
@@ -21407,7 +21374,6 @@ def cmd_reflow(args):
             print(f"reflow: region checks: {base_seconds:.1f} s in the base cell, "
                   f"{cell_seconds:.1f} s in {n_region_cells} more cells, word step "
                   f"{tally['seconds']:.1f} s", file=sys.stderr, flush=True)
-            m1_print()  # M1 only
             # One line per cell run (Replikanti/interviewscam#82); stderr
             # only, no verdict reads it.
             for key in region_set:
