@@ -6099,7 +6099,7 @@ def stroke_pattern(text, reading, blank=False):
     the name holds an APART of its own, so without one the search is linear
     in the length of such a run. It is not linear in the text for a name with
     a word that is made only of characters that also read as strokes ("I",
-    "i", "l" and "1", so "ii", a single "1" and a digit word of "1"s too) and
+    "i", "l", "1", and "L", which folds to "l", so "ii", a single "1" and a digit word of "1"s too) and
     is not its last word: under R3 and V3 a stroke also stands for a space,
     so on a text crafted of strokes the time grows polynomially (for a
     one-letter word, an initial, the text carries its period; ADR-0004,
