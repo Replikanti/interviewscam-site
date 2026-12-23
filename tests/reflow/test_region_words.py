@@ -256,6 +256,18 @@ class Measure(unittest.TestCase):
                 self.assertEqual(read, rows)
                 # No slice is higher than the viewport it is captured in.
                 self.assertLessEqual(max(high for _, high, _ in counts), 640)
+                # The pair of captures the pixel occlusion check compares
+                # reads the same rows without the word step (records mode).
+                alone = iso.FakeTools(
+                    shots=[iso.SHOWN, iso.SHOWN, shot(pixel=iso.BLACK), shot(pixel=iso.WHITE),
+                           iso.STRIPES, iso.SHOWN, shot(), iso.SHOWN] * slices,
+                    region={"top": top, "height": height},
+                    extras={k: view for k in ("freeze", "isolate", "unisolate")})
+                self.assertEqual(hits(alone, words=False)[1], [])
+                self.assertEqual(len(alone.clips), 8 * slices)
+                for shown in (0, 1):
+                    self.assertEqual([(c["y"], c["height"]) for c in alone.clips[shown::8]],
+                                     [(y0, high) for y0, high, _ in counts])
 
     def test_overlap_geometry(self):
         def laid(text, *box, **over):
@@ -627,9 +639,12 @@ class Drawing(unittest.TestCase):
                 ("raised", dict(UNDERLINE, offset="-16px"), "offset"),
                 ("auto offset", dict(UNDERLINE, offset="auto"), "offset"),
                 ("large separator", style(size=16.5), "generated text or a marker of 16.5 CSS")):
-            for where, styles in (("own", [bad]), ("ancestor", [PLAIN, UNDERLINE, bad])):
+            # Punctuation alone as well: a bar over a comma counts as its ink.
+            for where, styles, over in (
+                    ("own", [bad], {}), ("ancestor", [PLAIN, UNDERLINE, bad], {}),
+                    ("own, no letter", [bad], {"text": ",", "letter": False})):
                 with self.subTest(name=name, where=where):
-                    got = self.drawn(*styles)
+                    got = self.drawn(*styles, **over)
                     self.assertEqual(len(got), 1, got)
                     self.assertIn(self.KIND, got[0])
                     self.assertIn(said, got[0])
@@ -720,6 +735,23 @@ class Numbers(unittest.TestCase):
         self.assertIn("alpha: false", words)
         self.assertIn("pen.fillText(text, dx, dy + rise);", words)
         self.assertIn("var ink = reference(style.font, found[0], boxes[0]);", words)
+        # No unit case runs the script, and the rows pass without these lines:
+        # the fraction is read both ways, a reference is kept for its font,
+        # word and fraction only, a font the canvas refuses gives none (it
+        # would keep the font before it), and the word is black on white.
+        flat = " ".join(words.split())
+        for held in (
+                "var dx = box ? box[0] - Math.floor(box[0]) : 0, "
+                "dy = box ? box[1] - Math.floor(box[1]) : 0;",
+                r'var key = [font, text, dx, dy].join("\n"), none = "1px monospace";',
+                "if (known.has(key)) return known.get(key);",
+                "known.set(key, out);",
+                "pen.font = none; pen.font = font; if (font && pen.font !== none) {",
+                'pen.fillStyle = "#ffffff"; pen.fillRect(0, 0, w, canvas.height); '
+                'pen.fillStyle = "#000000"; pen.font = font; '
+                "pen.fillText(text, dx, dy + rise);"):
+            with self.subTest(held=held):
+                self.assertIn(held, flat)
 
 
 if __name__ == "__main__":
