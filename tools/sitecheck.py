@@ -3425,7 +3425,7 @@ def css_element_state_problems(css):
 # well-formed var() are refused too: no token of the 27 sheets of the pass
 # fixtures, the real one among them, has any of them outside a string.
 CSS_TOKEN_REFUSED = re.compile(r"[!()\[\]]")
-CSS_WIDE_KEYWORDS = frozenset({"initial", "inherit", "unset", "revert", "revert-layer"})
+SITE_WIDE_KEYWORDS = frozenset({"initial", "inherit", "unset", "revert", "revert-layer"})
 
 
 def css_token_value_defines(value):
@@ -3433,7 +3433,7 @@ def css_token_value_defines(value):
     defined: with its strings masked, it is neither empty nor a CSS-wide
     keyword and holds no character of CSS_TOKEN_REFUSED."""
     text = CSS_STRING_LITERAL.sub('""', value).strip().lower()
-    return bool(text) and text not in CSS_WIDE_KEYWORDS and not CSS_TOKEN_REFUSED.search(text)
+    return bool(text) and text not in SITE_WIDE_KEYWORDS and not CSS_TOKEN_REFUSED.search(text)
 
 
 # The inventory of the pinned lists (Replikanti/interviewscam#78, ADR-0003
