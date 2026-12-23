@@ -5950,7 +5950,8 @@ row("name-digit-word-cost", isinstance(got, list) and all(h == (None, []) and s 
 # the name shown bare next to it both are found, and with the alias bare it
 # alone (fix round 1, review finding 1). The names hold digits next to a
 # letter outside ASCII, a right-to-left word, or a letter whose mark the
-# table reads together with it, where also the first reading missed the name.
+# table reads together with it, where also the first reading missed the name,
+# or both ("Riley Ḫanë10"), where each reading needs its own pattern.
 Z, Q, RTL = "\u200b", "\u02bc", "Riley Placeh\u05d5\u05e1der"
 second = [("Avery 10", f"Avery 10{Q}s", [1, 2, 3], 1), ("Avery 10", f"Avery 10{Q}", [1, 2, 3], 1),
           ("10 Avery", "\u02bb10 Avery", [1, 2, 3], 1),
@@ -5989,13 +5990,13 @@ row("name-second-reading", got == [], f"{len(second)} cases, wrong: {got!r}")
 longer = [("Riley Zoë2010", "Riley"), ("Placeholder José01", "Placeholder"),
           ("Саша Петров1990", "Саша"), ("Riley 山田01", "Riley"), (f"Avery 10{Q}s", "Avery 10"),
           ("Riley \u05d0\u05d110", "Riley"), ("Лука ガク7", "Лука"), ("Ðorđe Ḫana", "Ðorđe"),
-          ("Riley ガク7", "Riley"), ("Riley Ḫana", "Riley")]
+          ("Riley ガク7", "Riley"), ("Riley Ḫana", "Riley"), ("Riley Ḫanë10", "Riley")]
 try:
     def flagged(name, alias, more=""):
         record = types.SimpleNamespace(
             section="reports", rel="content/reports/persona-1.md", data={}, artifacts=[],
             params={"name_type": "persona", "name": name, "aliases": [alias]})
-        page = sc.parse_render_page(f"<!doctype html><html lang=en><head><title>x</title></head><body>"
+        page = sc.parse_render_page(f"<!doctype html><html lang=en><head><title>x.</title></head><body>"
                                     f"<h1>{name}{L}</h1><p>{alias}{L}</p><p>{more}</p></body></html>")
         return [m[1] for p in sc.persona_label_problems(page, [record])
                 if (m := re.search(r"the params\.(\S+) .* renders without", p))]
@@ -6003,9 +6004,13 @@ try:
            if (out := (flagged(n, a), flagged(n, a, f"Ask {n} x"), flagged(n, a, f"Ask {a} x")))
            != ([], ["name", "aliases[0]"], ["aliases[0]"])]
     # Inside a longer word the name is none, so its label covers nothing (with
-    # a Cyrillic o, so R0, which has no further pattern, does not report first).
-    if (out := flagged("Riley Zoë2010 Smith", "Zoë2010", f"MacRiley Z\u043eë2010 Smith{L}")) != ["aliases[0]"]:
-        got.append(("MacRiley", out))
+    # a Cyrillic o, so R0, which has no further pattern, does not report first;
+    # the period of the title keeps it off the name, which R0 would report
+    # too). As a word of its own the name covers the alias.
+    for before, want in (("Mac", ["aliases[0]"]), ("Mac ", [])):
+        out = flagged("Riley Zoë2010 Smith", "Zoë2010", f"{before}Riley Z\u043eë2010 Smith{L}")
+        if out != want:
+            got.append((before, out))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-second-reading-longer-name", got == [],
@@ -6061,11 +6066,13 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-second-reading-cost", isinstance(got, list) and all(s < 5 for s in got), f"seconds {got!r}")
 # R18 lets a name that ends in a mark drawn apart stand only where R5 finds it
 # before a next word (r5_past_r0, Replikanti/interviewscam#95). The second
-# reading of that text finds no name the first one lost: it drops the mark as
-# well. Every name here is judged as with no second reading at all.
+# reading of that text drops the mark as well, so R18 judges a name as with no
+# second reading at all, but for one in capitals whose small-letter form it
+# lets stand already (" " + U+0344 ends in a mark in R3 only, and R2 finds it).
 try:
     ends = ("ミガ\u20d2", "ミー\u20d2", "カ\u309b", "Zoe\u20d2", "Zoe \u20d2", "Zoe\u02cc\u20d2",
-            "ガ\u309a", "ͺ\u20d2", "\ufe31\u20d2", "一\u20d2", "10\u20d2", f"10{Q}\u20d2")
+            "ガ\u309a", "ͺ\u20d2", "\ufe31\u20d2", "一\u20d2", "10\u20d2", f"10{Q}\u20d2",
+            "Zoe \u0344")
     names = [h + e for h in ("", "Page ", "ЛУКА ", "ЛУКА", "ΆΝΝΑ ", "ЛУКА 10 ", f"10{Q}", f"Bi{Z}11{Z}y ",
                              "דוד 10 ", "ЯН דוד ") for e in ends]
     twice = sum(sc.reads_twice(n + " x", True) for n in names)
@@ -6074,14 +6081,15 @@ try:
     sc.reads_twice = lambda text, capital_i: False
     try:
         alone = [sc.r5_past_r0(n) for n in names]
+        small = [sc.r5_past_r0(sc.small_letters(n)) for n in names]
     finally:
         sc.reads_twice = keep
-    got = ([ascii(n) for n, a, b in zip(names, found_past, alone) if a != b],
-           twice, sum(found_past), len(names) - sum(found_past))
+    got = ([ascii(n) for n, a, b, c in zip(names, found_past, alone, small) if a != b and not (a and c)],
+           twice, sum(found_past), len(names) - sum(found_past), sum(found_past) - sum(alone))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-second-reading-r18", isinstance(got, tuple) and got[0] == [] and all(got[1:]),
-    f"got (names judged differently, read twice, found, not found) {got!r}")
+    f"got (names judged differently, read twice, found, not found, found as their small letters) {got!r}")
 # The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:
