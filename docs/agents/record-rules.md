@@ -98,7 +98,11 @@ a fail fixture under `tests/fixtures/records/` or, when it needs its own policy 
   right-to-left run stored reversed and its stored-order control, a pipe for an `i`, U+0307 on an
   `i`, U+01C0 for the space, a reversed run with a pipe for an `i` (V3), the plain and U+00D7 R0
   rows and the PASS rows of the base, of a tatweel after a name and of the alias "Ali" next to "Of
-  all things"; under R3 and V3 R5's literal pattern reads a `STROKE` as `i`, `l` or the space.
+  all things"; under R3 and V3 the search of R5 (`r5_finds`, past R0) reads a `STROKE` as `i`, `l`
+  or the space; past R0 a space of the name also matches a Hangul filler or a mark drawn apart
+  (`APART`) written in its place (Replikanti/interviewscam#90; rows
+  `name-hangul-<cp>-for-space-in-body`, `name-hangul-filler-*-for-space`,
+  `alias-hangul-filler-after-*`).
 
 - R6: `params.hide_name` only with `name_type = "persona"`.
 - R7, references: `params.campaign.slug` names a campaign record; `params.campaign.source` and every
@@ -222,6 +226,25 @@ punctuation only, and the modifier letters U+0640, U+30FC, U+02D0, U+07FA),
 `name-blank-ideographic-space`, `pass-alias-with-letters`, one `pass-alias-category-*` row per
 counted category plus a katakana name with U+30FC, and `pass-alias-nfkc-square-mhz` (U+3392, which
 counts only through NFKC).
+
+From Replikanti/interviewscam#95 ([ADR-0004](../adr/0004-record-model.md) part 5 amendment "Names
+the name rules can search") it also refuses three forms of a name with text that R5 loses past R0,
+one finding each, as written or entity-decoded:
+
+- a Hangul filler (`HANGUL_FILLERS`);
+- a combining mark (category M) at its beginning;
+- a fold that ends in a space and a mark drawn apart (after a voiced kana, U+30FC, another modifier
+  letter or a written space), unless another reading past R0 finds the name before a next word.
+
+The invisibles are left out for the last two, so a name that ends in a variation selector passes;
+there is no bound on words, because the search of R5 (`r5_finds`) needs none. Its cost is bounded
+because the text is looked through once per different character of the name, never once per word:
+keep it so (`confusables/name-r5-cost`).
+
+Rows `alias-hangul-filler-*`, `name-hangul-filler-3164`, `alias-leading-mark-*`,
+`name-leading-mark-0947`, `alias-*-apart-end*`, `alias-twenty-words-fillers-in-body` (R5 finds a
+long name), and the `pass-alias-*` rows for 20 words, a mark inside a name, a selector at the end
+and the shapes of real names.
 
 ### R19, artifact whitespace
 
