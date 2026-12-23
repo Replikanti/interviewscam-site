@@ -6,4 +6,4 @@ This repo holds the site's code, checks and design records; the records themselv
 
 The MVP is specified in [docs/SPEC.md](docs/SPEC.md). That file is the source of truth, and anything not written there is not agreed.
 
-To build and check the site locally, run `bash tools/check.sh`; prerequisites and details are in [CLAUDE.md](CLAUDE.md).
+To build and check the site locally, run `bash tools/check.sh`; prerequisites and details are in [docs/agents/local-check.md](docs/agents/local-check.md). The rules for working on this repo, for agents and people alike, are in [AGENTS.md](AGENTS.md).

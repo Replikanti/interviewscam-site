@@ -81,7 +81,7 @@ In the private column, "every run" means every records-mode job. From PR E those
 | Check | Before the split | Public after the split | Private after the split |
 |---|---|---|---|
 | fetch-tools (pinned hashes) | every run | every run | every run |
-| shellcheck, worker, tokens, literals, selftest | every PR and push | same | — |
+| shellcheck, instruction files, worker, tokens, literals, selftest | every PR and push | same | — |
 | guard (repo rules) | every run | every run, plus the public-tree and workflow-hardening rules (part 4) | on the pinned tree, plus the records-repo rules, workflow hardening included (part 5) |
 | records (schema, defang, R4 to R15) | production with 0 records, plus fixtures | fixtures; production held at 0 records by the guard | every push to a records PR (`check`), and `main` weekly and on dispatch (`build`, `links-external`), with the private `retired_slugs` |
 | build, site, render (production; render's fixture-leak check) | every run | every run (no records) | every run, on the real records |
@@ -238,7 +238,7 @@ Jobs and billed minutes per event. The plan before PR E counts 2 per records-mod
 
 ### 7. SPEC location: public only
 
-`docs/SPEC.md` stays in the public repo, and the private repo's `CLAUDE.md` links to it.
+`docs/SPEC.md` stays in the public repo, and the private repo's agent instructions link to it (`CLAUDE.md`, from PR C of Replikanti/interviewscam#96 `AGENTS.md`).
 
 **Why:** it governs the machinery, and `tools/` and the ADRs cite its sections. It contains nothing private: it passes the public scrub, and the operator's name in it is D1. A published moderation policy (D1, D7) is a trust feature.
 
@@ -323,7 +323,7 @@ A job of T seconds fits a timeout when it holds all three of these:
 
 ## Consequences
 
-- Two repos stay in step through pin bumps. A machinery fix reaches the records only after a bump, and every bump costs at least 3 minutes (one `check` run); the cadence (part 5) is written in both repos' `CLAUDE.md`.
+- Two repos stay in step through pin bumps. A machinery fix reaches the records only after a bump, and every bump costs at least 3 minutes (one `check` run); the cadence (part 5) is written in both repos' agent instructions (this repo's `AGENTS.md`, the private repo's as in part 7).
 - The private minutes are a metered budget: every private workflow change states its cost per run and per month, and the cost rows follow T(R): 3 minutes a job at 4 records, up to 7 at 16, and a measured job above T(R) triggers a new measurement.
 - The registry stops at 16 records until this ADR decides again: the records PR that adds the 17th fails the `records-repo` step (`RECORDS_MAX`), whose finding points here. A removal is never blocked by it. The step's summary prints the room left (`room for N more records`), so a records PR shows the limit coming.
 - A job that grows because the checks grow shows only in the seconds of the pass line, and a person has to compare them: the pin bump's QA reads them against T(R). In run 51017013907 the reflow step would have to take 4.6 times as long before that job passed 449 s; at 16 reports about 11 % on the whole job are enough.
