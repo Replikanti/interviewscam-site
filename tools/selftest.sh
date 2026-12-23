@@ -8249,20 +8249,21 @@ domains = ["records-mode-selftest[.]example"]
   # not-run-lines: every machinery step prints the records-mode NOT RUN line
   # and records it, and every content step ran.
   ok=1
-  for line in shellcheck "worker (intake Worker and deploy tool)" "tokens (contrast, colour literals)" \
-      "literals (fixed copy only from data/labels.toml)" "fixture build" "site (fixture build)" \
-      "render (fixture build)" "links (fixture build, offline)" selftest; do
+  for line in shellcheck "instruction files (sizes, map)" "worker (intake Worker and deploy tool)" \
+      "tokens (contrast, colour literals)" "literals (fixed copy only from data/labels.toml)" \
+      "fixture build" "site (fixture build)" "render (fixture build)" "links (fixture build, offline)" \
+      selftest; do
     grep -qE "^  $(e2e_ere "$line") +NOT RUN \(records mode\)\$" "$out" || ok=0
   done
   n="$(grep -c "^NOT RUN (records mode): machinery only, held by the pinned commit's green check\$" "$out")"
-  [[ "$n" == 9 ]] || ok=0
+  [[ "$n" == 10 ]] || ok=0
   for line in "pin (green check on public main)" fetch-tools "guard (repo rules)" \
       "records repo (layout, workflows)" "records assembly" "records (schema, defang)" build \
       "site (third-party, CSP, defang)" "render (D6, D7, D10, structured data)" "links (offline, internal)" \
       "records cleanup (.records-site/ removed)"; do
     grep -qE "^  $(e2e_ere "$line") +PASS\$" "$out" || ok=0
   done
-  e2e_report not-run-lines "$ok" "9 machinery steps NOT RUN (records mode), 10 content steps and the cleanup PASS"
+  e2e_report not-run-lines "$ok" "10 machinery steps NOT RUN (records mode), 10 content steps and the cleanup PASS"
 
   # assembly: .records-site/ against its sources, per input class (the
   # assembly step alone: the whole run removes .records-site/ at its end).
@@ -10481,6 +10482,20 @@ PY
     else
       echo "FAIL wiring/literals-step: check_main in tools/check.sh does not run" \
         "step_literals, or step_literals does not check \"\$CHECK_ROOT\""
+      n_failed=$((n_failed + 1))
+    fi
+
+    # Wiring: check_main must check the instruction files of the repo root
+    # (ADR-0002 part 9), which the instructions rows prove only through
+    # instructions_check on small trees.
+    # shellcheck disable=SC2016 # the pattern matches a literal $CHECK_ROOT
+    if grep -qE '^ *run_step "instruction files \(sizes, map\)" step_instructions;?$' <<<"$(declare -f check_main)" \
+        && grep -qE '^ *instructions_check "\$CHECK_ROOT";?$' <<<"$(declare -f step_instructions)"; then
+      echo "ok   wiring/instructions-step (check_main runs step_instructions on the repo root)"
+      n_passed=$((n_passed + 1))
+    else
+      echo "FAIL wiring/instructions-step: check_main in tools/check.sh does not run" \
+        "step_instructions, or step_instructions does not check \"\$CHECK_ROOT\""
       n_failed=$((n_failed + 1))
     fi
 
