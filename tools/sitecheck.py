@@ -10655,8 +10655,8 @@ PINNED_ALLOWLISTS = LITERALS_PASSING_SETS + (
     "PUBLIC_FIXTURE_MEDIA", "PUBLIC_FIXTURE_MEDIA_DIRS", "PUBLIC_LINK_EXEMPT",
     # Records mode (ADR-0007 part 5): the records repo's closed layout and
     # the closed key sets of its workflows.
-    "RECORDS_TOP", "RECORDS_WORKFLOWS", "RECORDS_TOP_KEYS", "RECORDS_JOB_KEYS",
-    "RECORDS_STEP_KEYS", "RECORDS_JOB_STEPS", "RECORDS_NEEDS", "RECORDS_WITH",
+    "RECORDS_TOP", "RECORDS_TOP_FILES", "RECORDS_WORKFLOWS", "RECORDS_TOP_KEYS",
+    "RECORDS_JOB_KEYS", "RECORDS_STEP_KEYS", "RECORDS_JOB_STEPS", "RECORDS_NEEDS", "RECORDS_WITH",
     "RECORDS_PERMISSIONS", "RECORDS_JOB_PERMISSIONS",
     # The CSS states of the browser checks (Replikanti/interviewscam#61): the
     # closed @media preludes, value functions and refused viewport units.
@@ -15894,15 +15894,14 @@ REFLOW_HEIGHT = 640
 # attempt alone outlasts the longest stall seen, at most 70.3 s (PR 5 job
 # 20, image 20261101), so it is absorbed whether a killed Chrome keeps its
 # progress, the stall lies outside the VM, or only a fresh Chrome helps.
-# Upper bound: the 170-minute workflow cap (derived from the job duration
-# on a bucketed base of 5100 s, the slowest green job, 4887 s, plus 46 s of
+# Upper bound: the 320-minute workflow cap (derived from the job duration
+# on a bucketed base of 9600 s, the slowest green job, 9532 s, plus 46 s of
 # drift, rounded up to the next 5 minutes; M5b PR 2 fix rounds 9 and 10,
-# re-derived in Replikanti/interviewscam#40 PR 2, #28 PR 2, #39, twice in
-# #58, in #34 and in #44 PR 3 fix round 1, ADR-0004 Numbers) holds the base,
-# a fully used window (2 x L) and one more 70 s stall, so L is at most
-# 2515 s; 75 s leaves 4880 s of the cap. Below 71 s job 20's shape depends
-# on a restart helping again; above 2515 s an absorbed window plus a
-# second stall is cancelled at 170 minutes.
+# last re-derived in Replikanti/interviewscam#57, ADR-0004 Numbers) holds
+# the base, a fully used window (2 x L) and one more 70 s stall, so L is at
+# most 4765 s; 75 s leaves 9380 s of the cap. Below 71 s job 20's shape
+# depends on a restart helping again; above 4765 s an absorbed window plus
+# a second stall is cancelled at 320 minutes.
 REFLOW_LAUNCH_TIMEOUT = 75
 # The budget of every later answer (ADR-0003 Numbers). A 23-page call makes
 # about 70 page-level calls in 1.9 to 2.8 s on the runner, and no later call
@@ -23555,7 +23554,11 @@ PIN_SHA = re.compile(r"[0-9a-f]{40}")
 # workflows and its one schema file. Every other input of the build comes
 # from the public repo at the pin, so the records repo cannot ship a
 # template, a schema, copy or config.
-RECORDS_TOP = (".git", ".github", ".gitignore", "CLAUDE.md", "README.md", "content", "schema")
+RECORDS_TOP = (".git", ".github", ".gitignore", "AGENTS.md", "CLAUDE.md", "README.md", "content",
+               "schema")
+# Its members that are files, not directories. Each is admitted, none is
+# required.
+RECORDS_TOP_FILES = (".gitignore", "AGENTS.md", "CLAUDE.md", "README.md")
 # The workflows of the records repo (ADR-0007 part 6, PR E): check on every
 # push to a PR, lighthouse.yml and links-external.yml weekly and on manual
 # start, nothing on a push to main. deploy.yml left the set in PR E: until
@@ -23734,7 +23737,7 @@ def records_layout(rdir, files, findings):
             findings.add(where, f"{json.dumps(top)} is not a member of the records repo's "
                          f"top level ({', '.join(RECORDS_TOP)}); templates, schemas, copy and "
                          f"config come only from the public repo at the pin ({RECORDS_WHY})")
-        elif top in (".gitignore", "CLAUDE.md", "README.md"):
+        elif top in RECORDS_TOP_FILES:
             if len(parts) != 1:
                 findings.add(where, f"{top} must be a file at the top level ({RECORDS_WHY})")
         elif top == "content":

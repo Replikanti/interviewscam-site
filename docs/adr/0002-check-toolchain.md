@@ -10,6 +10,8 @@ Accepted, 2026-11-04 (operator, issue #2, STOP 1, including the change that make
 
 *Amended 2026-12-22 (Replikanti/interviewscam#88):* the private caps go from 10 to 15 minutes and are derived for at most 16 records (`RECORDS_MAX`, [ADR-0007](0007-repo-split.md) Numbers, "The private timeout"). Part 8's weak points and the caps row follow; the retry schedule is unchanged.
 
+*Amended 2026-12-23 (Replikanti/interviewscam#96 and Replikanti/interviewscam#57, decided by the planner under the operator's standing rule for this project):* part 9, the instruction files and their size check, with its rows in Numbers. The caps row follows the 320-minute timeout of [ADR-0004](0004-record-model.md) Numbers.
+
 ## Context
 
 SPEC §8 sets the quality bar (valid HTML, no broken links, records that pass a schema, no third-party requests) and D3 forbids npm outside CI jobs that hold no write token. The checks must be pinned, so a green result means the same thing on every run. Milestone 1 defines one entry point, `bash tools/check.sh`, that CI calls verbatim. This ADR decides which tool does each job, where it runs and how it is pinned.
@@ -18,7 +20,7 @@ The operator's machine has no docker or podman, and the operator does not want a
 
 ## Decision
 
-Eight parts. Each has its own reason and rejected alternatives.
+Nine parts. Each has its own reason and rejected alternatives.
 
 ### 1. Nu Html Checker: CI only, container image pinned by digest
 
@@ -157,6 +159,37 @@ Data:
 - Authenticated downloads: records mode unsets the job token before `fetch-tools` (ADR-0007 part 5), and the token adds a secret to a step that needs none.
 - Raising the private caps to fit a longer retry window: they are derived from the job's own time (ADR-0007 Numbers) and metered, so the schedule is sized to fit them. Replikanti/interviewscam#88 raised them from 10 to 15 minutes for the growing registry, not for this schedule, and at 16 records the three downloads still have only 301 s (Numbers, caps row).
 
+### 9. Instruction files: a small `AGENTS.md`, `docs/agents/` and a size check
+
+The rules an agent works by stand in `AGENTS.md`, which it gets on every request, and in `docs/agents/*.md`, which it reads whole when a task needs one. `CLAUDE.md` is the one line `@AGENTS.md`. `instructions_check <root>` in `tools/check.sh` holds that layout and prints every finding:
+
+- `AGENTS.md` is a regular file, not empty, of at most 16,384 bytes.
+- `CLAUDE.md` is a regular file that is byte for byte `@AGENTS.md` and one newline.
+- `docs/agents/` holds at least one entry, and only regular `*.md` files, each of at most 32,768 bytes.
+- `AGENTS.md` names every file there as `docs/agents/<name>.md`, and names none that does not exist.
+- `AGENTS.md` has no at-sign path outside backticks. A fenced block counts as outside, which is stricter than Claude Code, because code spans are read line by line.
+
+State on 2026-12-23: the function and its self-test suite `instructions` exist, and no step of `check_main` runs it, because the text still stands in `CLAUDE.md`. The next PR of Replikanti/interviewscam#96 moves the text and adds the step.
+
+**Why:** the old `CLAUDE.md` had 345,356 bytes on 2026-12-23. Codex reads no `CLAUDE.md`, and Claude Code 2.1.356 gave an agent the first 38 % of it (130,427 of the 343,430 bytes at `8e772b07`, 1M context window), so most of the rules reached nobody who was meant to follow them, without a word from either tool. A limit that is only written down does not hold: at `8e772b07` 46 of the 53 commits on `main` had touched the file. The check asks for more than sizes for two reasons. A file that is split later and not named in `AGENTS.md` reaches no agent, which is the same defect again. An at-sign path in `AGENTS.md` makes Claude Code load that file into every request, so the size limit would hold and mean nothing. `CLAUDE.md` stays as a pointer because Claude Code reads an `AGENTS.md` by itself only when no `CLAUDE.md` stands in the working directory or above it.
+
+**What it holds:** drift by a session that means well. A hostile edit of the instruction text is what the review of the PR is for, so a form that needs a hostile author is not a gap of this check.
+
+**The self-test cases** are built in a temp directory, one row per case, not committed under `tests/fixtures/`: Claude Code loads a `CLAUDE.md` it meets next to a file it reads, so a committed case would feed its test text to an agent. The rows write the sizes as literal numbers, so a changed limit fails them.
+
+**Weak points:**
+
+- Code spans are read line by line. An at-sign path that stands between two spans which each break across a line is taken for a part of a span and passes.
+- The check compares names. Whether the map sends a reader to the right file, and whether a rule is still understandable after a cut, is for the review.
+- `docs/SPEC.md` and the long ADRs are over the 32,768 bytes and are not checked. They are read by section.
+
+**Rejected:**
+
+- A rule of `sitecheck guard`. The guard protects what builds into the site; this is repository hygiene. The rule would have to stop at roots without `tools/sitecheck.py` (the pass fixtures of the guard hold no instruction files), and would add pinned allowlists and wiring rows for no stronger result.
+- A `sitecheck` subcommand, for the same reason, and a Python file of its own: a process and a file for what `wc` and `cmp` do.
+- Rust: about 50 lines would bring a toolchain, a crate and a build step into a repo that has none.
+- Limits without the map and the at-sign rule: see Why.
+
 ## Numbers
 
 | Number | Derivation | What breaks at another value |
@@ -175,8 +208,10 @@ Data:
 | N = `--retry 19` | ceil(55 / 3), so the count never ends the window first: with instant failures the 19th retry decision comes at 54 s. | Fewer: instant failures use up the count before the window ends. More: no effect, the window ends first. |
 | Attempts in the 55 s window | Mixed shape (first 11.23 s, then 0.05 s each): 16, the last starting at 56.93 s. All slow (11.23 s each): 5, the last at 56.92 s, 0.76^5 → 58.4 % of jobs fail at the peak (weak point). All fast: 20, the last at 57.95 s. | Follows from R, D and N. |
 | Worst case of one download W and of all three | W < R + D + M = 55 + 3 + 40 = 98 s: curl starts no retry at 55 s or later and refuses a `Retry-After` that passes 55 s (measured on 8.18.0, re-checked on the runner by `fetch/retry-after-bound`), and the last attempt is cut at 40 s. `fetch_main` stops at the first failure, so all three take less than 3 × 98 = 294 s. The self-test's own fetch adds nothing in a job whose fetch step succeeded (all three cached); records mode has no self-test. | Follows from R, D and M. |
-| Caps of the jobs that run `fetch-tools.sh` | Public `ci.yml` `check`, 170 min = 10,200 s against its base 5,100 s (ADR-0004 Numbers): 5,100 + 294 = 5,394 s and 5,100 + 2 × 75 + 70 + 294 = 5,614 s, both ≤ 10,200 s. Private records `ci.yml`, `links-external.yml` and lighthouse `build`, 15 min = 900 s (10 until Replikanti/interviewscam#88; ADR-0007 Numbers, "The private timeout"). Their base is the job's own time T(R) = 132.0 s + 17.1 s × R for R records, whose F already holds a healthy fetch and pin step, so adding the worst cases over-counts. The pin step calls `api.github.com` (70 s worst case, still a success on the 3rd try, ADR-0007 Numbers "Pin requests"), and one GitHub incident can slow it and the release downloads together, so the two are one correlated event: T(R) + 70 + 294 ≤ 900 s while T(R) ≤ 536 s, which is R ≤ 23. At the 16 records of `RECORDS_MAX`, T(16) = 405.6 s: 769.6 s with the incident, and 892.7 s with both Chrome launch windows (2 × 75 s in place of the 26.9 s first answer) on top. The three downloads may therefore take 900 - (405.6 - 26.9) - 150 - 70 = 301.3 s, which is the 300 s the rows R and M are sized for; under the 10-minute caps the 300 s came from the 600 s minus their base of 300 s. The private job is cancelled when all of it meets a dead source in `links-external` (979.7 s, a weekly run that is not required; weak point). | A worst case of the three downloads above 301 s breaks the private caps at 16 records; a T(R) above 536 s lets the pin-and-download pair alone cancel the private job. |
-| Self-test time of #41 | `fetch` about 13 s (4 gaps × 3 s plus the stubs), `answer-during-probe` about 1.9 s, `slow-first-answer` 0.5 s more, about 15 s per `check.sh` run: 4,817 + 15 = 4,832 s, under the 5,054 s re-derive line in `ci.yml`. | More than 237 s added would cross the re-derive line of the `ci.yml` cap. |
+| Caps of the jobs that run `fetch-tools.sh` | Public `ci.yml` `check`, 320 min = 19,200 s against its base 9,600 s (ADR-0004 Numbers, Replikanti/interviewscam#57): 9,600 + 294 = 9,894 s and 9,600 + 2 × 75 + 70 + 294 = 10,114 s, both ≤ 19,200 s. Private records `ci.yml`, `links-external.yml` and lighthouse `build`, 15 min = 900 s (10 until Replikanti/interviewscam#88; ADR-0007 Numbers, "The private timeout"). Their base is the job's own time T(R) = 132.0 s + 17.1 s × R for R records, whose F already holds a healthy fetch and pin step, so adding the worst cases over-counts. The pin step calls `api.github.com` (70 s worst case, still a success on the 3rd try, ADR-0007 Numbers "Pin requests"), and one GitHub incident can slow it and the release downloads together, so the two are one correlated event: T(R) + 70 + 294 ≤ 900 s while T(R) ≤ 536 s, which is R ≤ 23. At the 16 records of `RECORDS_MAX`, T(16) = 405.6 s: 769.6 s with the incident, and 892.7 s with both Chrome launch windows (2 × 75 s in place of the 26.9 s first answer) on top. The three downloads may therefore take 900 - (405.6 - 26.9) - 150 - 70 = 301.3 s, which is the 300 s the rows R and M are sized for; under the 10-minute caps the 300 s came from the 600 s minus their base of 300 s. The private job is cancelled when all of it meets a dead source in `links-external` (979.7 s, a weekly run that is not required; weak point). | A worst case of the three downloads above 301 s breaks the private caps at 16 records; a T(R) above 536 s lets the pin-and-download pair alone cancel the private job. |
+| Self-test time of #41 | `fetch` about 13 s (4 gaps × 3 s plus the stubs), `answer-during-probe` about 1.9 s, `slow-first-answer` 0.5 s more, about 15 s per `check.sh` run: 4,817 + 15 = 4,832 s, under the 5,054 s re-derive line in `ci.yml` of that day (9,554 s since Replikanti/interviewscam#57). | More than 237 s added would cross the re-derive line of the `ci.yml` cap. |
+| `AGENTS.md` at most 16,384 bytes (`INSTRUCTIONS_ENTRY_MAX`, part 9) | Measured 2026-12-23 with Codex CLI 0.179.0: it keeps 32,768 bytes of the whole chain of `AGENTS.md` files from the repo root to its working directory and cuts the rest without a warning. Half of that lets two levels of this size fit. Claude Code loads the file into every request, so each byte is paid for each time. | Above 32,768 the end of the file reaches no Codex session; between the two, a second `AGENTS.md` further down is cut. Lower: rules every task needs move into files a session may not open. |
+| A file of `docs/agents/` at most 32,768 bytes (`INSTRUCTIONS_DOC_MAX`, part 9) | Under three limits at once: the 40,000 bytes Codex 0.179.0 returns of one command's output (measured 2026-12-23), the 40,000 characters at which Claude Code cuts a file it loads later in a 200K context window (documented, from 2.1.309), and the 25,000 tokens one Read of Claude Code returns. It leaves 7,232 bytes of the first for what a command prints around the file. | Above 40,000 bytes an agent gets a part of the file. Lower: more files, and a task on one net needs several of them. |
 
 ## Consequences
 

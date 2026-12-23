@@ -7391,6 +7391,14 @@ for line in table.read_text(encoding="utf-8").splitlines():
                 bad = f"unknown @root form {find!r}"
         elif rel == "@nested":
             target = rdir / find
+        elif rel == "@dir":
+            path = rdir / find
+            if not path.is_file():
+                bad = f"@dir: {find} is not a file"
+            else:
+                path.unlink()
+                path.mkdir()
+                (path / replace).write_text("x\n")
         elif rel == "@records":
             # Add records to the section replace until the repo holds find of
             # them, in both sections together (_index.md is none).
@@ -9038,6 +9046,179 @@ PY
     n_failed=$((n_failed + 1))
   fi
   rm -rf "$so_tmp"
+}
+
+# instructions_rows: instructions_check of tools/check.sh (ADR-0002 part 9),
+# one row per case, each on a small tree built in a temp directory. The
+# trees are not committed as fixtures: Claude Code loads a CLAUDE.md that
+# stands next to a file it reads, so a committed case would feed its test
+# text to an agent. Sizes are literal numbers, not the constants of
+# check.sh, so a changed limit fails a row. A fail row names the number of
+# findings it expects as well as their text, so a second rule that fires on
+# the same case is seen too.
+instructions_rows() {
+  local ir_tmp ir_root ir_out ir_rc ir_n ir_bad ir_text
+  ir_tmp="$(mktemp -d)"
+  ir_root="$ir_tmp/root"
+  # ir_new: the smallest valid tree. Its AGENTS.md is 37 bytes.
+  ir_new() {
+    rm -rf "$ir_root"
+    mkdir -p "$ir_root/docs/agents"
+    # shellcheck disable=SC2016 # the backticks are Markdown
+    printf '# Rules\n\nChecks: `docs/agents/a.md`.\n' >"$ir_root/AGENTS.md"
+    printf '@AGENTS.md\n' >"$ir_root/CLAUDE.md"
+    printf '# A\n' >"$ir_root/docs/agents/a.md"
+  }
+  # ir_pad <file> <n>: append x until the file has n bytes.
+  ir_pad() {
+    ir_n="$(wc -c <"$ir_root/$1")"
+    printf '%*s' "$(($2 - ir_n))" '' | tr ' ' x >>"$ir_root/$1"
+  }
+  # ir_row <case> <n findings> <text>...: judge the tree in $ir_root. 0
+  # findings is a pass, whose whole output is the one text.
+  ir_row() {
+    local row="$1" want_n="$2"
+    shift 2
+    ir_out="$(instructions_check "$ir_root" 2>&1)"
+    ir_rc=$?
+    ir_bad=""
+    ir_n="$(grep -c '^FAIL: ' <<<"$ir_out")"
+    if [[ $want_n -eq 0 ]]; then
+      [[ $ir_rc -eq 0 ]] || ir_bad="exit $ir_rc, expected a pass"
+      [[ "$ir_out" == "$1" ]] || ir_bad+=" expected exactly '$1'"
+    else
+      [[ $ir_rc -eq 1 ]] || ir_bad="exit $ir_rc, expected 1"
+      [[ $ir_n -eq $want_n ]] || ir_bad+=" $ir_n finding(s), expected $want_n"
+      for ir_text in "$@"; do
+        [[ "$ir_out" == *"$ir_text"* ]] || ir_bad+=" without '$ir_text'"
+      done
+    fi
+    if [[ -z "$ir_bad" ]]; then
+      echo "ok   instructions/$row ($([[ $want_n -eq 0 ]] && echo "passed" || echo "failed as expected"): $1)"
+      n_passed=$((n_passed + 1))
+    else
+      echo "FAIL instructions/$row: $ir_bad; output:"
+      # shellcheck disable=SC2001 # every line gets the prefix
+      sed 's/^/     | /' <<<"$ir_out"
+      n_failed=$((n_failed + 1))
+    fi
+  }
+
+  ir_new
+  ir_row minimal 0 "instruction files: AGENTS.md 37 of 16384 bytes, 1 files in docs/agents/"
+
+  # The limits count bytes, and the limit itself is allowed.
+  ir_new
+  ir_pad AGENTS.md 16384
+  ir_row entry-at-limit 0 "instruction files: AGENTS.md 16384 of 16384 bytes, 1 files in docs/agents/"
+  ir_new
+  ir_pad AGENTS.md 16385
+  ir_row entry-over-limit 1 "AGENTS.md has 16385 bytes, over the limit of 16384"
+  # 16,384 characters, the last one U+00E9 (two bytes).
+  ir_new
+  ir_pad AGENTS.md 16383
+  printf '\303\251' >>"$ir_root/AGENTS.md"
+  ir_row entry-multibyte 1 "AGENTS.md has 16385 bytes, over the limit of 16384"
+  ir_new
+  ir_pad docs/agents/a.md 32768
+  ir_row doc-at-limit 0 "instruction files: AGENTS.md 37 of 16384 bytes, 1 files in docs/agents/"
+  ir_new
+  ir_pad docs/agents/a.md 32769
+  ir_row doc-over-limit 1 "docs/agents/a.md has 32769 bytes, over the limit of 32768"
+
+  # AGENTS.md itself.
+  ir_new
+  rm "$ir_root/AGENTS.md"
+  ir_row entry-missing 1 "AGENTS.md is missing or not a regular file"
+  ir_new
+  : >"$ir_root/AGENTS.md"
+  ir_row entry-empty 1 "AGENTS.md is empty"
+  ir_new
+  mv "$ir_root/AGENTS.md" "$ir_root/docs/rules.md"
+  ln -s docs/rules.md "$ir_root/AGENTS.md"
+  ir_row entry-symlink 1 "AGENTS.md is a symlink"
+
+  # CLAUDE.md is the one line, byte for byte.
+  ir_new
+  rm "$ir_root/CLAUDE.md"
+  ir_row pointer-missing 1 "CLAUDE.md is missing or not a regular file"
+  ir_new
+  printf '@AGENTS.md' >"$ir_root/CLAUDE.md"
+  ir_row pointer-no-newline 1 "CLAUDE.md is not exactly the line @AGENTS.md"
+  ir_new
+  printf '@AGENTS.md\r\n' >"$ir_root/CLAUDE.md"
+  ir_row pointer-crlf 1 "CLAUDE.md is not exactly the line @AGENTS.md"
+  ir_new
+  printf '\357\273\277@AGENTS.md\n' >"$ir_root/CLAUDE.md"
+  ir_row pointer-bom 1 "CLAUDE.md is not exactly the line @AGENTS.md"
+  ir_new
+  printf '@AGENTS.md\n\nA rule that Codex never reads.\n' >"$ir_root/CLAUDE.md"
+  ir_row pointer-extra-line 1 "CLAUDE.md is not exactly the line @AGENTS.md"
+  ir_new
+  ln -sf AGENTS.md "$ir_root/CLAUDE.md"
+  ir_row pointer-symlink 1 "CLAUDE.md is a symlink"
+
+  # The map in AGENTS.md and the files of docs/agents/ name the same set.
+  ir_new
+  printf '# B\n' >"$ir_root/docs/agents/b.md"
+  ir_row doc-unmapped 1 "AGENTS.md does not name docs/agents/b.md"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf 'Also `docs/agents/aa.md`.\n' >>"$ir_root/AGENTS.md"
+  ir_row doc-missing 1 "AGENTS.md names docs/agents/aa.md, which does not exist"
+
+  # docs/agents/ holds regular *.md files and nothing else.
+  ir_new
+  rm -r "$ir_root/docs/agents"
+  printf '# Rules\n' >"$ir_root/AGENTS.md"
+  ir_row docs-none 1 "docs/agents/ is missing or not a directory"
+  mkdir "$ir_root/docs/agents"
+  ir_row docs-empty 1 "docs/agents/ is empty"
+  ir_new
+  mv "$ir_root/docs/agents" "$ir_root/docs/real"
+  ln -s real "$ir_root/docs/agents"
+  ir_row docs-dir-symlink 1 "docs/agents/ is missing or not a directory"
+  ir_new
+  mkdir "$ir_root/docs/agents/sub.md"
+  ir_row docs-subdir 1 "docs/agents/sub.md is not a regular *.md file"
+  ir_new
+  : >"$ir_root/docs/agents/n.txt"
+  ir_row docs-other-suffix 1 "docs/agents/n.txt is not a regular *.md file"
+  ir_new
+  : >"$ir_root/docs/agents/A.MD"
+  ir_row docs-upper-suffix 1 "docs/agents/A.MD is not a regular *.md file"
+  ir_new
+  : >"$ir_root/docs/agents/.a.md.swp"
+  ir_row docs-dotfile 1 "docs/agents/.a.md.swp is not a regular *.md file"
+  ir_new
+  ln -s a.md "$ir_root/docs/agents/b.md"
+  ir_row docs-symlink 1 "docs/agents/b.md is not a regular *.md file"
+
+  # An at-sign path outside backticks makes Claude Code load that file into
+  # every request. The first line the check reads as one is line 4.
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' '@docs/SPEC.md' 'Read @README.md first.' 'The SPEC (@./docs/SPEC.md).' \
+    'Mine: @~/notes.md' 'After `code` @/etc/hosts' >>"$ir_root/AGENTS.md"
+  ir_row import 5 "AGENTS.md:4:" "AGENTS.md:5:" "AGENTS.md:6:" "AGENTS.md:7:" "AGENTS.md:8:" \
+    "outside backticks"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '```\n@docs/SPEC.md\n```\n' >>"$ir_root/AGENTS.md"
+  ir_row import-in-fence 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'The line `@AGENTS.md`, or `see @docs/SPEC.md there`.' \
+    'Mail a@b.example or a_@b.example, a path x/@y/z, an @ alone.' >>"$ir_root/AGENTS.md"
+  ir_row import-quoted 0 "instruction files: AGENTS.md 151 of 16384 bytes, 1 files in docs/agents/"
+
+  # Every finding is printed, not only the first one.
+  ir_new
+  ir_pad AGENTS.md 16385
+  printf '# B\n' >"$ir_root/docs/agents/b.md"
+  ir_row two-findings 2 "AGENTS.md has 16385 bytes, over the limit of 16384" \
+    "AGENTS.md does not name docs/agents/b.md"
+  rm -rf "$ir_tmp"
 }
 
 selftest_main() {
@@ -11652,6 +11833,10 @@ PY
       n_passed=$((n_passed + 1))
     fi
     rm -rf "$inputs_root"
+  fi
+
+  if selftest_wants instructions; then
+    instructions_rows
   fi
 
   if selftest_wants fetch; then
