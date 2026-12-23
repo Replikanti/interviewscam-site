@@ -335,14 +335,13 @@ class Variables(unittest.TestCase):
 
 
 class Unreadable(unittest.TestCase):
-    """The built stylesheet is refused when it holds a newline or an unquoted
-    url( that a browser tokenizes differently from css_rules (review run 3):
-    a browser ends a string at an unescaped newline, css_rules runs it on to
-    the next quote, so a rule can hide between two such strings; an unquoted
-    url( with a ( inside is a bad url that ends at the first ), while
-    css_rules counts the inner ( and stays inside parentheses. The refusal is
-    on the whole sheet, so the older rules (.visually-hidden, !important,
-    [hidden]) are covered too."""
+    """The built stylesheet is refused when it holds a form that a browser
+    tokenizes differently from css_rules: a newline (review run 3: a browser
+    ends a string at an unescaped newline, css_rules runs it on to the next
+    quote, so a rule can hide between two such strings), or a run of
+    CSS_REFUSED_RUNS, a comment, <!--, --> or url(, wherever it stands
+    (Replikanti/interviewscam#78). The refusal is on the whole sheet, so the
+    older rules (.visually-hidden, !important, [hidden]) are covered too."""
 
     HIDDEN = "main:has(a:hover) h2{opacity:0}"
 
@@ -377,11 +376,14 @@ class Unreadable(unittest.TestCase):
     def test_each_newline_character(self):
         for name, char in (("LF", "\n"), ("CR", "\r"), ("FF", "\f"), ("CRLF", "\r\n")):
             for where in ("a{x:y}" + char + "b{x:y}", "a{x:'" + char + "'}", "a{" + char + "x:y}",
-                          "/* c" + char + "d */a{x:y}", TODAY + char + "a{x:y}"):
+                          TODAY + char + "a{x:y}"):
                 with self.subTest(char=name, css=where):
                     found = self.refusal(where)
                     self.assertEqual(len(found), 1, found)
                     self.assertIn("newline", found[0])
+            # Inside a comment it is counted next to the comment itself.
+            found = self.refusal("/* c" + char + "d */a{x:y}")
+            self.assertEqual(["newline" in item for item in found], [True, False], found)
 
     def test_a_final_newline_is_not_counted(self):
         for tail in ("\n", "\r\n", "\n\n\f"):
@@ -414,16 +416,38 @@ class Unreadable(unittest.TestCase):
     def test_unterminated_url_is_refused(self):
         self.assertEqual(len(self.refusal("x{background:url(a.png")), 1)
 
-    def test_good_urls_pass(self):
+    def test_good_urls_are_refused_too(self):
+        # No url( at all (Replikanti/interviewscam#78): what a browser reads
+        # as a url token depends on what stands before it.
         for body in ("a.png", " a.png ", "a/b.png?x=1#y", '"a(b"', "'a b'", ' "a b" ',
                      "data:image/png;base64,AAAA"):
             with self.subTest(body=body):
-                self.assertEqual(self.refusal("x{background:url(" + body + ")}"), [])
+                found = self.refusal("x{background:url(" + body + ")}")
+                self.assertEqual(len(found), 1, found)
 
-    def test_url_inside_another_word_is_not_a_url(self):
-        for word in ("curl(a(b)", "x-url(a(b)", "url2(a(b)", "myurl(a b)"):
+    def test_url_inside_another_word_is_refused(self):
+        # `#url(` is a ( to a browser and a url token after `<!--`, so the
+        # run counts whatever stands before it; another name is no run.
+        for word in ("curl(a(b)", "x-url(a(b)", "#url(a", "myurl(a b)"):
             with self.subTest(word=word):
-                self.assertEqual(self.refusal("x{y:" + word + "}"), [])
+                self.assertEqual(len(self.refusal("x{y:" + word + "}")), 1)
+        self.assertEqual(self.refusal("x{y:url2(a)}x{y:url (a)}x{y:ur\\6c(a)}"), [])
+
+    def test_each_refused_run(self):
+        # The count, the first run and its offset, with the text there.
+        for run in ("/*", "<!--", "-->", "url(", "URL(", "uRl("):
+            for before in ("", TODAY, "a{b:'", 'a{b:"x', "/", "<", "-"):
+                with self.subTest(run=run, before=before[-6:]):
+                    found = self.refusal(before + run + "z")
+                    self.assertEqual(len(found), 1, found)
+                    self.assertIn("holds 1 refused run(s), the first '" + run + "' at offset "
+                                  + str(len(before)) + " ('" + run + "z')", found[0])
+                    self.assertIn("Replikanti/interviewscam#78", found[0])
+        found = self.refusal("a{b:c}-->d<!--url(e/*")
+        self.assertIn("holds 4 refused run(s), the first '-->' at offset 6 ", found[0])
+        for css in ("a>b{c:d}", "a{b:--c}", "a{b:c/d}", "*/", "<!-", "->", "< !--", "/ *", "url"):
+            with self.subTest(css=css):
+                self.assertEqual(self.refusal(css), [])
 
     def test_two_forms_two_findings(self):
         found = without_states(sitecheck.css_rule_problems("a{x:'\n'}b{y:url(a(b)}").problems)
