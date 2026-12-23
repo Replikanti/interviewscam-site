@@ -17,18 +17,17 @@ jobs:
     runs-on: ubuntu-24.04
     # ADR-0004 Numbers, "check.sh workflow timeouts": derived from the job
     # duration, which timeout-minutes counts, on a bucketed base (M5b PR 2
-    # fix rounds 9 and 10, Replikanti/interviewscam#13; re-derived in
-    # Replikanti/interviewscam#40 PR 2, Replikanti/interviewscam#28 PR 2,
-    # Replikanti/interviewscam#39, twice in Replikanti/interviewscam#58, in
-    # Replikanti/interviewscam#34 and in Replikanti/interviewscam#44 PR 3
-    # fix round 1): the slowest green job, 4887 s (ci.yml check, run
-    # 45690166033), plus 46 s of drift, rounded up to the next 5-minute
-    # step, 5100 s, sets both terms.
-    # Cap >= max(2 x 5100 s = 10200 s, 5100 s + 2 x 75 s
-    # (REFLOW_LAUNCH_TIMEOUT) + 70 s = 5320 s), so 170 min. Re-derive only
-    # when a green job takes more than 5054 s.
-    # The 360-minute default would let a hung run block merges for hours.
-    timeout-minutes: 170
+    # fix rounds 9 and 10, Replikanti/interviewscam#13; last re-derived in
+    # Replikanti/interviewscam#57): the slowest green job, 9532 s (ci.yml
+    # check, run 51168363638), plus 46 s of drift, rounded up to the next
+    # 5-minute step, 9600 s, sets both terms.
+    # Cap >= max(2 x 9600 s = 19200 s, 9600 s + 2 x 75 s
+    # (REFLOW_LAUNCH_TIMEOUT) + 70 s = 9820 s), so 320 min. Re-derive only
+    # when a green job takes more than 9554 s. GitHub ends a hosted job at
+    # 360 minutes, so past a base of 10800 s (a green job over 10754 s) the
+    # job gets faster or is split; the cap does not rise.
+    # A hung run blocks a merge until the cap ends it.
+    timeout-minutes: 320
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
