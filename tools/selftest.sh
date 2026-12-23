@@ -5951,7 +5951,9 @@ row("name-digit-word-cost", isinstance(got, list) and all(h == (None, []) and s 
 # alone (fix round 1, review finding 1). The names hold digits next to a
 # letter outside ASCII, a right-to-left word, or a letter whose mark the
 # table reads together with it, where also the first reading missed the name,
-# or both ("Riley Ḫanë10"), where each reading needs its own pattern.
+# or both ("Riley Ḫanë10"), where each reading needs its own pattern. The
+# same holds with another separator between the words and in another case
+# (fix round 3, QA).
 Z, Q, RTL = "\u200b", "\u02bc", "Riley Placeh\u05d5\u05e1der"
 second = [("Avery 10", f"Avery 10{Q}s", [1, 2, 3], 1), ("Avery 10", f"Avery 10{Q}", [1, 2, 3], 1),
           ("10 Avery", "\u02bb10 Avery", [1, 2, 3], 1),
@@ -5992,17 +5994,29 @@ longer = [("Riley Zoë2010", "Riley"), ("Placeholder José01", "Placeholder"),
           ("Riley \u05d0\u05d110", "Riley"), ("Лука ガク7", "Лука"), ("Ðorđe Ḫana", "Ðorđe"),
           ("Riley ガク7", "Riley"), ("Riley Ḫana", "Riley"), ("Riley Ḫanë10", "Riley")]
 try:
-    def flagged(name, alias, more=""):
+    def flagged(name, alias, more="", shown=None):
         record = types.SimpleNamespace(
             section="reports", rel="content/reports/persona-1.md", data={}, artifacts=[],
             params={"name_type": "persona", "name": name, "aliases": [alias]})
         page = sc.parse_render_page(f"<!doctype html><html lang=en><head><title>x.</title></head><body>"
-                                    f"<h1>{name}{L}</h1><p>{alias}{L}</p><p>{more}</p></body></html>")
+                                    f"<h1>{shown or name}{L}</h1><p>{alias}{L}</p><p>{more}</p></body></html>")
         return [m[1] for p in sc.persona_label_problems(page, [record])
                 if (m := re.search(r"the params\.(\S+) .* renders without", p))]
     got = [(n, a, out) for n, a in longer
            if (out := (flagged(n, a), flagged(n, a, f"Ask {n} x"), flagged(n, a, f"Ask {a} x")))
            != ([], ["name", "aliases[0]"], ["aliases[0]"])]
+    # The separators and the periods of initials as name_pattern takes them,
+    # and the name in capitals or in small letters.
+    for n, a, texts in (("Quinn José10", "Quinn", ("Quinn-José10", "Quinn.José10", "Quinn_José10", "Quinn, José10",
+                                                   f"Quinn{F}José10", "QUINN-JOSÉ10", "quinn-josé10")),
+                        ("Ḫ. José10 Vale", "Vale", ("Ḫ.José10-Vale",)),
+                        (f"Bi{Z}11{Z}y Петров1990", f"Bi{Z}11{Z}y", (f"BI{Z}11{Z}Y ПЕТРОВ1990",)),
+                        ("İvan Riley Петров1990", "İvan", ("i\u0307van riley.петров1990",)),
+                        (f"Riley Bi{Z}11{Z}y", "Riley", (f"Riley-Bi{Z}11{Z}y",))):
+        for t in texts:
+            out = (flagged(n, a, "", t), flagged(n, a, f"Ask {t} x", t), flagged(n, a, f"Ask {a} x", t))
+            if out != ([], ["name", "aliases[0]"], ["aliases[0]"]):
+                got.append((n, t, out))
     # Inside a longer word the name is none, so its label covers nothing (with
     # a Cyrillic o, so R0, which has no further pattern, does not report first;
     # the period of the title keeps it off the name, which R0 would report

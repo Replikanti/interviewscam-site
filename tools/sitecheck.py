@@ -6840,7 +6840,7 @@ def lookup_urls(record):
 
 
 @functools.lru_cache(maxsize=4096)
-def name_pattern(name, reading=0):
+def name_pattern(name, reading=0, seen=None):
     """A name as whole words under one reading of NAME_READINGS (rules 4, 9
     and 12): its alphanumeric tokens in order, with a run of other
     characters between them (or none, when every token has
@@ -6858,7 +6858,11 @@ def name_pattern(name, reading=0):
     Tokens carry their combining marks in every reading, so an initial is
     one letter plus only marks, and a match extends over the marks right
     after its end before the whole-word bound, so it never ends between a
-    letter and its mark (Replikanti/interviewscam#49)."""
+    letter and its mark (Replikanti/interviewscam#49).
+
+    With seen (False or True), a pattern for label_covers only: each token is
+    folded as it is written, with its case, marks and invisibles, as the text
+    of a page is in its first or its second reading (skeleton_fold)."""
     visual = reading != 0 and NAME_READING_FORMS[reading][2]
     source = visual_order(name) if visual else name
     # Not defer_apart_marks here: under R0 each token's text comes from
@@ -6898,17 +6902,24 @@ def name_pattern(name, reading=0):
     # case-folded tokens stand in where the name as written tokenises
     # differently (a combining mark of its own between two letters).
     cased = None
-    if reading and NAME_READING_FORMS[reading][1]:
+    if seen is not None:
+        cased = re.findall(rf"[^\W_](?:[^\W_]|{combining_marks()}|{UNSEEN})*", source)
+    elif reading and NAME_READING_FORMS[reading][1]:
         cased = name_token().findall(unicodedata.normalize("NFKC", source).translate(INVISIBLE))
-        if len(cased) != len(tokens):
-            cased = None
+    if cased and len(cased) != len(tokens):
+        cased = None
     joinable = all(sum(c.isalpha() for c in tok) >= JOIN_MIN_LETTERS for tok in tokens)
 
     def initial(tok):
         return tok[0].isalpha() and len(tok.translate(MARKS_DROPPED)) == 1
     parts = []
     for i, tok in enumerate(tokens):
-        text = name_fold(cased[i] if cased else tok, reading, drawn=True, name=True)
+        tok = cased[i] if cased else tok
+        if seen is None:
+            text = name_fold(tok, reading, drawn=True, name=True)
+        else:
+            capital_i, stroke, _ = NAME_READING_FORMS[reading]
+            text = skeleton_fold(tok, capital_i, False, stroke, seen)
         if not text:
             return NEVER
         if i:
@@ -6923,7 +6934,7 @@ def name_pattern(name, reading=0):
         gap = GAP if reading else ""
         if reading and re.search(f" {KANA_MARK}{APART}*$", text):
             gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
-        period = rf"{gap}\." if initial(tok) else ""
+        period = rf"{gap}\." if initial(tokens[i]) else ""
         parts.append(stroke_pattern(text, reading) + period)
     return re.compile(f"{before}{''.join(parts)}{after}")
 
@@ -6936,15 +6947,15 @@ def label_covers(name, reading):
     reads the name once and without its marks, so it misses "Riley Zoë2010"
     in the second reading, which holds the digits, and "Riley Ḫana" in both,
     where the table reads the letter with its mark (Replikanti/interviewscam#97
-    fix round 1). These patterns only cover; no rule finds a name with them."""
+    fix round 1). The words may stand apart and the initials take their
+    period as in name_pattern, so "Riley-Zoë2010" covers too, and the name
+    may stand in small or capital letters, which only R2 and V2 read alike
+    (fix round 3). These patterns only cover; no rule finds a name with them."""
     patterns = [name_pattern(name, reading)]
     if reading:
-        capital_i, stroke, visual = NAME_READING_FORMS[reading]
-        shown = visual_order(name) if visual else name
-        before, after = name_bounds(reading, r"[^\W_]")
-        patterns += [re.compile(before + stroke_pattern(text, reading) + after) for text in
-                     (skeleton_fold(shown, capital_i, False, stroke, seen) for seen in (False, True))]
-    return patterns
+        patterns += [name_pattern(form, reading, seen) for form in (name, name.casefold(), name.upper())
+                     for seen in (False, True)]
+    return list(dict.fromkeys(patterns))
 
 
 def document_titles(page):
