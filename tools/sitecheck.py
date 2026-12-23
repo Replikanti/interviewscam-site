@@ -17074,6 +17074,15 @@ CHROME_FLAGS = (
     "--no-default-browser-check", "--disable-extensions", "--disable-sync",
     "--disable-background-networking", "--disable-component-update",
     "--disable-default-apps", "--hide-scrollbars", "--mute-audio",
+    # Redraw a changed tile whole (Replikanti/interviewscam#79, ADR-0003 part
+    # 6). Without it Chrome may redraw only the changed rectangle in an old
+    # buffer, and the anti-aliased edges that rectangle cuts can come out
+    # different, so two captures of one style differed by 24 to 30 of 255:
+    # 755 of 34,560 faint cells without the switch, 0 of 34,560 with it
+    # (actions/runs/51235192073). Chrome ignores a switch it does not know
+    # without a word; the row reflow-cells/long-label-inside-385 shows in CI
+    # that it still obeys this one.
+    "--disable-partial-raster",
     # Chrome's own log, verbose (ADR-0003 part 6): without --v=1 the log is
     # empty up to the first answer, so a startup stall would show nothing.
     "--enable-logging=stderr", "--v=1",
@@ -17664,9 +17673,9 @@ def png_rows_bulk(data):
     loop. One difference, on the strict side: a last row that is cut short
     is always refused (png_rows reads one whose filter is 0 when at most a
     pixel of it is missing). tests/reflow/test_region_cells.py holds it
-    against png_rows. Both decoders stay until Replikanti/interviewscam#79
-    is closed: case (7) reads its captures with png_rows, whose time is part
-    of what that issue measures."""
+    against png_rows. Case (7) compares its captures with png_rows: that is
+    the path Replikanti/interviewscam#79 measured, and joining the two
+    decoders is a change of its own."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise UsageError("reflow: a screenshot is not a PNG")
     pos, idat, head = 8, [], None
@@ -17745,7 +17754,7 @@ def region_difference(first, second):
                 if ra != rb), default=0)
 
 
-def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
+def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE, what="slice"):
     """None when two screenshots (base64 PNG) are the same image, else the
     count of differing pixels and their bounding box (the pinned regions'
     pixel occlusion check, fix round 2). A pixel differs when a channel
@@ -17756,7 +17765,8 @@ def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
     more (the px-* rows: dozens of pixels by 100 and more), and the rows
     px-tolerance-at and px-tolerance-above pin the bound itself with solid
     colours 8 and 9 off the ground (Replikanti/interviewscam#39). reflow_hits
-    calls it only on a slice whose hidden capture isolation_problems proved."""
+    calls it only on a slice whose hidden capture isolation_problems proved.
+    what names the captured area in the text (hold_still_problem: the box)."""
     a = region_png_rows(base64.b64decode(first))
     b = region_png_rows(base64.b64decode(second))
     if a[:3] != b[:3]:
@@ -17777,7 +17787,7 @@ def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
     if not count:
         return None
     return (f"{count} pixel(s) differ, x {min(xs)} to {max(xs)}, y {min(ys)} to {max(ys)} "
-            f"of the slice, by up to {most} of 255")
+            f"of the {what}, by up to {most} of 255")
 
 
 def png_difference(first, second):
@@ -17917,8 +17927,8 @@ REFLOW_CELL_SCRIPT = r"""
 # they read first (region_width_problem). A script of its own, so that case
 # (7)'s cells evaluate exactly what they did before Replikanti/
 # interviewscam#74: a read of scrollWidth forces a layout between the load
-# and the Tab press, and Replikanti/interviewscam#79 measures that path as
-# it was.
+# and the Tab press, and Replikanti/interviewscam#79 measured that path
+# without one.
 REFLOW_REGION_CELL_SCRIPT = r"""
 (() => ({w: innerWidth, h: innerHeight, page: document.documentElement.scrollWidth,
          media: %(queries)s.map((q) => matchMedia(q).matches)}))()
@@ -17928,7 +17938,7 @@ REFLOW_REGION_CELL_SCRIPT = r"""
 # first query (search_case; Replikanti/interviewscam#77):
 # screen.width is what reflow_emulate sets, and it holds on a wide page,
 # where innerWidth grows. A third script, so that the two above stay as
-# Replikanti/interviewscam#79 measures them.
+# Replikanti/interviewscam#79 measured them.
 REFLOW_PAGE_WIDTH_SCRIPT = r"""
 (() => ({page: document.documentElement.scrollWidth,
          screen: screen.width}))()
@@ -18007,6 +18017,25 @@ def reveal_cells_summary(cells, legible):
     return (f"reveal cells: {legible} of {cells} legible "
             f"({english_list(REFLOW_REVEAL_WIDTHS)} CSS px wide, "
             f"{english_list(REFLOW_STATES[s] for s in REFLOW_REVEAL_STATES)})")
+
+
+def hold_still_problem(label, box, first, second, text_step):
+    """The finding of case (7) when two captures of the box in the same
+    style differ by more than REFLOW_PAINT_TOLERANCE, else None: before and
+    after the opacity round trip, or (text_step) as shown and after the text
+    round trip. It ends with the count and the place of the pixels
+    (Replikanti/interviewscam#79), so a finding says what moved."""
+    noise = png_difference(first, second)
+    if noise <= REFLOW_PAINT_TOLERANCE:
+        return None
+    how, so = (("during the text round trip: as shown and restored it differs",
+                "its text cannot be measured") if text_step else
+               ("two screenshots of it with the same style differ",
+                "its paint cannot be compared"))
+    return (f"(7) the box of the focused {label} ({box}) changes by itself"
+            f"{' ' if text_step else ': '}{how} by up to {noise} of 255 in a channel "
+            f"(tolerance {REFLOW_PAINT_TOLERANCE}), so {so}; the revealed skip link must "
+            f"hold still on keyboard focus ({pixel_difference(first, second, what='box')})")
 
 
 def legibility_problem(label, box, counts):
@@ -20322,12 +20351,8 @@ def cmd_reflow(args):
                              f"{label} was compared (from x {focus['x']}, y {focus['y']} to "
                              f"{', '.join(f'x {x}, y {y}' for x, y in scrolls)}); the "
                              "revealed skip link must hold still on keyboard focus")
-            elif (noise := png_difference(shots[0], shots[2])) > REFLOW_PAINT_TOLERANCE:
-                findings.add(where, f"(7) the box of the focused {label} ({box}) changes by "
-                             f"itself: two screenshots of it with the same style differ by "
-                             f"up to {noise} of 255 in a channel (tolerance "
-                             f"{REFLOW_PAINT_TOLERANCE}), so its paint cannot be compared; "
-                             "the revealed skip link must hold still on keyboard focus")
+            elif problem := hold_still_problem(label, box, shots[0], shots[2], False):
+                findings.add(where, problem)
             elif (paint := png_difference(shots[0], shots[1])) <= REFLOW_PAINT_TOLERANCE:
                 findings.add(where, f"(7) the focused {label} ({box}) paints no visible "
                              "pixel in its box: the box looks the same with the element at "
@@ -20396,12 +20421,8 @@ def cmd_reflow(args):
                              f"{label} was measured (from x {focus['x']}, y {focus['y']} to "
                              f"{', '.join(f'x {x}, y {y}' for x, y in scrolls)}); the "
                              "revealed skip link must hold still on keyboard focus")
-            elif (noise := png_difference(shown, shots[1])) > REFLOW_PAINT_TOLERANCE:
-                findings.add(where, f"(7) the box of the focused {label} ({box}) changes by "
-                             f"itself during the text round trip: as shown and restored it "
-                             f"differs by up to {noise} of 255 in a channel (tolerance "
-                             f"{REFLOW_PAINT_TOLERANCE}), so its text cannot be measured; "
-                             "the revealed skip link must hold still on keyboard focus")
+            elif problem := hold_still_problem(label, box, shown, shots[1], True):
+                findings.add(where, problem)
             else:
                 counts = text_pixels(shown, shots[0])
                 problem = legibility_problem(label, box, counts)
