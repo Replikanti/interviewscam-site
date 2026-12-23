@@ -19817,7 +19817,7 @@ def word_problems(words):
     rows = sorted({(round(w["painted"] / w["reference"], 3), w["text"], w["painted"],
                     w["reference"], w["size"]) for w in words if w["reference"]})
     cut = [r for r in rows if r[0] > 0][:26]
-    out.append("PROBE " + "; ".join(f"{show(t)}={a}/{b}={q}@{z:g}" for q, t, a, b, z in cut))
+    out.append("PROBE " + ("" if len(words) != 16 else "PANEL ") + "; ".join(f"{show(t)}={a}/{b}={q}@{z:g}" for q, t, a, b, z in cut))
     for kind, text in REFLOW_WORD_KINDS:
         if (items := bad.get(kind)):
             named = ", ".join(f"{show(word['text'], 40)} ({detail})"
