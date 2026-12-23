@@ -16208,14 +16208,14 @@ REFLOW_HEIGHT = 640
 # attempt alone outlasts the longest stall seen, at most 70.3 s (PR 5 job
 # 20, image 20261101), so it is absorbed whether a killed Chrome keeps its
 # progress, the stall lies outside the VM, or only a fresh Chrome helps.
-# Upper bound: the 320-minute workflow cap (derived from the job duration
-# on a bucketed base of 9600 s, the slowest green job, 9532 s, plus 46 s of
-# drift, rounded up to the next 5 minutes; M5b PR 2 fix rounds 9 and 10,
-# last re-derived in Replikanti/interviewscam#57, ADR-0004 Numbers) holds
+# Upper bound: the 350-minute workflow cap (derived from the job duration
+# on a bucketed base of 10500 s, the slowest complete job, 10297 s, plus
+# 46 s of drift, rounded up to the next 5 minutes; M5b PR 2 fix rounds 9 and
+# 10, last re-derived in Replikanti/interviewscam#81, ADR-0004 Numbers) holds
 # the base, a fully used window (2 x L) and one more 70 s stall, so L is at
-# most 4765 s; 75 s leaves 9380 s of the cap. Below 71 s job 20's shape
-# depends on a restart helping again; above 4765 s an absorbed window plus
-# a second stall is cancelled at 320 minutes.
+# most 5215 s; 75 s leaves 10280 s of the cap. Below 71 s job 20's shape
+# depends on a restart helping again; above 5215 s an absorbed window plus
+# a second stall is cancelled at 350 minutes.
 REFLOW_LAUNCH_TIMEOUT = 75
 # The budget of every later answer (ADR-0003 Numbers). A 23-page call makes
 # about 70 page-level calls in 1.9 to 2.8 s on the runner, and no later call
@@ -18051,11 +18051,11 @@ def png_rows_bulk(data):
 
 
 # The decoder of the region captures (reflow_hits), by the bytes of the
-# image: a slice decodes 8 captures, and between the blank capture on black
-# of one slice and the next one's at most 7 other images are read, so 8 is
+# image: a slice decodes 9 captures, and between the blank capture on black
+# of one slice and the next one's at most 8 other images are read, so 9 is
 # the smallest size at which the equal blank captures of neighbouring slices
 # decode once (ADR-0003 Numbers).
-region_png_rows = functools.lru_cache(maxsize=8)(png_rows_bulk)
+region_png_rows = functools.lru_cache(maxsize=9)(png_rows_bulk)
 
 
 def region_difference(first, second):
@@ -18233,6 +18233,24 @@ REFLOW_REGION_CELLS = tuple(
 # covers whose landing width a record's text sets, which no set of cells
 # catches (review run 1 of Replikanti/interviewscam-site#55).
 REFLOW_WIDE_REGION_CELLS = tuple(c for c in REFLOW_REGION_CELLS[1:] if c[:2] == REFLOW_WIDE)
+# The word step of the pinned regions (Replikanti/interviewscam#81, ADR-0003
+# part 6 amendment and Numbers): each word of a region (a run of non-space
+# characters in one DOM text item) is large enough, has a box, is not squeezed,
+# paints most of its ink, reaches REFLOW_TEXT_CONTRAST and lies on no other
+# word. The smallest size is the smallest `[type]` token of data/tokens.toml
+# (chip, CSS px); the smallest share of its natural width a word may be drawn
+# in; the smallest share of the ink the same word has on a canvas, for a word
+# with a letter or digit and for punctuation alone (a full stop can have 3
+# pixels, so one of them is a large share); the smallest distance of two words
+# one above the other, in font sizes; and the part of a word's box, from its
+# top, whose ink counts: the underline takes the glyph fill colour and lies
+# below it.
+REFLOW_WORD_MIN_FONT = 13
+REFLOW_WORD_MIN_WIDTH = 0.9
+REFLOW_WORD_MIN_INK = 0.73
+REFLOW_SYMBOL_MIN_INK = 0.5
+REFLOW_WORD_MIN_PITCH = 0.8
+REFLOW_WORD_BAND = 0.75
 # The proof that a cell's state applied: the viewport and, per prelude,
 # whether its media query matches.
 REFLOW_CELL_SCRIPT = r"""
@@ -19563,8 +19581,13 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
   // show that canvas alone (pixel_canvas once per colour, then pixel_pattern
   // on the stripes), so paint that no element's visibility reaches is found
   // whatever it is and whatever its colour, and so is a filter or blend of
-  // what lies below it (Replikanti/interviewscam#58). "unisolate", after the
-  // last capture, reads the box and the animations again, restores the
+  // what lies below it (Replikanti/interviewscam#58). "ink", between the
+  // second capture and the blank ones (Replikanti/interviewscam#81), adopts
+  // the ink probe of case (7) (REFLOW_INK_PROBE) for the region and all in
+  // it, for a capture without its glyphs (word_ink). The first blank step
+  // drops that sheet: a part no hiding reaches, such as a placeholder set
+  // visible, would be transparent under it. "unisolate", after the last
+  // capture, reads the box and the animations again, restores the
   // original adoptedStyleSheets and puts the focus back on the element
   // focused at "freeze" (kept or blurred), and returns whether both are
   // back, with the focus compared in every case. These three steps also
@@ -19601,6 +19624,7 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
                         ":not(" + path + " *){visibility:hidden!important}");
       var before = box(el);
       window.__iscBox = before;
+      window.__iscPath = path;
       window.__iscSheets = Array.prototype.slice.call(document.adoptedStyleSheets);
       document.adoptedStyleSheets = window.__iscSheets.concat([sheet]);
       // An ancestor's ::first-line and ::first-letter carry its paint onto
@@ -19619,16 +19643,25 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
       extra = {moved: box(el) !== before, running: running(), rules: sheet.cssRules.length,
                lines: lines, hover: hovered(), view: view()};
     }
+  } else if (el && mode === "ink" && window.__iscPath) {
+    var path = window.__iscPath, ink = new CSSStyleSheet();
+    ink.replaceSync(path + "," + path + " *{transition:none!important;" +
+                    "text-shadow:none!important;-webkit-text-fill-color:transparent!important}");
+    document.adoptedStyleSheets =
+      Array.prototype.slice.call(document.adoptedStyleSheets).concat([ink]);
+    window.__iscProbe = ink;
+    extra = {rules: ink.cssRules.length};
   } else if (el && mode === "blank") {
     // saved holds the forced canvas of this blank capture, a colour of
     // REFLOW_BLANK_CANVAS or REFLOW_BLANK_PATTERN_CSS. The sheet of the
-    // previous blank capture is replaced, not stacked.
+    // previous blank capture is replaced, not stacked, and the ink sheet
+    // goes with the first.
     var all = new CSSStyleSheet();
     all.replaceSync("*{visibility:hidden!important}:root{background:" + saved +
                     "!important}");
-    var prior = window.__iscBlank;
+    var prior = window.__iscBlank, inked = window.__iscProbe;
     document.adoptedStyleSheets = Array.prototype.filter.call(document.adoptedStyleSheets,
-      function (s) { return s !== prior; }).concat([all]);
+      function (s) { return s !== prior && s !== inked; }).concat([all]);
     window.__iscBlank = all;
     extra = {rules: all.cssRules.length};
   } else if (mode === "unisolate") {
@@ -19651,7 +19684,9 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
     window.__iscSheets = null;
     window.__iscFocused = undefined;
     window.__iscBlank = null;
+    window.__iscProbe = null;
     window.__iscBox = undefined;
+    window.__iscPath = undefined;
   }
   if (el && el.style && mode === "hide") {
     old = ["opacity", "transition"].map(function (p) {
@@ -19679,6 +19714,112 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
 # ::first-letter (CSS Pseudo-Elements 4 section 2.3).
 REFLOW_REGION_PAINT_SCRIPT = REFLOW_REGION_PAINT_SCRIPT.replace(
     "__PAINT_PROPS__", json.dumps(list(REFLOW_PAINT_STYLES)))
+# The words of one pinned region (Replikanti/interviewscam#81): every run of
+# non-space characters of every DOM text item in it, with whether it holds a
+# letter or digit, its computed font size, its boxes in page coordinates,
+# whether a hidden attribute stands on an element around it inside the
+# region, its natural width in its font (measureText) and its reference ink:
+# the pixels of the glyph band (REFLOW_WORD_BAND) that the word in black on
+# white paints more than REFLOW_PAINT_TOLERANCE off the white. The reference
+# is drawn by the same browser in the same font, on an opaque canvas, which
+# gets the page's subpixel smoothing, and from the fraction of a pixel the
+# word's first box starts at; it is kept per font, word and fraction for the
+# page. A transparent canvas at a whole pixel gave whole words up to twice
+# their reference (interviewscam-site#69).
+# The canvas is never put into the page. A computed font the canvas does not
+# take gives null for both, which word_problems reports. styles: what can
+# paint in the glyph fill colour next to the letters and so would count as
+# their ink (word_drawing), read on the word's element and on every element
+# around it up to the root, because a text decoration is not inherited but
+# drawn over the descendants; each distinct set once. The same is read on the
+# ::before, ::after and ::marker those elements generate, with its font size.
+REFLOW_WORDS_SCRIPT = r"""
+(function () {
+  var el = (window.__iscRegions || [])[%(index)d];
+  if (!el) return {broken: "the region is not in the page's list"};
+  var known = window.__iscInk = window.__iscInk || new Map();
+  var canvas = document.createElement("canvas");
+  var pen = canvas.getContext("2d", {willReadFrequently: true, alpha: false});
+  function reference(font, text, box) {
+    var dx = box ? box[0] - Math.floor(box[0]) : 0, dy = box ? box[1] - Math.floor(box[1]) : 0;
+    var key = [font, text, dx, dy].join("\n"), none = "1px monospace";
+    if (known.has(key)) return known.get(key);
+    var out = [null, null];
+    pen.font = none;
+    pen.font = font;
+    if (font && pen.font !== none) {
+      var m = pen.measureText(text), rise = Math.round(m.fontBoundingBoxAscent);
+      var w = Math.ceil(dx + m.width), h = rise + Math.round(m.fontBoundingBoxDescent);
+      out = [m.width, 0];
+      if (w > 0 && h > 0) {
+        canvas.width = w;
+        canvas.height = Math.ceil(dy + h * %(band)s);
+        pen.fillStyle = "#ffffff";
+        pen.fillRect(0, 0, w, canvas.height);
+        pen.fillStyle = "#000000";
+        pen.font = font;
+        pen.fillText(text, dx, dy + rise);
+        var px = pen.getImageData(0, 0, w, canvas.height).data;
+        for (var i = 0; i < px.length; i += 4)
+          if (Math.min(px[i], px[i + 1], px[i + 2]) < %(white)d) out[1]++;
+      }
+    }
+    known.set(key, out);
+    return out;
+  }
+  var drawings = new Map();
+  function drawing(style, size) {
+    return {shadow: style.textShadow, line: style.textDecorationLine,
+            form: style.textDecorationStyle, thickness: style.textDecorationThickness,
+            offset: style.textUnderlineOffset, size: size};
+  }
+  function drawn(e) {
+    if (drawings.has(e)) return drawings.get(e);
+    var own = getComputedStyle(e), out = [drawing(own, null)];
+    ["::before", "::after", "::marker"].forEach(function (pseudo) {
+      var made = getComputedStyle(e, pseudo);
+      if (pseudo === "::marker"
+          ? own.display.indexOf("list-item") >= 0 &&
+            (own.listStyleType !== "none" || own.listStyleImage !== "none")
+          : made.content !== "none" && made.content !== "normal")
+        out.push(drawing(made, parseFloat(made.fontSize)));
+    });
+    drawings.set(e, out);
+    return out;
+  }
+  function styles(e) {
+    var sets = new Map();
+    for (; e; e = e.parentElement)
+      drawn(e).forEach(function (set) { sets.set(JSON.stringify(set), set); });
+    return Array.from(sets.values());
+  }
+  var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), words = [];
+  for (var item = walker.nextNode(); item; item = walker.nextNode()) {
+    if (!/\S/.test(item.data)) continue;
+    var parent = item.parentElement, style = getComputedStyle(parent), hidden = false;
+    var around = styles(parent);
+    for (var up = parent; up && up !== el; up = up.parentElement)
+      hidden = hidden || up.hasAttribute("hidden");
+    var run = /\S+/gu, found;
+    while ((found = run.exec(item.data))) {
+      var range = document.createRange();
+      range.setStart(item, found.index);
+      range.setEnd(item, found.index + found[0].length);
+      var boxes = Array.prototype.map.call(range.getClientRects(), function (r) {
+        return [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY];
+      });
+      var ink = reference(style.font, found[0], boxes[0]);
+      words.push({
+        text: found[0], letter: /[\p{L}\p{N}]/u.test(found[0]),
+        size: parseFloat(style.fontSize), natural: ink[0], reference: ink[1],
+        hidden: hidden, styles: around,
+        boxes: boxes});
+    }
+  }
+  return {words: words};
+})()
+""".replace("%(band)s", str(REFLOW_WORD_BAND)).replace(
+    "%(white)d", str(255 - REFLOW_PAINT_TOLERANCE))
 # The Page events of a navigation of the page's own frame (case (8)).
 SEARCH_NAVIGATION_EVENTS = frozenset({"Page.frameRequestedNavigation",
                                       "Page.frameStartedNavigating",
@@ -19737,15 +19878,250 @@ REFLOW_HIT_KINDS = ("the search form", "/a-z/ entries (.index-list)", "a .no-rep
                     "an intake block (.send) or a /not-sent/ section (.result)")
 
 
-def reflow_hits(tools, session, findings, where, revealed=None):
+def is_measure(value):
+    """True for a number of a page's answer (JSON; a bool is none)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+WORD_STYLE_KEYS = ("shadow", "line", "form", "thickness", "offset")
+
+
+def is_word_style(style):
+    """True for one set of styles as REFLOW_WORDS_SCRIPT reads them."""
+    return (isinstance(style, dict) and "size" in style
+            and all(isinstance(style.get(key), str) for key in WORD_STYLE_KEYS)
+            and (style["size"] is None or is_measure(style["size"])))
+
+
+def region_words(seen):
+    """(the words of one region to measure, None) from the answer of
+    REFLOW_WORDS_SCRIPT, or (None, why it cannot be read). Left out is only a
+    word inside an element with the hidden attribute that has no box at all
+    (the honeypot's label, a Copy button with scripting off; cases (6) and
+    (10) hold them): laid out, it is measured like every other. A box without
+    an area is dropped, and the word's painted and legible pixels start at
+    0."""
+    if seen.get("broken") is not None:
+        return None, show(seen["broken"], 120)
+    words = seen.get("words")
+    if not isinstance(words, list):
+        return None, "the page gave no word list"
+    out = []
+    for word in words:
+        if not (isinstance(word, dict) and isinstance(word.get("text"), str)
+                and all(isinstance(word.get(key), bool) for key in ("letter", "hidden"))
+                and all(key in word and (word[key] is None or is_measure(word[key]))
+                        for key in ("size", "natural", "reference"))
+                and isinstance(word.get("boxes"), list)
+                and all(isinstance(box, list) and len(box) == 4 and all(map(is_measure, box))
+                        for box in word["boxes"])
+                and isinstance(word.get("styles"), list) and word["styles"]
+                and all(map(is_word_style, word["styles"]))):
+            return None, f"the page gave a word as {show(word, 120)}"
+        if word["hidden"] and not word["boxes"]:
+            continue
+        out.append(dict(word, painted=0, legible=0, boxes=[
+            box for box in word["boxes"] if box[2] > box[0] and box[3] > box[1]]))
+    return out, None
+
+
+@functools.lru_cache(maxsize=65536)
+def pixel_contrast(first, second):
+    """The WCAG 2.2 contrast of two opaque pixels (3 bytes each)."""
+    hi, lo = sorted((rgb_luminance(*first), rgb_luminance(*second)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def word_ink(second, bare, inner, start, words):
+    """Adds to each word what it paints in one slice: painted, the pixels of
+    its glyph band (the top REFLOW_WORD_BAND of each box) that differ by more
+    than REFLOW_PAINT_TOLERANCE between the region alone (second) and the
+    same without its glyphs (bare), and legible, those that reach
+    REFLOW_TEXT_CONTRAST against the pixel without them. inner is the clip of
+    both captures in page coordinates; a row above start belongs to an
+    earlier slice, because the last slice of a region overlaps the one before
+    it. Returns None, or why the two images cannot be compared."""
+    a = region_png_rows(base64.b64decode(second))
+    b = region_png_rows(base64.b64decode(bare))
+    if a[:3] != b[:3]:
+        return (f"the captures with and without its glyphs differ in size, {a[0]} x {a[1]} "
+                f"and {b[0]} x {b[1]}")
+    width, height, channels = a[:3]
+    if channels == 4 and any(row[3::4].strip(b"\xff") for rows in (a[3], b[3]) for row in rows):
+        return "a pixel of its captures is not opaque"
+    for word in words:
+        for left, top, right, bottom in word["boxes"]:
+            x0 = max(math.floor(left) - inner["x"], 0) * channels
+            x1 = max(min(math.ceil(right) - inner["x"], width), 0) * channels
+            y0 = max(math.floor(top), start, inner["y"]) - inner["y"]
+            y1 = min(math.ceil(top + REFLOW_WORD_BAND * (bottom - top)) - inner["y"], height)
+            for y in range(y0, y1):
+                with_ink, without = a[3][y][x0:x1], b[3][y][x0:x1]
+                if with_ink == without:
+                    continue
+                for i in range(0, len(with_ink), channels):
+                    p, q = with_ink[i:i + 3], without[i:i + 3]
+                    if p == q:
+                        continue
+                    word["painted"] += max(
+                        abs(m - n) for m, n in zip(p, q)) > REFLOW_PAINT_TOLERANCE
+                    word["legible"] += pixel_contrast(p, q) >= REFLOW_TEXT_CONTRAST
+    return None
+
+
+# The kinds of word_problems, in the order a word is tested, and what the
+# finding says of its words.
+REFLOW_WORD_KINDS = (
+    ("size", f"are set smaller than {REFLOW_WORD_MIN_FONT} CSS px, the smallest type size of "
+             "the design"),
+    ("box", "have no box with a width and a height, so they are not shown"),
+    ("unreadable", "could not be measured (no font size, no font the canvas takes, or no ink "
+                   "in it)"),
+    ("drawing", "carry a drawing in the colour of their letters that would count as their ink "
+                "(a text shadow, a decoration other than the site's underline, or generated "
+                "text or a marker larger than the word)"),
+    ("spacing", f"are drawn narrower than {REFLOW_WORD_MIN_WIDTH} of their natural width, so "
+                "their letters lie on each other"),
+    ("ink", f"paint less than {REFLOW_WORD_MIN_INK} of their ink ({REFLOW_SYMBOL_MIN_INK} for "
+            "punctuation alone), so something in the region covers, cuts or hides them"),
+    ("contrast", f"have no pixel at {REFLOW_TEXT_CONTRAST}:1 against what lies under them"),
+    ("overlap", f"lie on another word (less than {REFLOW_WORD_MIN_PITCH} of the font size "
+                "apart)"))
+
+
+@functools.lru_cache(maxsize=None)
+def word_underline(root=TOOL_ROOT):
+    """The one text decoration a word may carry, as Chrome computes it: (line,
+    form, thickness, offset), the last two from data/tokens.toml, whose
+    numbers the stylesheet uses for every underline of the text."""
+    try:
+        tokens = tomllib.loads((root / TOKENS_FILE).read_text(encoding="utf-8"))["underline"]
+        sizes = [tokens["thickness"], tokens["offset"]]
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError, TypeError) as exc:
+        raise UsageError(f"reflow: cannot read the underline of {TOKENS_FILE}: {exc!r}") from exc
+    if not all(map(is_measure, sizes)):
+        raise UsageError(f"reflow: the underline of {TOKENS_FILE} is not two numbers: "
+                         f"{show(sizes)}")
+    return ("underline", "solid", *(f"{size:g}px" for size in sizes))
+
+
+def word_drawing(word):
+    """What paints in the glyph fill colour next to the letters of one word
+    (region_words) and so would count as its ink, or None: the ink sheet
+    takes it away together with the glyphs. A bar of line-through over a
+    warning painted 3.7 times the ink of its word (review run 1 of
+    interviewscam-site#69). The styles are judged and not an upper bound of
+    the ink, because a drawing can stand in for letters that are gone, and
+    then the sum is an ordinary one."""
+    for style in word["styles"]:
+        if style["shadow"] != "none":
+            return f"text-shadow {show(style['shadow'], 60)}"
+        if style["line"] != "none" and word_underline() != (
+                style["line"], style["form"], style["thickness"], style["offset"]):
+            return (f"text-decoration {show(style['line'], 40)} {show(style['form'], 20)}, "
+                    f"thickness {show(style['thickness'], 20)}, "
+                    f"offset {show(style['offset'], 20)}")
+        if style["size"] is not None and style["size"] > word["size"]:
+            return f"generated text or a marker of {style['size']:g} CSS px"
+    return None
+
+
+def word_problem(word):
+    """(the first kind of REFLOW_WORD_KINDS that applies to one word on its
+    own, its measure), or None."""
+    size, natural, reference = word["size"], word["natural"], word["reference"]
+    if size is not None and size < REFLOW_WORD_MIN_FONT:
+        return "size", f"{size:g} CSS px"
+    if not word["boxes"]:
+        return "box", "no box"
+    if size is None or not natural or not reference:
+        return "unreadable", "not measured"
+    if (extra := word_drawing(word)):
+        return "drawing", extra
+    drawn = sum(right - left for left, _, right, _ in word["boxes"])
+    if drawn < REFLOW_WORD_MIN_WIDTH * natural:
+        return "spacing", f"{drawn:.1f} of {natural:.1f} CSS px"
+    least = REFLOW_WORD_MIN_INK if word["letter"] else REFLOW_SYMBOL_MIN_INK
+    if word["painted"] < least * reference:
+        return "ink", f"{word['painted']} of {reference} pixels"
+    # Punctuation carries no reading of its own and is too thin to reach the
+    # contrast at every size, so only a letter or digit must.
+    if word["letter"] and not word["legible"]:
+        return "contrast", f"{word['painted']} pixels painted"
+    return None
+
+
+def word_overlaps(words):
+    """The indexes of the words that lie on another word: two boxes of
+    different words share more than 1 CSS px of width (neighbours in a line
+    share only rounding), and one lies less than REFLOW_WORD_MIN_PITCH of the
+    smaller font size above the other (the smaller height less the shared
+    height, so equal boxes and one box inside the other count as 0 apart)."""
+    boxes = sorted((top, left, right, bottom, word["size"] or 0, k)
+                   for k, word in enumerate(words)
+                   for left, top, right, bottom in word["boxes"])
+    near, hit = [], set()
+    for box in boxes:
+        top, left, right, bottom, size, k = box
+        # A box that ends that far above this one's top cannot meet it, nor
+        # any later box, which starts lower.
+        near = [other for other in near
+                if top - other[3] < REFLOW_WORD_MIN_PITCH * other[4]]
+        for top2, left2, right2, bottom2, size2, k2 in near:
+            if k2 == k or min(right, right2) - max(left, left2) <= 1:
+                continue
+            apart = min(bottom - top, bottom2 - top2) - (min(bottom, bottom2) - top)
+            if apart < REFLOW_WORD_MIN_PITCH * min(size, size2):
+                hit |= {k, k2}
+        near.append(box)
+    return sorted(hit)
+
+
+def word_problems(words):
+    """What is wrong with the words of one region (region_words, after
+    word_ink over all its slices), one text per kind of REFLOW_WORD_KINDS,
+    each naming at most REFLOW_NAMED words, defanged."""
+    bad = {}
+    for word in words:
+        if (found := word_problem(word)):
+            bad.setdefault(found[0], []).append((word, found[1]))
+    if (hit := word_overlaps(words)):
+        bad["overlap"] = [(words[k], f"at y {words[k]['boxes'][0][1]:.0f}") for k in hit]
+    out = []
+    for kind, text in REFLOW_WORD_KINDS:
+        if (items := bad.get(kind)):
+            named = ", ".join(f"{show(word['text'], 40)} ({detail})"
+                              for word, detail in items[:REFLOW_NAMED])
+            more = len(items) - REFLOW_NAMED
+            out.append(f"{len(items)} of {len(words)} word(s) {text}: {named}"
+                       + (f" and {more} more" if more > 0 else ""))
+    return out
+
+
+def word_tally():
+    """What the word step did in a run: the words judged, and its seconds."""
+    return {"words": 0, "seconds": 0.0}
+
+
+def region_words_summary(tally, words):
+    """The summary segment of the word step."""
+    return (f"region words: {tally['words']}" if words else
+            "region words: not run (--wide-region-cells)")
+
+
+def reflow_hits(tools, session, findings, where, revealed=None, words=True, tally=None):
     """The hit test and the paint check of the pinned regions (see
     REFLOW_HIT_SCRIPT); revealed: the id of a revealed result section, which
     is then the only region. A region without a box is a "(shown)" finding.
     On a page wider than the emulated viewport the hit test runs and no
     region is captured, a "(1)" finding (Replikanti/interviewscam#77): here
     and not in the callers, so every viewport and every revealed section has
-    it. Returns the number of regions checked, those without a box left out,
-    0 when the captures were refused."""
+    it. words: also measure every word of each captured region (the word
+    step, Replikanti/interviewscam#81), a "(words)" finding, only when every
+    slice of the region was compared; tally (word_tally) gets the words judged
+    and the seconds. Returns the number of regions checked, those without a
+    box left out, 0 when the captures were refused."""
+    tally = word_tally() if tally is None else tally
     seen = reflow_value(tools, session, REFLOW_HIT_SCRIPT % {
         "kinds": json.dumps(REFLOW_HIT_KINDS), "revealed": json.dumps(revealed)}, where) or []
     regions = [region for region in seen if not region.get("absent")]
@@ -19802,6 +20178,14 @@ def reflow_hits(tools, session, findings, where, revealed=None):
         starts[-1] = top + height - size
         problem = None
         region_id = reflow_region_id(tools, session, region["index"], where)
+        listed, judged, counted, ended = None, 0, -math.inf, math.inf
+        if words:
+            started = time.monotonic()
+            listed, unread = region_words(reflow_value(
+                tools, session, REFLOW_WORDS_SCRIPT % {"index": region["index"]}, where))
+            if unread:
+                findings.add(where, f"(words) {what}: {unread}, so its words are not checked")
+            tally["seconds"] += time.monotonic() - started
         for y in starts:
             if problem is not None:
                 break
@@ -19826,7 +20210,12 @@ def reflow_hits(tools, session, findings, where, revealed=None):
             # images are compared only when every guard and the proof hold;
             # each finding says why a slice is not compared.
             x0, x1 = math.ceil(clip["x"]), math.floor(clip["x"] + clip["width"])
+            # A slice starts at the row the one before ended at: the row that
+            # a fractional top cuts lies in both of them only in part, but
+            # wholly inside the region (review run 1 of interviewscam-site#69).
             y0, y1 = math.ceil(clip["y"]), math.floor(clip["y"] + clip["height"])
+            y0 = min(y0, ended)
+            ended = y1
             inner = {"x": x0, "y": y0, "width": max(x1 - x0, 1), "height": max(y1 - y0, 1),
                      "scale": 1}
 
@@ -19889,6 +20278,19 @@ def reflow_hits(tools, session, findings, where, revealed=None):
             if lines:
                 findings.add(where, isolation_message("paint", lines, what))
             second = capture()
+            # The same without the glyphs of the region (the word step).
+            # After a broken isolate the page has no path to the region and can
+            # adopt no ink sheet; that finding already blocks the slice.
+            if listed is not None and not hidden.get("broken"):
+                started = time.monotonic()
+                inked = step("ink")
+                bare = capture()
+                if inked.get("rules") != 1:
+                    findings.add(where, f"(isolation) the stylesheet that makes the text of "
+                                 f"{what} transparent holds {show(inked.get('rules'))} rules, "
+                                 "not 1, so its pixels are not compared")
+                    blocked = True
+                tally["seconds"] += time.monotonic() - started
             # The third capture (fix round 1, review finding 2): every element
             # hidden, the slice must show the canvas alone. The snapshot
             # lists no user-agent part and not every pseudo-element (a
@@ -19949,6 +20351,16 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                              "paints over it (an element, overflowing text, a shadow, an "
                              "outline, an indent or spacing, a pseudo-element), whatever its "
                              "pointer-events")
+            if not blocked and listed is not None:
+                started = time.monotonic()
+                unread = word_ink(second, bare, inner, max(counted, inner["y"]), listed)
+                counted = inner["y"] + inner["height"]
+                if unread:
+                    findings.add(where, f"(words) {what}: {unread}, so its words are not "
+                                 "checked")
+                else:
+                    judged += 1
+                tally["seconds"] += time.monotonic() - started
             shots, saved = [], None
             for mode in ("hide", "restore", "read"):
                 shots.append(tools.send("Page.captureScreenshot",
@@ -19973,6 +20385,14 @@ def reflow_hits(tools, session, findings, where, revealed=None):
                                "transparent or clipped")
         if problem:
             findings.add(where, problem)
+        # A slice another guard refused has its finding; the words of half a
+        # region get no verdict.
+        if listed is not None and judged == len(starts):
+            started = time.monotonic()
+            for text in word_problems(listed):
+                findings.add(where, f"(words) {what}: {text}")
+            tally["words"] += len(listed)
+            tally["seconds"] += time.monotonic() - started
     reflow_value(tools, session, "(function () { window.scrollTo(0, 0); return {}; })()", where)
     return 0 if refused else len(regions)
 
@@ -20011,29 +20431,32 @@ def reflow_section_script(shown):
         "ids": json.dumps([sid for sid, _ in SEARCH_SECTIONS])}
 
 
-def revealed_section_hits(tools, session, findings, where):
+def revealed_section_hits(tools, session, findings, where, words=True, tally=None):
     """reflow_hits on each search result section, revealed in turn
     (Replikanti/interviewscam#74; case (8) captures them at 412 CSS px
-    only). Returns the number of regions checked."""
+    only). words and tally as there. Returns the number of regions checked."""
     count = 0
     for sid, _ in SEARCH_SECTIONS:
         cell = f"{where}, #{sid} revealed"
         reflow_value(tools, session, reflow_section_script(sid), cell)
-        count += reflow_hits(tools, session, findings, cell, revealed=sid)
+        count += reflow_hits(tools, session, findings, cell, revealed=sid, words=words,
+                             tally=tally)
     reflow_value(tools, session, reflow_section_script(None), where)
     return count
 
 
-def region_checks(tools, session, findings, copy_state, cell, state, honeypots, sections):
+def region_checks(tools, session, findings, copy_state, cell, state, honeypots, sections,
+                  words=True, tally=None):
     """What runs in one region cell: case (6) (copy_state), case (10) (the
     page's file holds honeypots of its inputs) and the pinned regions; with
     the script running also each revealed search section, on a page that has
-    them (sections). Returns (regions checked, honeypots without a box)."""
+    them (sections). words and tally as in reflow_hits. Returns (regions
+    checked, honeypots without a box)."""
     copy_state(cell, REFLOW_STATES[state], state == 0)
     unboxed = reflow_honeypots(tools, session, findings, cell, REFLOW_STATES[state], honeypots)
-    regions = reflow_hits(tools, session, findings, cell)
+    regions = reflow_hits(tools, session, findings, cell, words=words, tally=tally)
     if state == 0 and sections:
-        regions += revealed_section_hits(tools, session, findings, cell)
+        regions += revealed_section_hits(tools, session, findings, cell, words, tally)
     return regions, unboxed
 
 
@@ -20099,9 +20522,9 @@ def region_cells(tools, session, findings, load, url, where, checks,
     return measured
 
 
-def search_case(tools, session, findings, public, origin, load):
-    """Case (8) on one tree (see the comment above SEARCH_VIEWPORT).
-    Returns the summary text."""
+def search_case(tools, session, findings, public, origin, load, words=True, tally=None):
+    """Case (8) on one tree (see the comment above SEARCH_VIEWPORT). words
+    and tally as in reflow_hits. Returns the summary text."""
     where = "public/index.html (case (8), search)"
     home = public / "index.html"
     feed_path, a_z_path = public / SEARCH_FEED_REL, public / SEARCH_A_Z_REL
@@ -20412,7 +20835,7 @@ def search_case(tools, session, findings, public, origin, load):
             if expected not in reflowed:
                 reflowed.add(expected)
                 n_hits += reflow_hits(tools, session, findings, f"{where}, #{sid} for {label}",
-                                      revealed=sid)
+                                      revealed=sid, words=words, tally=tally)
                 # (8f) cases (1) to (3) at 320 x 640 on the page as it stands.
                 emulate(REFLOW_WIDTH, REFLOW_HEIGHT)
                 result = tools.send("Runtime.evaluate", {
@@ -20490,6 +20913,11 @@ def cmd_reflow(args):
     if not (os.path.isfile(chrome) and os.access(chrome, os.X_OK)):
         raise UsageError(f"--chrome {chrome} is not an executable file")
     findings = Findings()
+    # The word step (Replikanti/interviewscam#81) runs wherever a region is
+    # captured, but not in records mode: sizes, colours and spacing come from
+    # the stylesheet, which the public check holds (ADR-0007 part 1).
+    words = not args.wide_region_cells
+    tally = word_tally()
     pages = reflow_pages(public)
     if not pages:
         findings.add("public", "no HTML pages found; nothing was checked")
@@ -20911,7 +21339,8 @@ def cmd_reflow(args):
             # The hit test and the paint check of the shown pinned regions
             # (M4 PR 4, the amendment's items 3 and 7), S0.
             started = time.monotonic()
-            n_hit_regions += reflow_hits(tools, session, findings, where)
+            n_hit_regions += reflow_hits(tools, session, findings, where, words=words,
+                                         tally=tally)
             base_seconds += time.monotonic() - started
             # (6) In S0, each search result section revealed must be
             # perceivable and operable (REFLOW_REVEAL_SCRIPT).
@@ -20951,7 +21380,8 @@ def cmd_reflow(args):
                 # (Replikanti/interviewscam#74).
                 if not args.no_region_cells:
                     started = time.monotonic()
-                    n_hit_regions += revealed_section_hits(tools, session, findings, where)
+                    n_hit_regions += revealed_section_hits(tools, session, findings, where,
+                                                           words, tally)
                     base_seconds += time.monotonic() - started
             # (6) S1: scripting on, the script URLs blocked.
             tools.send("Network.enable", session=session)
@@ -21033,7 +21463,7 @@ def cmd_reflow(args):
                     nonlocal n_cell_regions, n_cell_honeypots
                     regions, unboxed = region_checks(
                         tools, session, findings, copy_state, cell, state, honeypots,
-                        bool(static_hidden["search-out"]))
+                        bool(static_hidden["search-out"]), words, tally)
                     n_cell_regions += regions
                     n_cell_honeypots += unboxed
 
@@ -21047,11 +21477,12 @@ def cmd_reflow(args):
             n_search += len(static_hidden["search-out"])
         # (8) the search, once per tree (M4 PR 4, ADR-0005 part 6).
         if not args.no_search:
-            search_summary = search_case(tools, session, findings, public, origin, load)
+            search_summary = search_case(tools, session, findings, public, origin, load,
+                                         words, tally)
         if not args.no_region_cells:
             print(f"reflow: region checks: {base_seconds:.1f} s in the base cell, "
-                  f"{cell_seconds:.1f} s in {n_region_cells} more cells", file=sys.stderr,
-                  flush=True)
+                  f"{cell_seconds:.1f} s in {n_region_cells} more cells, word step "
+                  f"{tally['seconds']:.1f} s", file=sys.stderr, flush=True)
             # One line per cell run (Replikanti/interviewscam#82); stderr
             # only, no verdict reads it.
             for key in region_set:
@@ -21114,6 +21545,7 @@ def cmd_reflow(args):
                                   n_region_measured, n_region_cells, n_cell_regions,
                                   n_cell_honeypots,
                                   REFLOW_WIDE_REGION_CELLS if args.wide_region_cells else None))
+                           + "; " + region_words_summary(tally, words)
                            + search_summary)
 
 
