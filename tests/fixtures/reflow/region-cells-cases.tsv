@@ -44,9 +44,10 @@ pass-long-record-cover	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de
 # The first three are the edit of the issue, one per width a visitor may
 # have; pass-words-* hold the near side of a bound.
 # words-cut-line-low leaves every word of its line between 0.64 and 0.69 of
-# its ink in CI's Chrome, so it holds the height of the ink bound, and the
-# canvas reference: against the same word in grey at a whole pixel they had
-# 0.81 to 1.0. words-cut-line-wide cuts at 1280 px alone. The rows from
+# its ink in CI's Chrome, at 385 px alone, because the same cut can leave less
+# at another width. So it holds the height of the ink bound, and the canvas
+# reference: against the same word in grey at a whole pixel they had 0.81 to
+# 1.0. words-cut-line-wide cuts at 1280 px alone. The rows from
 # words-line-through on put a drawing in the colour of the letters over or
 # next to them, which counts as their ink; pass-words-underline is the
 # underline of the site's links on a sentence.
@@ -69,7 +70,7 @@ words-ground-colour	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88f
 words-low-contrast	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.panel-warn .link-list a{color:#c0673f}	have no pixel at 4.5:1
 words-covered-inside	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.panel-warn .link-list a{outline:60px solid var(--color-warn-bg);outline-offset:-60px}	paint less than 0.73 of their ink
 words-cut-line	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.panel-warn p{height:.75em;overflow:hidden}	paint less than 0.73 of their ink
-words-cut-line-low	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.panel-warn p{height:.9em;overflow:hidden}	paint less than 0.73 of their ink
+words-cut-line-low	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}@media(min-width:380px) and (max-width:999px){.panel-warn p{height:.9em;overflow:hidden}}	paint less than 0.73 of their ink
 words-cut-line-wide	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}@media(min-width:1000px){.panel-warn p{height:.75em;overflow:hidden}}	public/index.html at 1280 x 800 CSS px with scripting off: (words) the What to do now panel
 words-visually-hidden	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.panel-warn .visually-hidden{clip-path:none!important}	(words) the What to do now panel		index.html	<p>Do not install or run it.</p>	<p><span class=visually-hidden>Do not install or run it.</span></p>
 words-line-through	css/site.min.bf20c09576316697a6574c3162c51cd14012138656de88fd8b064ec5ed32559f.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}.panel-warn p,.panel-warn .link-list a{text-decoration-line:line-through;text-decoration-thickness:1.3em}	carry a drawing in the colour of their letters
