@@ -9211,6 +9211,29 @@ instructions_rows() {
   printf '%s\n' 'The line `@AGENTS.md`, or `see @docs/SPEC.md there`.' \
     'Mail a@b.example or a_@b.example, a path x/@y/z, an @ alone.' >>"$ir_root/AGENTS.md"
   ir_row import-quoted 0 "instruction files: AGENTS.md 151 of 16384 bytes, 1 files in docs/agents/"
+  # A code span may cross a line break: the closing backtick of a wrapped
+  # span does not open one with the next span of its line, and an at-sign
+  # path inside a wrapped span is quoted.
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'Run the long `command that' 'wraps` and read @docs/SPEC.md and `x`.' \
+    >>"$ir_root/AGENTS.md"
+  ir_row import-after-wrapped-span 1 "AGENTS.md:5:"
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'Write `a line with' '@docs/SPEC.md in it` or ``one ` more' '@README.md`` here.' \
+    >>"$ir_root/AGENTS.md"
+  ir_row import-in-wrapped-span 0 "instruction files: AGENTS.md 112 of 16384 bytes, 1 files in docs/agents/"
+  # A span ends with its block: a stray backtick does not pair with one past
+  # a blank line, a fence, or the start of a list item, a heading or a table
+  # row, nor past the end of a heading; an escaped backtick opens nothing.
+  ir_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf '%s\n' 'A ` stray.' '' 'See @docs/b.md and `.' '```' '@docs/c.md and `' '```' \
+    '- a ` stray' '- see @docs/d.md and `' '# A ` stray' 'See @docs/e.md and `' '' \
+    '| a ` |' '| @docs/f.md ` |' '' 'Put \` and @docs/g.md and \` there.' >>"$ir_root/AGENTS.md"
+  ir_row import-stray-backtick 6 "AGENTS.md:6:" "AGENTS.md:8:" "AGENTS.md:11:" "AGENTS.md:13:" \
+    "AGENTS.md:16:" "AGENTS.md:18:"
 
   # Every finding is printed, not only the first one.
   ir_new

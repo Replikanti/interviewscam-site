@@ -167,7 +167,7 @@ The rules an agent works by stand in `AGENTS.md`, which it gets on every request
 - `CLAUDE.md` is a regular file that is byte for byte `@AGENTS.md` and one newline.
 - `docs/agents/` holds at least one entry, and only regular `*.md` files, each of at most 32,768 bytes.
 - `AGENTS.md` names every file there as `docs/agents/<name>.md`, and names none that does not exist.
-- `AGENTS.md` has no at-sign path outside backticks. A fenced block counts as outside, which is stricter than Claude Code, because code spans are read line by line.
+- `AGENTS.md` has no at-sign path outside backticks. A code span is read as Markdown reads it, across a line break but not past the end of its block. A fenced block counts as outside, which is stricter than Claude Code.
 
 State on 2026-12-23: the function and its self-test suite `instructions` exist, and no step of `check_main` runs it, because the text still stands in `CLAUDE.md`. The next PR of Replikanti/interviewscam#96 moves the text and adds the step.
 
@@ -179,7 +179,7 @@ State on 2026-12-23: the function and its self-test suite `instructions` exist, 
 
 **Weak points:**
 
-- Code spans are read line by line. An at-sign path that stands between two spans which each break across a line is taken for a part of a span and passes.
+- A code span ends at a blank line, a fence, a heading, a list item or a table row that starts with a pipe. A stray backtick can still pair with one past another kind of block boundary (a table row without a leading pipe, raw HTML), and an at-sign path between the two passes.
 - The check compares names. Whether the map sends a reader to the right file, and whether a rule is still understandable after a cut, is for the review.
 - `docs/SPEC.md` and the long ADRs are over the 32,768 bytes and are not checked. They are read by section.
 

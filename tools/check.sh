@@ -561,14 +561,57 @@ step_links() { links_check "$CHECK_ROOT/public" "$EXTERNAL"; }
 
 step_links_fixtures() { links_check "$FIXTURE_PUBLIC"; }
 
+# instructions_unquoted <file>: the Markdown file with every code span
+# replaced by a space, its line breaks kept, so the line numbers hold. As in
+# CommonMark a run of n backticks is closed by the next run of exactly n in
+# the same block, across a line break too; without one it is plain text, and
+# an escaped backtick opens nothing. A block ends at a blank line, at a
+# fence line, before a list item, a heading or a table row that starts with
+# a pipe, and after a heading. The text inside a fence is read like any
+# other.
+instructions_unquoted() {
+  # shellcheck disable=SC2016 # an awk program
+  LC_ALL=C awk '
+    function ticks(p,   q) {
+      for (q = p; substr(buf, q, 1) == "`"; q++) { }
+      return q - p
+    }
+    function flush(   i, j, k, n, c, run, span) {
+      n = length(buf)
+      for (i = 1; i <= n; ) {
+        c = substr(buf, i, 1)
+        if (c == "\\") { printf "%s", substr(buf, i, 2); i += 2; continue }
+        if (c != "`") { printf "%s", c; i++; continue }
+        run = ticks(i)
+        for (j = i + run; j <= n; j += (k ? k : 1)) {
+          k = ticks(j)
+          if (k == run) break
+        }
+        if (j > n) { printf "%s", substr(buf, i, run); i += run; continue }
+        span = substr(buf, i, j + run - i)
+        gsub(/[^\n]+/, " ", span)
+        printf "%s", span
+        i = j + run
+      }
+      buf = ""
+    }
+    /^[ \t\r>]*$/ || /^[ \t>]*(````*[^`]*|~~~.*)$/ { flush(); print; next }
+    { heading = ($0 ~ /^[ \t>]*#+[ \t]/) }
+    heading || /^[ \t>]*([-*+]|[0-9]+[.)])[ \t]/ || /^[ \t>]*[|]/ { flush() }
+    { buf = buf $0 "\n" }
+    heading { flush() }
+    END { flush() }
+  ' "$1"
+}
+
 # instructions_check <root>: the instruction files keep the layout an agent
 # loads whole (ADR-0002 part 9). AGENTS.md is a regular file within
 # INSTRUCTIONS_ENTRY_MAX bytes; CLAUDE.md is the one line @AGENTS.md;
 # docs/agents/ holds only regular *.md files, each within
 # INSTRUCTIONS_DOC_MAX bytes, and AGENTS.md names exactly those as
 # docs/agents/<name>.md; and AGENTS.md has no at-sign path outside
-# backticks, because Claude Code loads such a file into every request. Code
-# spans are read line by line, so a fenced block counts as outside. Prints
+# backticks (instructions_unquoted), because Claude Code loads such a file
+# into every request; a fenced block counts as outside. Prints
 # one FAIL line per finding, or the counts. It holds drift by a session that
 # means well, not a hostile edit, which is what the review is for. No step
 # runs it yet: the files move in the next PR of Replikanti/interviewscam#96.
@@ -592,10 +635,9 @@ instructions_check() {
     if [[ "$entry_size" -gt $INSTRUCTIONS_ENTRY_MAX ]]; then
       instructions_fail "AGENTS.md has $entry_size bytes, over the limit of $INSTRUCTIONS_ENTRY_MAX; move what not every task needs into docs/agents/"
     fi
-    # shellcheck disable=SC2016 # the backticks are Markdown code spans
     while IFS= read -r line; do
       instructions_fail "AGENTS.md:${line%%:*}: an at-sign path outside backticks: '${line#*:}'; Claude Code loads that file into every request, so put the path in backticks"
-    done < <(LC_ALL=C sed 's/`[^`]*`/ /g' "$root/AGENTS.md" \
+    done < <(instructions_unquoted "$root/AGENTS.md" \
       | LC_ALL=C grep -anE '(^|[^[:alnum:]_`.@/-])@[[:alnum:]_~./-]')
   fi
   if [[ -L "$root/CLAUDE.md" ]]; then
