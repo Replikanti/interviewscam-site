@@ -4841,6 +4841,7 @@ def reset(tables=None):
     sc._CONFUSABLES = tables
     sc.skeleton_fold.cache_clear()
     sc.sentence_folds.cache_clear()
+    sc.case_apart.cache_clear()
 
 
 try:
@@ -5673,7 +5674,8 @@ row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {
 # per filler and for two names, the filler for the space, doubled, inside a
 # word plus one for the space (all R1), and next to a space or only inside a
 # word (R0 as before); then a stroke, a Cyrillic and a stroke reading name,
-# and a mark drawn apart for the space. name-hangul-filler-space-cost: two
+# and a mark drawn apart for the space (the Cyrillic name in R2 since
+# Replikanti/interviewscam#97). name-hangul-filler-space-cost: two
 # runs of 100,000 fillers stay linear, because r5_reading collapses every
 # one.
 try:
@@ -5693,7 +5695,7 @@ try:
            r5("Riley Placeholder", "Riley\u20d2Placeholder"))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("name-hangul-filler-space", got == ([], 2, 3, 3, 1),
+row("name-hangul-filler-space", got == ([], 2, 2, 3, 1),
     f"got (members read wrong, Latin, Cyrillic, stroke, apart mark) {got!r}")
 try:
     import time
@@ -5766,7 +5768,7 @@ cases = [("Agent 2010 Smith", f"Agent{F}2010{F}Smith", [1, 2, 3], 1),
          ("Avery 10", "Avery10", [], None), ("Avery 10", f"Avery{F}12", [], None),
          ("Agent 10 11", f"Agent{F}10{F}11", [1, 2, 3], 1),
          ("101 Avery", f"Ask 10\u200b1{F}Avery x", [1, 2, 3], 1),
-         ("Avery 10", f"Avery{F}\u4e2810{F}x", [], None),
+         ("Avery 10", f"Avery{F}\u4e2810{F}x", [3], 3),
          ("Avery 10", "Avery lo\u0329 si", [1, 2], 1)]
 try:
     got = [(n, t, found(n, t)) for n, t, *want in cases if found(n, t) != tuple(want)]
@@ -5811,6 +5813,91 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-digit-word-cost", isinstance(got, list) and all(h == (None, []) and s < 5 for h, s in got),
     f"got (found, seconds) {got!r}")
+# The second reading of a text (Replikanti/interviewscam#97, ADR-0004 part 5
+# amendment). name-second-reading: the readings of name_pattern and the one
+# of R5 per name and text; the labelled case has the label after the name
+# and digits next to a modifier letter elsewhere, which stays labelled in
+# both readings. name-second-reading-classes: per member, derived under the
+# running Python, every modifier letter (Lm) that reads as no letter next to
+# "Avery 10" as next to "Avery 42", every invisible but the Hangul fillers on
+# both sides of a digit pair inside a word, and every Greek and Cyrillic
+# capital, doubled, with a filler for the space (U+03F9 only in R5, R3: NFKC
+# turns its small letter into a sigma in the name, while the text reads "c").
+# -only-where-needed: ordinary text is read once. -keeps-first: the second
+# reading only adds to the fold. -cost: the test whether to read twice stays
+# linear.
+Z, Q, RTL = "\u200b", "\u02bc", "Riley Placeh\u05d5\u05e1der"
+second = [("Avery 10", f"Avery 10{Q}s", [1, 2, 3], 1), ("Avery 10", f"Avery 10{Q}", [1, 2, 3], 1),
+          ("10 Avery", "\u02bb10 Avery", [1, 2, 3], 1),
+          ("Avery 10", f"Avery {Q}10", [1, 2, 3], None),
+          ("Avery 10", f"Av{F}ery 10{Q}s", [1, 2, 3], 1),
+          ("Avery 10", f"Avery 1{Z}0", [0, 1, 2, 3], 0),
+          ("Avery Lo", "Avery\ufe0f10", [1, 2, 3], 1),
+          ("Лука 42", f"ЛУКА{F}42", [2], 2), ("Αλέξης 42", f"ΑΛΈΞΗΣ{F}42", [2], 2),
+          ("Лука Петров", f"ЛУКА{F}ПЕТРОВ", [0, 2], 2), ("Ян Петров", f"ЯН{F}ПЕТРОВ", [2], 2),
+          ("Лука Петров", f"ЛУКА ПЕТРОВ{Q}s", [2], 2), ("Лука", f"ЛУКА{Q}s", [2], 2),
+          ("Άννα", "Ask Anna x", [], None),
+          ("Billy", f"Bi{Z}11{Z}y", [1, 2, 3], 1), ("Billy", f"Bi{Z}{Z}11{Z}{Z}y", [1, 2, 3], 1),
+          ("Bill", f"Bi{Z}11", [1, 2, 3], 1), ("Lloyd Page", f"11{Z}oyd Page", [1, 2, 3], 1),
+          ("Avery 10 Smith", f"Avery{F}10|Smith", [3], 3),
+          ("Avery 10 Smith", f"Avery{F}10\u01c0Smith", [3], 3),
+          ("Avery 10", f"Avery{F}|10{F}x", [3], 3), ("Avery 10", f"Avery{F}110|Smith", [], None),
+          ("Avery 10", f"Avery Lo{Q}s", [], None), ("Avery 10", f"Avery 110{Q}s", [], None),
+          ("Riley Placeholder 10", f"{RTL} 10{Q}s", [4, 5, 6], 4),
+          ("Avery Li", f"Avery 11{Q}s", [3], 3),
+          (f"Avery 10{Q}s", "Avery lo's x", [1, 2, 3], 1),
+          (f"Riley Placeholder 10{Q}", f"{RTL} lo' x", [4, 5, 6], 4),
+          ("Avery Exampleton", f"Exampleton 10{Q}s Avery", [], None)]
+try:
+    got = [(n, t, found(n, t)) for n, t, *want in second if found(n, t) != tuple(want)]
+    got += [(n, "labelled", labelled(n, n + L + f" of {Q}10 x")) for n in ("Avery 10", "Лука 42")
+            if labelled(n, n + L + f" of {Q}10 x") != hits(n, n + L + f" of {Q}10 x")]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading", got == [], f"{len(second)} cases, wrong: {got!r}")
+try:
+    signs = [chr(cp) for cp in range(sys.maxunicode + 1) if unicodedata.category(chr(cp)) == "Lm"
+             and not re.search(r"\w", sc._skeleton(chr(cp), False, True).translate(sc.LM_AS_SPACE))]
+    unseen = [chr(cp) for cp in sorted(sc.INVISIBLE) if cp not in FILLERS]
+    capitals = [chr(cp) for cp in range(0x370, 0x530) if unicodedata.category(chr(cp)) == "Lu"]
+    bad = [c for c in signs if found("Avery 10", f"Avery 10{c}s") != found("Avery 42", f"Avery 42{c}s")]
+    # A sign that reads as another character than a separator may join both
+    # names alike, so the comparison alone would pass with none found.
+    seen = sum(found("Avery 10", f"Avery 10{c}s")[1] is not None for c in signs)
+    bad += [c for c in unseen if found("Billy", f"Bi{c}11{c}y") != ([1, 2, 3], 1)]
+    for c in capitals:
+        reads, at = found((c + c).lower() + " 42", f"{c}{c}{F}42")
+        if at is None or bool(reads) != (c != "\u03f9"):
+            bad.append(c)
+    got = ([f"U+{ord(c):04X}" for c in bad], len(signs), seen, len(unseen), len(capitals))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-classes", isinstance(got, tuple) and got[0] == [] and all(got[1:]),
+    f"got (members read wrong, modifier letters, found among them, invisibles, capitals) {got!r}")
+try:
+    got = [t for t in ("", "Ke11y", "2026-11-01", "é1 x", "10's", "café 10 – 12")
+           if sc.reads_twice(t, False) or sc.reads_twice(t, True)]
+    got += [r for r, want in ((False, False), (True, True)) if sc.reads_twice("ЛУКА", r) != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-only-where-needed", got == [], f"read wrong {got!r}")
+try:
+    texts = [t for _, t, *_ in second]
+    folds = [(t, r, sc.name_fold(t, r), sc.name_fold(t, r, name=True)) for t in texts for r in R]
+    got = ([(t, r) for t, r, both, one in folds if not both.startswith(one)],
+           sum(both != one for _, _, both, one in folds) > 0)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-keeps-first", got == ([], True), f"got (first fold lost, any read twice) {got!r}")
+try:
+    got = []
+    for text in (Z * 60_000, "é" + "1" * 60_000 + "x", "é" + f"1{Z}" * 3_000 + "x"):
+        start = time.process_time()
+        sc.reads_twice(text, True)
+        got.append(round(time.process_time() - start, 3))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-cost", isinstance(got, list) and all(s < 5 for s in got), f"seconds {got!r}")
 # The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:
@@ -6380,7 +6467,8 @@ row("visual-spans", got == (f"x {O}בא{C} y", f"{O}ב{C}א{O}c{C}",
 # U+10CA5, the one capital of CAPITAL_L that R2 reads as neither "i" nor
 # "l", tells R3 (from R1) from a fold of R2.
 texts = ["Riley Placehוסder", "RΙLEY |nfo", "plain text", "Mоrgan א",
-         "\U00010ca5ay", "Ali|א \ue002", "Avery\u4e28Exampleton \u2f01 \ue003 RlLEY 2026-11-01"]
+         "\U00010ca5ay", "Ali|א \ue002", "Avery\u4e28Exampleton \u2f01 \ue003 RlLEY 2026-11-01",
+         "Avery 10\u02bc", "Bi\u200b11\u200by", "ЛУКА\u316442", "Placehוסder 10\u02bcs ЛУКА"]
 drawn = [sc.visual_order(t) for t in texts]
 memo = {}
 bad = [r for r in R if sc.reading_folds(texts, drawn, r, memo, 2)
