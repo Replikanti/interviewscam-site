@@ -925,15 +925,20 @@ STRIPES = stripes()
 VIEW = [0, 0, 320, 640]
 
 
+NO_WORDS = {"words": []}
+
+
 class FakeTools:
     """The DevTools calls reflow_hits makes, answered from a scenario: the
-    extras of each step mode, the snapshot, the region, and the eight
-    screenshots of a slice (as rendered, hidden outside, every element
-    hidden on black, on white and on the stripes, then the paint check's
-    three), and the widths of the page and of the emulated viewport."""
+    extras of each step mode, the snapshot, the region, the answer of the
+    word script (no words by default), and the nine screenshots of a slice
+    (shots: as rendered, hidden outside, every element hidden on black, on
+    white and on the stripes, then the paint check's three; bare: the one
+    after the ink step), and the widths of the page and of the emulated
+    viewport."""
 
     def __init__(self, extras=None, snapshot=None, shots=None, region=None, page_width=320,
-                 screen=320):
+                 screen=320, words=NO_WORDS, bare=None):
         # An override replaces keys of the default extra, not the whole dict,
         # so a scenario names only what it changes (the :hover read is [],
         # the visual viewport VIEW); a list answers the calls of that mode
@@ -941,19 +946,23 @@ class FakeTools:
         defaults = {"freeze": {"running": [], "hover": [], "view": VIEW},
                     "isolate": {"moved": False, "running": [], "rules": 1, "lines": [],
                                 "hover": [], "view": VIEW},
+                    "ink": {"rules": 1},
                     "blank": {"rules": 2},
                     "unisolate": {"moved": False, "running": [], "sheets": True,
                                   "focus": True, "hover": [], "view": VIEW}}
         self.extras = {}
         for mode, extra in defaults.items():
             over = (extras or {}).get(mode, {})
-            self.extras[mode] = over if isinstance(over, list) else dict(extra, **over)
+            # A broken isolate answers nothing else, as the page does.
+            self.extras[mode] = (over if isinstance(over, list) or "broken" in over
+                                 else dict(extra, **over))
         self.snapshot = snapshot if snapshot is not None else page()[0].reply()
         self.shots = list(shots or [SHOWN, SHOWN, png(pixel=BLACK), png(pixel=WHITE), STRIPES,
                                     SHOWN, png(), SHOWN])
         self.regions = [dict(REGION_ROW, **(region or {}))]
         self.width = {"page": page_width, "screen": screen}
-        self.calls, self.clips = [], []
+        self.words, self.bare, self.inked = words, bare or png(), False
+        self.calls, self.clips, self.modes, self.path = [], [], [], False
 
     def send(self, method, params=None, session=None, budget=None):
         params = params or {}
@@ -966,6 +975,9 @@ class FakeTools:
             return self.snapshot
         if method == "Page.captureScreenshot":
             self.clips.append(params["clip"])
+            if self.inked:
+                self.inked = False
+                return {"data": self.bare}
             return {"data": self.shots.pop(0)}
         if method != "Runtime.evaluate":
             return {}
@@ -975,15 +987,24 @@ class FakeTools:
         if expression == sitecheck.REFLOW_PAGE_WIDTH_SCRIPT:
             self.calls.append("page width")
             return {"result": {"value": dict(self.width)}}
+        if "window.__iscInk" in expression:
+            self.calls.append("words")
+            return {"result": {"value": self.words}}
         if "return {vh: innerHeight}" in expression:
             return {"result": {"value": {"vh": 640}}}
         found = re.search(r'var mode = "(\w+)"', expression)
         mode = found.group(1) if found else None
+        self.modes.append(mode)
+        self.inked = mode == "ink"
         value = {"x": 0, "y": 0, "vh": 640, "saved": None, "extra": {}}
-        if mode in self.extras:
+        if mode == "ink" and not self.path:
+            pass  # No isolate gave the page a path to the region: no sheet.
+        elif mode in self.extras:
             # A list answers the calls of that mode one by one.
             answer = self.extras[mode]
             value["extra"] = answer.pop(0) if isinstance(answer, list) else answer
+            if mode == "isolate":
+                self.path = "broken" not in value["extra"]
         elif mode == "hide":
             value["saved"] = [["", ""], ["", ""], False]
         return {"result": {"value": value}}
@@ -1284,7 +1305,7 @@ class PageWidth(unittest.TestCase):
             with self.subTest(width=width):
                 tools = FakeTools(page_width=width)
                 self.assertEqual(counted(tools), (1, []))
-                self.assertEqual(tools.calls.count(SHOT), 8)
+                self.assertEqual(tools.calls.count(SHOT), 9)
                 self.assertEqual(tools.calls.count("page width"), 1)
                 self.assertLess(tools.calls.index("page width"), tools.calls.index(SHOT))
 
@@ -1450,7 +1471,7 @@ class View(unittest.TestCase):
                                  SHOWN, png(), SHOWN] + differing_shots(),
                           region={"height": 1000})
         items = run(tools)
-        self.assertEqual(tools.calls.count(SHOT), 16)
+        self.assertEqual(tools.calls.count(SHOT), 18)
         self.assertEqual(len(items), 3, items)
         for (_, phase), item in zip(self.PHASES, items):
             self.assertIn(f"(isolation) {phase} of ", item)

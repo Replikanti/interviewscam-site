@@ -31,7 +31,7 @@ and 1280 x 800, each with the script running and with scripting off), and in eac
 (10) and the pinned regions, with the script running also each revealed search section (in the base
 cell too); the summary says
 `region cells: C of N measured (…): regions R, honeypots without a box H`, stderr
-`reflow: region checks: X s in the base cell, Y s in N more cells`.
+`reflow: region checks: X s in the base cell, Y s in N more cells, word step W s`.
 
 After that line, one stderr line per cell run: `reflow: region cell W x H CSS px <state>: S s on N
 pages, at most M s (<page>); record pages S_r s on N_r, at most M_r s (<page>)`
@@ -46,9 +46,28 @@ with the script running and with scripting off
 (`region cells: C of N measured (1280 x 800 CSS px, …)`), whose premises on the pinned stylesheet
 `tests/reflow/test_region_cells.py` holds (`Premises`); the two flags exclude each other (exit 2).
 
-The region captures are read by `png_rows_bulk` through an 8-image cache (`region_png_rows`); case
+The region captures are read by `png_rows_bulk` through a 9-image cache (`region_png_rows`); case
 (7) compares its captures with `png_rows`, the path Replikanti/interviewscam#79 measured, and
 joining the two decoders is a change of its own.
+
+## The word step
+
+The word step (Replikanti/interviewscam#81, ADR-0003 part 6 amendment; `REFLOW_WORDS_SCRIPT`,
+`region_words`, `word_ink`, `word_problems`): in every region that `reflow_hits` captures, case
+(8)'s included, each word (a run of non-space characters of one text node) has
+
+- a font size of at least 13 px, a box, and 0.9 of its natural width;
+- no drawing in the colour of its letters around it (`word_drawing`, by computed style up to the
+  root: no text shadow, no decoration but the underline of `data/tokens.toml`, no generated text or
+  marker larger than the word), because the ink probe would count it as ink;
+- 0.73 of the ink the same word has on a canvas in the same font, smoothing and pixel phase (0.5 for
+  punctuation alone; one more capture per slice, the region's glyphs transparent);
+- one pixel at 4.5:1 when it holds a letter or digit, and no other word on it.
+
+Each failure is a `(words)` finding, one per region and kind. Exempt is only a word in an element
+with the `hidden` attribute that has no box; a slice another guard refused gives its region no word
+verdict. The summary says `region words: N`, in records mode, where the step does not run,
+`region words: not run (--wide-region-cells)`.
 
 ## The hit test and the paint check
 
@@ -205,8 +224,10 @@ built stylesheet in the base `reflow/pass-region-cells`; every other reflow call
 passes `--no-region-cells`): the real stylesheet, a layout that differs without covering, the
 counts, covers that only 1280 x 800, only one band or only scripting off shows (an outline, a grown
 box of a listed class, a `::marker`, a new element of a listed class), a region without a box, the
-honeypot and the Copy buttons per cell, a revealed section covered, a page wider than its cell, and
-a cell that does not apply (exit 2);
+honeypot and the Copy buttons per cell, a revealed section covered, a page wider than its cell, a
+cell that does not apply (exit 2), and from Replikanti/interviewscam#81 the `words-*` rows (words
+without a size, a box, room, ink or contrast, with a drawing in the colour of their letters, or on
+each other, per cell and per kind, and the `pass-words-*` side of a bound);
 
 the reflow fixtures `fail-hit-report-panel-covered` (a `<dialog open>` over a report page's panel),
 `fail-paint-report-state-covered` (one over its state sentence) and `fail-document-quirks-mode`

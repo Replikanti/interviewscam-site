@@ -47,17 +47,18 @@ jobs:
     # ADR-0004 Numbers, "check.sh workflow timeouts": derived from the job
     # duration, which timeout-minutes counts, on a bucketed base (M5b PR 2
     # fix rounds 9 and 10, Replikanti/interviewscam#13; last re-derived in
-    # Replikanti/interviewscam#57): the slowest green job, 9532 s (ci.yml
-    # check, run 51168363638), plus 46 s of drift, rounded up to the next
-    # 5-minute step, 9600 s, sets both terms.
-    # Cap >= max(2 x 9600 s = 19200 s, 9600 s + 2 x 75 s
-    # (REFLOW_LAUNCH_TIMEOUT) + 70 s = 9820 s), so 320 min. Re-derive only
-    # when a green job takes more than 9554 s. GitHub ends a hosted job at
+    # Replikanti/interviewscam#81): the slowest complete job, 10297 s
+    # (lighthouse.yml build, run 51397824539, red by one self-test row; the
+    # ADR says why it counts), plus 46 s of drift, rounded up to the next
+    # 5-minute step, 10500 s, sets both terms.
+    # Cap >= max(2 x 10500 s = 21000 s, 10500 s + 2 x 75 s
+    # (REFLOW_LAUNCH_TIMEOUT) + 70 s = 10720 s), so 350 min. Re-derive only
+    # when a green job takes more than 10454 s. GitHub ends a hosted job at
     # 360 minutes, so past a base of 10800 s (a green job over 10754 s) the
     # job gets faster or is split; the cap does not rise.
     # It runs the same check.sh as the check job in ci.yml, plus the
     # artifact upload.
-    timeout-minutes: 320
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
