@@ -953,14 +953,16 @@ class FakeTools:
         self.extras = {}
         for mode, extra in defaults.items():
             over = (extras or {}).get(mode, {})
-            self.extras[mode] = over if isinstance(over, list) else dict(extra, **over)
+            # A broken isolate answers nothing else, as the page does.
+            self.extras[mode] = (over if isinstance(over, list) or "broken" in over
+                                 else dict(extra, **over))
         self.snapshot = snapshot if snapshot is not None else page()[0].reply()
         self.shots = list(shots or [SHOWN, SHOWN, png(pixel=BLACK), png(pixel=WHITE), STRIPES,
                                     SHOWN, png(), SHOWN])
         self.regions = [dict(REGION_ROW, **(region or {}))]
         self.width = {"page": page_width, "screen": screen}
         self.words, self.bare, self.inked = words, bare or png(), False
-        self.calls, self.clips = [], []
+        self.calls, self.clips, self.modes, self.path = [], [], [], False
 
     def send(self, method, params=None, session=None, budget=None):
         params = params or {}
@@ -992,12 +994,17 @@ class FakeTools:
             return {"result": {"value": {"vh": 640}}}
         found = re.search(r'var mode = "(\w+)"', expression)
         mode = found.group(1) if found else None
+        self.modes.append(mode)
         self.inked = mode == "ink"
         value = {"x": 0, "y": 0, "vh": 640, "saved": None, "extra": {}}
-        if mode in self.extras:
+        if mode == "ink" and not self.path:
+            pass  # No isolate gave the page a path to the region: no sheet.
+        elif mode in self.extras:
             # A list answers the calls of that mode one by one.
             answer = self.extras[mode]
             value["extra"] = answer.pop(0) if isinstance(answer, list) else answer
+            if mode == "isolate":
+                self.path = "broken" not in value["extra"]
         elif mode == "hide":
             value["saved"] = [["", ""], ["", ""], False]
         return {"result": {"value": value}}

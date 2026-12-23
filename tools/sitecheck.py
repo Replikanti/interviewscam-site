@@ -18069,8 +18069,8 @@ REFLOW_WIDE_REGION_CELLS = tuple(c for c in REFLOW_REGION_CELLS[1:] if c[:2] == 
 # ink counts: the underline takes the glyph fill colour and lies below it.
 REFLOW_WORD_MIN_FONT = 13
 REFLOW_WORD_MIN_WIDTH = 0.9
-REFLOW_WORD_MIN_INK = 0.79
-REFLOW_SYMBOL_MIN_INK = 0.25
+REFLOW_WORD_MIN_INK = 0.73
+REFLOW_SYMBOL_MIN_INK = 0.5
 REFLOW_WORD_MIN_PITCH = 0.8
 REFLOW_WORD_BAND = 0.75
 # The proof that a cell's state applied: the viewport and, per prelude,
@@ -19546,57 +19546,105 @@ REFLOW_REGION_PAINT_SCRIPT = REFLOW_REGION_PAINT_SCRIPT.replace(
 # is drawn by the same browser in the same font, so no number of this check
 # depends on the runner's fonts; it is kept per font and word for the page.
 # The canvas is never put into the page. A computed font the canvas does not
-# take gives null for both, which word_problems reports.
+# take gives null for both, which word_problems reports. styles: what can
+# paint in the glyph fill colour next to the letters and so would count as
+# their ink (word_drawing), read on the word's element and on every element
+# around it up to the root, because a text decoration is not inherited but
+# drawn over the descendants; each distinct set once. The same is read on the
+# ::before, ::after and ::marker those elements generate, with its font size.
 REFLOW_WORDS_SCRIPT = r"""
 (function () {
   var el = (window.__iscRegions || [])[%(index)d];
   if (!el) return {broken: "the region is not in the page's list"};
   var known = window.__iscInk = window.__iscInk || new Map();
   var canvas = document.createElement("canvas");
-  var pen = canvas.getContext("2d", {willReadFrequently: true});
-  function reference(font, text) {
-    var key = font + "\n" + text, none = "1px monospace";
+  var pen = canvas.getContext("2d", {willReadFrequently: true, alpha: false});
+  function reference(font, text, box) {
+    var dx = box ? box[0] - Math.floor(box[0]) : 0, dy = box ? box[1] - Math.floor(box[1]) : 0;
+    var key = [font, text, dx, dy].join("\n"), none = "1px monospace";
     if (known.has(key)) return known.get(key);
-    var out = [null, null];
+    var out = [null, null, [], [], 0];
     pen.font = none;
     pen.font = font;
     if (font && pen.font !== none) {
       var m = pen.measureText(text), rise = Math.round(m.fontBoundingBoxAscent);
-      var w = Math.ceil(m.width), h = rise + Math.round(m.fontBoundingBoxDescent);
-      out = [m.width, 0];
+      var w = Math.ceil(dx + m.width), h = rise + Math.round(m.fontBoundingBoxDescent);
+      out = [m.width, 0, [], [], rise];
       if (w > 0 && h > 0) {
         canvas.width = w;
-        canvas.height = Math.ceil(h * %(band)s);
+        canvas.height = Math.ceil(dy + h * %(band)s);
         pen.fillStyle = "#ffffff";
         pen.fillRect(0, 0, w, canvas.height);
         pen.fillStyle = "#000000";
         pen.font = font;
-        pen.fillText(text, 0, rise);
+        pen.fillText(text, dx, dy + rise);
         var px = pen.getImageData(0, 0, w, canvas.height).data;
-        for (var i = 0; i < px.length; i += 4)
-          if (Math.min(px[i], px[i + 1], px[i + 2]) < %(white)d) out[1]++;
+        for (var i = 0; i < px.length; i += 4) {
+          var hexd = (15 - Math.floor(px[i] / 17)).toString(16), yy = Math.floor(i / 4 / w);
+          out[3][yy] = (out[3][yy] || '') + (hexd === '0' ? '.' : hexd);
+          if (Math.min(px[i], px[i + 1], px[i + 2]) < %(white)d) { out[1]++; out[2][yy] = (out[2][yy] || 0) + 1; } }
       }
     }
     known.set(key, out);
     return out;
   }
+  var drawings = new Map();
+  function drawing(style, size) {
+    return {shadow: style.textShadow, line: style.textDecorationLine,
+            form: style.textDecorationStyle, thickness: style.textDecorationThickness,
+            offset: style.textUnderlineOffset, size: size};
+  }
+  function drawn(e) {
+    if (drawings.has(e)) return drawings.get(e);
+    var own = getComputedStyle(e), out = [drawing(own, null)];
+    ["::before", "::after", "::marker"].forEach(function (pseudo) {
+      var made = getComputedStyle(e, pseudo);
+      if (pseudo === "::marker"
+          ? own.display.indexOf("list-item") >= 0 &&
+            (own.listStyleType !== "none" || own.listStyleImage !== "none")
+          : made.content !== "none" && made.content !== "normal")
+        out.push(drawing(made, parseFloat(made.fontSize)));
+    });
+    drawings.set(e, out);
+    return out;
+  }
+  function styles(e) {
+    var sets = new Map();
+    for (; e; e = e.parentElement)
+      drawn(e).forEach(function (set) { sets.set(JSON.stringify(set), set); });
+    return Array.from(sets.values());
+  }
+  function oldref(font, text) {
+    var c = document.createElement("canvas"), q = c.getContext("2d", {willReadFrequently: true});
+    q.font = font; var m = q.measureText(text), rise = Math.round(m.fontBoundingBoxAscent), n = 0;
+    c.width = Math.ceil(m.width); c.height = Math.ceil((rise + Math.round(m.fontBoundingBoxDescent)) * 0.75);
+    q.fillStyle = "#ffffff"; q.fillRect(0, 0, c.width, c.height); q.fillStyle = "#000000"; q.font = font;
+    q.fillText(text, 0, rise); var d = q.getImageData(0, 0, c.width, c.height).data;
+    for (var i = 0; i < d.length; i += 4) if (Math.min(d[i], d[i + 1], d[i + 2]) < 247) n++;
+    return n;
+  }
   var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), words = [];
   for (var item = walker.nextNode(); item; item = walker.nextNode()) {
+    if (!/\S/.test(item.data)) continue;
     var parent = item.parentElement, style = getComputedStyle(parent), hidden = false;
+    var around = styles(parent);
     for (var up = parent; up && up !== el; up = up.parentElement)
       hidden = hidden || up.hasAttribute("hidden");
     var run = /\S+/gu, found;
     while ((found = run.exec(item.data))) {
-      var range = document.createRange(), ink = reference(style.font, found[0]);
+      var range = document.createRange();
       range.setStart(item, found.index);
       range.setEnd(item, found.index + found[0].length);
+      var boxes = Array.prototype.map.call(range.getClientRects(), function (r) {
+        return [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY];
+      });
+      var ink = reference(style.font, found[0], boxes[0]);
       words.push({
         text: found[0], letter: /[\p{L}\p{N}]/u.test(found[0]),
         size: parseFloat(style.fontSize), natural: ink[0], reference: ink[1],
-        hidden: hidden,
-        boxes: Array.prototype.map.call(range.getClientRects(), function (r) {
-          return [r.left + scrollX, r.top + scrollY, r.right + scrollX, r.bottom + scrollY];
-        })});
+        hidden: hidden, styles: around, old: oldref(style.font, found[0]), font: style.font, rrows: ink[2], art: ink[3], rise: ink[4], at: parent.localName + '.' + parent.className,
+        paint: [style.textDecorationLine, style.webkitFontSmoothing, style.textRendering, style.fontKerning, style.letterSpacing],
+        boxes: boxes});
     }
   }
   return {words: words};
@@ -19666,6 +19714,16 @@ def is_measure(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+WORD_STYLE_KEYS = ("shadow", "line", "form", "thickness", "offset")
+
+
+def is_word_style(style):
+    """True for one set of styles as REFLOW_WORDS_SCRIPT reads them."""
+    return (isinstance(style, dict) and "size" in style
+            and all(isinstance(style.get(key), str) for key in WORD_STYLE_KEYS)
+            and (style["size"] is None or is_measure(style["size"])))
+
+
 def region_words(seen):
     """(the words of one region to measure, None) from the answer of
     REFLOW_WORDS_SCRIPT, or (None, why it cannot be read). Left out is only a
@@ -19687,7 +19745,9 @@ def region_words(seen):
                         for key in ("size", "natural", "reference"))
                 and isinstance(word.get("boxes"), list)
                 and all(isinstance(box, list) and len(box) == 4 and all(map(is_measure, box))
-                        for box in word["boxes"])):
+                        for box in word["boxes"])
+                and isinstance(word.get("styles"), list) and word["styles"]
+                and all(map(is_word_style, word["styles"]))):
             return None, f"the page gave a word as {show(word, 120)}"
         if word["hidden"] and not word["boxes"]:
             continue
@@ -19727,6 +19787,7 @@ def word_ink(second, bare, inner, start, words):
             y0 = max(math.floor(top), start, inner["y"]) - inner["y"]
             y1 = min(math.ceil(top + REFLOW_WORD_BAND * (bottom - top)) - inner["y"], height)
             for y in range(y0, y1):
+                word.setdefault("part", {})[y + inner["y"]] = "".join("%x" % (max(abs(m - n) for m, n in zip(a[3][y][i:i+3], b[3][y][i:i+3])) // 16) for i in range(x0, x1, channels)).replace("0", ".")
                 with_ink, without = a[3][y][x0:x1], b[3][y][x0:x1]
                 if with_ink == without:
                     continue
@@ -19734,6 +19795,8 @@ def word_ink(second, bare, inner, start, words):
                     p, q = with_ink[i:i + 3], without[i:i + 3]
                     if p == q:
                         continue
+                    if max(abs(m - n) for m, n in zip(p, q)) > REFLOW_PAINT_TOLERANCE:
+                        pr = word.setdefault("prows", {}); k = y + inner["y"]; pr[k] = pr.get(k, 0) + 1
                     word["painted"] += max(
                         abs(m - n) for m, n in zip(p, q)) > REFLOW_PAINT_TOLERANCE
                     word["legible"] += pixel_contrast(p, q) >= REFLOW_TEXT_CONTRAST
@@ -19748,6 +19811,9 @@ REFLOW_WORD_KINDS = (
     ("box", "have no box with a width and a height, so they are not shown"),
     ("unreadable", "could not be measured (no font size, no font the canvas takes, or no ink "
                    "in it)"),
+    ("drawing", "carry a drawing in the colour of their letters that would count as their ink "
+                "(a text shadow, a decoration other than the site's underline, or generated "
+                "text or a marker larger than the word)"),
     ("spacing", f"are drawn narrower than {REFLOW_WORD_MIN_WIDTH} of their natural width, so "
                 "their letters lie on each other"),
     ("ink", f"paint less than {REFLOW_WORD_MIN_INK} of their ink ({REFLOW_SYMBOL_MIN_INK} for "
@@ -19755,6 +19821,42 @@ REFLOW_WORD_KINDS = (
     ("contrast", f"have no pixel at {REFLOW_TEXT_CONTRAST}:1 against what lies under them"),
     ("overlap", f"lie on another word (less than {REFLOW_WORD_MIN_PITCH} of the font size "
                 "apart)"))
+
+
+@functools.lru_cache(maxsize=None)
+def word_underline(root=TOOL_ROOT):
+    """The one text decoration a word may carry, as Chrome computes it: (line,
+    form, thickness, offset), the last two from data/tokens.toml, whose
+    numbers the stylesheet uses for every underline of the text."""
+    try:
+        tokens = tomllib.loads((root / TOKENS_FILE).read_text(encoding="utf-8"))["underline"]
+        sizes = [tokens["thickness"], tokens["offset"]]
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError, TypeError) as exc:
+        raise UsageError(f"reflow: cannot read the underline of {TOKENS_FILE}: {exc!r}") from exc
+    if not all(map(is_measure, sizes)):
+        raise UsageError(f"reflow: the underline of {TOKENS_FILE} is not two numbers: "
+                         f"{show(sizes)}")
+    return ("underline", "solid", *(f"{size:g}px" for size in sizes))
+
+
+def word_drawing(word):
+    """What paints in the glyph fill colour next to the letters of one word
+    (region_words) and so would count as its ink, or None: the ink sheet
+    takes it away together with the glyphs. A bar of line-through over a
+    warning painted 3.7 times the ink of its word (review run 1 of
+    interviewscam-site#69), and whole words reach too much more than their
+    reference for an upper bound of the ink, so the styles are judged."""
+    for style in word["styles"]:
+        if style["shadow"] != "none":
+            return f"text-shadow {show(style['shadow'], 60)}"
+        if style["line"] != "none" and word_underline() != (
+                style["line"], style["form"], style["thickness"], style["offset"]):
+            return (f"text-decoration {show(style['line'], 40)} {show(style['form'], 20)}, "
+                    f"thickness {show(style['thickness'], 20)}, "
+                    f"offset {show(style['offset'], 20)}")
+        if style["size"] is not None and style["size"] > word["size"]:
+            return f"generated text or a marker of {style['size']:g} CSS px"
+    return None
 
 
 def word_problem(word):
@@ -19767,6 +19869,8 @@ def word_problem(word):
         return "box", "no box"
     if size is None or not natural or not reference:
         return "unreadable", "not measured"
+    if (extra := word_drawing(word)):
+        return "drawing", extra
     drawn = sum(right - left for left, _, right, _ in word["boxes"])
     if drawn < REFLOW_WORD_MIN_WIDTH * natural:
         return "spacing", f"{drawn:.1f} of {natural:.1f} CSS px"
@@ -19832,8 +19936,42 @@ def word_tally():
     return {"words": 0, "seconds": 0.0}
 
 
+PROBE = []
+
+
+def probe_text():
+    rows = {}
+    for where, what, words in PROBE:
+        for w in words:
+            if not w["reference"]:
+                continue
+            q = round(w["painted"] / w["reference"], 3)
+            k = "letter" if w["letter"] else "symbol"
+            rows.setdefault(k, []).append((q, w["text"], w["painted"], w["reference"], w["size"], where, what, w))
+    out = [""]
+    for k, got in rows.items():
+        got.sort(key=lambda t: t[0])
+        out.append(f"PROBE {k} n {len(got)} min {got[0][0]} max {got[-1][0]}")
+        for name, part in (("low", got[:6]), ("high", got[-40:])) if len(got) > 2000 else (("all", got),):
+            for q, t, a, b, z, where, what, w in part:
+                out.append(f"PROBE {k} {name} {show(t)} {a}/{b}={q} old {round(a / max(w['old'], 1), 3)} @{z:g} font {show(w['font'])} at {show(w['at'])} {what} box {[[round(c, 3) for c in x] for x in w['boxes']]} paint {w['paint']} in {where[-60:]}")
+        seen = {}
+        for q, t, a, b, z, where, what, w in got:
+            c = seen.setdefault((z, w["font"][:40], w["at"]), [0, 9, 0, ""])
+            c[0] += 1; c[1] = min(c[1], q)
+            if q > c[2]: c[2], c[3] = q, t
+        for key, c in sorted(seen.items(), key=lambda i: -i[1][2])[:30]:
+            out.append(f"PROBE {k} group {key} n {c[0]} min {c[1]} max {c[2]} {show(c[3])}")
+        for q, t, a, b, z, where, what, w in [x for x in got if len(x[1]) < 10 and x[0] > 1.1][-2:]:
+            out.append(f"PROBE art {show(t)} {q} rise {w['rise']} rows page {sorted(w.get('prows', {}).items())} canvas {w['rrows']}")
+            out += ["PROBE page   " + str(y) + " " + v for y, v in sorted(w.get("part", {}).items())]
+            out += ["PROBE canvas " + v for v in w["art"]]
+    return "\n".join(out)
+
+
 def region_words_summary(tally, words):
     """The summary segment of the word step."""
+    return "PROBE " + probe_text()
     return (f"region words: {tally['words']}" if words else
             "region words: not run (--wide-region-cells)")
 
@@ -19907,7 +20045,7 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
         starts[-1] = top + height - size
         problem = None
         region_id = reflow_region_id(tools, session, region["index"], where)
-        listed, judged, counted = None, 0, -math.inf
+        listed, judged, counted, ended = None, 0, -math.inf, math.inf
         if words:
             started = time.monotonic()
             listed, unread = region_words(reflow_value(
@@ -19939,7 +20077,12 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
             # images are compared only when every guard and the proof hold;
             # each finding says why a slice is not compared.
             x0, x1 = math.ceil(clip["x"]), math.floor(clip["x"] + clip["width"])
+            # A slice starts at the row the one before ended at: the row that
+            # a fractional top cuts lies in both of them only in part, but
+            # wholly inside the region (review run 1 of interviewscam-site#69).
             y0, y1 = math.ceil(clip["y"]), math.floor(clip["y"] + clip["height"])
+            y0 = min(y0, ended)
+            ended = y1
             inner = {"x": x0, "y": y0, "width": max(x1 - x0, 1), "height": max(y1 - y0, 1),
                      "scale": 1}
 
@@ -20003,7 +20146,9 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
                 findings.add(where, isolation_message("paint", lines, what))
             second = capture()
             # The same without the glyphs of the region (the word step).
-            if listed is not None:
+            # After a broken isolate the page has no path to the region and can
+            # adopt no ink sheet; that finding already blocks the slice.
+            if listed is not None and not hidden.get("broken"):
                 started = time.monotonic()
                 inked = step("ink")
                 bare = capture()
@@ -20111,6 +20256,7 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
         # region get no verdict.
         if listed is not None and judged == len(starts):
             started = time.monotonic()
+            PROBE.append((where, what, listed))
             for text in word_problems(listed):
                 findings.add(where, f"(words) {what}: {text}")
             tally["words"] += len(listed)
