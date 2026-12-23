@@ -19599,13 +19599,13 @@ REFLOW_WORDS_SCRIPT = r"""
     var dx = box ? box[0] - Math.floor(box[0]) : 0, dy = box ? box[1] - Math.floor(box[1]) : 0;
     var key = [font, text, dx, dy].join("\n"), none = "1px monospace";
     if (known.has(key)) return known.get(key);
-    var out = [null, null];
+    var out = [null, null, [], [], 0];
     pen.font = none;
     pen.font = font;
     if (font && pen.font !== none) {
       var m = pen.measureText(text), rise = Math.round(m.fontBoundingBoxAscent);
       var w = Math.ceil(dx + m.width), h = rise + Math.round(m.fontBoundingBoxDescent);
-      out = [m.width, 0];
+      out = [m.width, 0, [], [], rise];
       if (w > 0 && h > 0) {
         canvas.width = w;
         canvas.height = Math.ceil(dy + h * %(band)s);
@@ -19615,8 +19615,10 @@ REFLOW_WORDS_SCRIPT = r"""
         pen.font = font;
         pen.fillText(text, dx, dy + rise);
         var px = pen.getImageData(0, 0, w, canvas.height).data;
-        for (var i = 0; i < px.length; i += 4)
-          if (Math.min(px[i], px[i + 1], px[i + 2]) < %(white)d) out[1]++;
+        for (var i = 0; i < px.length; i += 4) {
+          var hexd = (15 - Math.floor(px[i] / 17)).toString(16), yy = Math.floor(i / 4 / w);
+          out[3][yy] = (out[3][yy] || '') + (hexd === '0' ? '.' : hexd);
+          if (Math.min(px[i], px[i + 1], px[i + 2]) < %(white)d) { out[1]++; out[2][yy] = (out[2][yy] || 0) + 1; } }
       }
     }
     known.set(key, out);
@@ -19648,6 +19650,15 @@ REFLOW_WORDS_SCRIPT = r"""
       drawn(e).forEach(function (set) { sets.set(JSON.stringify(set), set); });
     return Array.from(sets.values());
   }
+  function oldref(font, text) {
+    var c = document.createElement("canvas"), q = c.getContext("2d", {willReadFrequently: true});
+    q.font = font; var m = q.measureText(text), rise = Math.round(m.fontBoundingBoxAscent), n = 0;
+    c.width = Math.ceil(m.width); c.height = Math.ceil((rise + Math.round(m.fontBoundingBoxDescent)) * 0.75);
+    q.fillStyle = "#ffffff"; q.fillRect(0, 0, c.width, c.height); q.fillStyle = "#000000"; q.font = font;
+    q.fillText(text, 0, rise); var d = q.getImageData(0, 0, c.width, c.height).data;
+    for (var i = 0; i < d.length; i += 4) if (Math.min(d[i], d[i + 1], d[i + 2]) < 247) n++;
+    return n;
+  }
   var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), words = [];
   for (var item = walker.nextNode(); item; item = walker.nextNode()) {
     if (!/\S/.test(item.data)) continue;
@@ -19667,7 +19678,8 @@ REFLOW_WORDS_SCRIPT = r"""
       words.push({
         text: found[0], letter: /[\p{L}\p{N}]/u.test(found[0]),
         size: parseFloat(style.fontSize), natural: ink[0], reference: ink[1],
-        hidden: hidden, styles: around,
+        hidden: hidden, styles: around, old: oldref(style.font, found[0]), font: style.font, rrows: ink[2], art: ink[3], rise: ink[4], at: parent.localName + '.' + parent.className,
+        paint: [style.textDecorationLine, style.webkitFontSmoothing, style.textRendering, style.fontKerning, style.letterSpacing],
         boxes: boxes});
     }
   }
@@ -19811,6 +19823,7 @@ def word_ink(second, bare, inner, start, words):
             y0 = max(math.floor(top), start, inner["y"]) - inner["y"]
             y1 = min(math.ceil(top + REFLOW_WORD_BAND * (bottom - top)) - inner["y"], height)
             for y in range(y0, y1):
+                word.setdefault("part", {})[y + inner["y"]] = "".join("%x" % (max(abs(m - n) for m, n in zip(a[3][y][i:i+3], b[3][y][i:i+3])) // 16) for i in range(x0, x1, channels)).replace("0", ".")
                 with_ink, without = a[3][y][x0:x1], b[3][y][x0:x1]
                 if with_ink == without:
                     continue
@@ -19818,6 +19831,8 @@ def word_ink(second, bare, inner, start, words):
                     p, q = with_ink[i:i + 3], without[i:i + 3]
                     if p == q:
                         continue
+                    if max(abs(m - n) for m, n in zip(p, q)) > REFLOW_PAINT_TOLERANCE:
+                        pr = word.setdefault("prows", {}); k = y + inner["y"]; pr[k] = pr.get(k, 0) + 1
                     word["painted"] += max(
                         abs(m - n) for m, n in zip(p, q)) > REFLOW_PAINT_TOLERANCE
                     word["legible"] += pixel_contrast(p, q) >= REFLOW_TEXT_CONTRAST
@@ -19958,8 +19973,42 @@ def word_tally():
     return {"words": 0, "seconds": 0.0}
 
 
+PROBE = []
+
+
+def probe_text():
+    rows = {}
+    for where, what, words in PROBE:
+        for w in words:
+            if not w["reference"]:
+                continue
+            q = round(w["painted"] / w["reference"], 3)
+            k = "letter" if w["letter"] else "symbol"
+            rows.setdefault(k, []).append((q, w["text"], w["painted"], w["reference"], w["size"], where, what, w))
+    out = [""]
+    for k, got in rows.items():
+        got.sort(key=lambda t: t[0])
+        out.append(f"PROBE {k} n {len(got)} min {got[0][0]} max {got[-1][0]}")
+        for name, part in (("low", got[:6]), ("high", got[-40:])) if len(got) > 2000 else (("all", got),):
+            for q, t, a, b, z, where, what, w in part:
+                out.append(f"PROBE {k} {name} {show(t)} {a}/{b}={q} old {round(a / max(w['old'], 1), 3)} @{z:g} font {show(w['font'])} at {show(w['at'])} {what} box {[[round(c, 3) for c in x] for x in w['boxes']]} paint {w['paint']} in {where[-60:]}")
+        seen = {}
+        for q, t, a, b, z, where, what, w in got:
+            c = seen.setdefault((z, w["font"][:40], w["at"]), [0, 9, 0, ""])
+            c[0] += 1; c[1] = min(c[1], q)
+            if q > c[2]: c[2], c[3] = q, t
+        for key, c in sorted(seen.items(), key=lambda i: -i[1][2])[:30]:
+            out.append(f"PROBE {k} group {key} n {c[0]} min {c[1]} max {c[2]} {show(c[3])}")
+        for q, t, a, b, z, where, what, w in [x for x in got if len(x[1]) < 10 and x[0] > 1.1][-2:]:
+            out.append(f"PROBE art {show(t)} {q} rise {w['rise']} rows page {sorted(w.get('prows', {}).items())} canvas {w['rrows']}")
+            out += ["PROBE page   " + str(y) + " " + v for y, v in sorted(w.get("part", {}).items())]
+            out += ["PROBE canvas " + v for v in w["art"]]
+    return "\n".join(out)
+
+
 def region_words_summary(tally, words):
     """The summary segment of the word step."""
+    return "PROBE " + probe_text()
     return (f"region words: {tally['words']}" if words else
             "region words: not run (--wide-region-cells)")
 
@@ -20244,6 +20293,7 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
         # region get no verdict.
         if listed is not None and judged == len(starts):
             started = time.monotonic()
+            PROBE.append((where, what, listed))
             for text in word_problems(listed):
                 findings.add(where, f"(words) {what}: {text}")
             tally["words"] += len(listed)
