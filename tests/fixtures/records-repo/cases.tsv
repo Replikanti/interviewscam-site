@@ -7,7 +7,9 @@
 # checkout of its own whose template replace is removed, or has one byte
 # appended), @nested (find: run on that subdirectory), @records (find: the
 # number of records the repo holds after the edit, both sections together,
-# replace: the section the added ones go to).
+# replace: the section the added ones go to), @dir (find: a file, which
+# becomes a directory that holds the file replace; + cannot do that, its
+# parent would be a file).
 # find: + creates the file with replace as its content, * deletes it, =
 # replaces its whole content with replace; otherwise it must occur exactly
 # once in the file. \n is a newline, {U+XXXX} the code point XXXX (hex);
@@ -32,6 +34,14 @@ layout/top-docs	docs/SPEC.md	+	# SPEC\n	"docs" is not a member
 layout/top-unknown-file	notes.txt	+	notes\n	"notes.txt" is not a member
 layout/top-case-variant	Content/reports/x.md	+	+++\ndate = 2026-11-01\n+++\nA page.\n	"Content" is not a member
 layout/top-symlinked-entry	@symlink	linked.md	README.md	a symlink (linked.md)
+layout/agents-dir	@dir	AGENTS.md	x.md	AGENTS.md must be a file at the top level
+layout/claude-dir	@dir	CLAUDE.md	x.md	CLAUDE.md must be a file at the top level
+layout/readme-dir	@dir	README.md	x.md	README.md must be a file at the top level
+layout/gitignore-dir	@dir	.gitignore	x.md	.gitignore must be a file at the top level
+layout/agents-lower-case	agents.md	+	# Rules\n	"agents.md" is not a member
+layout/agents-override	AGENTS.override.md	+	# Rules\n	"AGENTS.override.md" is not a member
+layout/agents-symlink	@symlink	AGENTS.md	CLAUDE.md	a symlink (AGENTS.md)
+layout/agents-absent	AGENTS.md	*		PASS records-repo checked: 10 files
 layout/content-top-page	content/about.md	+	+++\ndate = 2026-11-01\n+++\nA page.\n	a page directly in content/
 layout/content-other-section	content/drafts/x.md	+	+++\ndate = 2026-11-01\n+++\nA page.\n	"drafts" is not a record section
 layout/content-section-case	content/Reports/x.md	+	+++\ndate = 2026-11-01\n+++\nA page.\n	"Reports" is not a record section

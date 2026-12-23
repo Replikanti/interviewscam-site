@@ -61,8 +61,14 @@ FIXTURE_COPY=(hugo.toml layouts assets data static i18n archetypes)
 FIXTURE_CONTENT=(content)
 FIXTURE_RECORD_SECTIONS=(reports campaigns)
 FIXTURE_SKIP=(.git .github .gitignore .hugo_build.lock .tools .fixture-site
-  .records-site public public-fixtures resources worktrees CLAUDE.md README.md
-  docs lychee.toml schema tests tools worker)
+  .records-site public public-fixtures resources worktrees AGENTS.md CLAUDE.md
+  README.md docs lychee.toml schema tests tools worker)
+# The size limits of the instruction files in bytes (ADR-0002 part 9 and
+# Numbers): AGENTS.md, which an agent gets on every request, and each file
+# of docs/agents/, which it reads whole when a task needs it. Over a limit
+# an agent gets part of the file without a word.
+INSTRUCTIONS_ENTRY_MAX=16384
+INSTRUCTIONS_DOC_MAX=32768
 # Records mode (ADR-0007 part 5): the assembled source tree of the
 # production build on the records of DIR. Like .fixture-site/ it is
 # git-ignored and rebuilt on every run; the build goes into public/, so the
@@ -554,6 +560,123 @@ step_reflow() {
 step_links() { links_check "$CHECK_ROOT/public" "$EXTERNAL"; }
 
 step_links_fixtures() { links_check "$FIXTURE_PUBLIC"; }
+
+# instructions_unquoted <file>: the Markdown file with every code span
+# replaced by a space, its line breaks kept, so the line numbers hold. As in
+# CommonMark a run of n backticks is closed by the next run of exactly n in
+# the same block, across a line break too; without one it is plain text, and
+# an escaped backtick opens nothing. A block ends at a blank line, at a
+# fence line, before a list item, a heading or a table row that starts with
+# a pipe, and after a heading. The text inside a fence is read like any
+# other.
+instructions_unquoted() {
+  # shellcheck disable=SC2016 # an awk program
+  LC_ALL=C awk '
+    function ticks(p,   q) {
+      for (q = p; substr(buf, q, 1) == "`"; q++) { }
+      return q - p
+    }
+    function flush(   i, j, k, n, c, run, span) {
+      n = length(buf)
+      for (i = 1; i <= n; ) {
+        c = substr(buf, i, 1)
+        if (c == "\\") { printf "%s", substr(buf, i, 2); i += 2; continue }
+        if (c != "`") { printf "%s", c; i++; continue }
+        run = ticks(i)
+        for (j = i + run; j <= n; j += (k ? k : 1)) {
+          k = ticks(j)
+          if (k == run) break
+        }
+        if (j > n) { printf "%s", substr(buf, i, run); i += run; continue }
+        span = substr(buf, i, j + run - i)
+        gsub(/[^\n]+/, " ", span)
+        printf "%s", span
+        i = j + run
+      }
+      buf = ""
+    }
+    /^[ \t\r>]*$/ || /^[ \t>]*(````*[^`]*|~~~.*)$/ { flush(); print; next }
+    { heading = ($0 ~ /^[ \t>]*#+[ \t]/) }
+    heading || /^[ \t>]*([-*+]|[0-9]+[.)])[ \t]/ || /^[ \t>]*[|]/ { flush() }
+    { buf = buf $0 "\n" }
+    heading { flush() }
+    END { flush() }
+  ' "$1"
+}
+
+# instructions_check <root>: the instruction files keep the layout an agent
+# loads whole (ADR-0002 part 9). AGENTS.md is a regular file within
+# INSTRUCTIONS_ENTRY_MAX bytes; CLAUDE.md is the one line @AGENTS.md;
+# docs/agents/ holds only regular *.md files, each within
+# INSTRUCTIONS_DOC_MAX bytes, and AGENTS.md names exactly those as
+# docs/agents/<name>.md; and AGENTS.md has no at-sign path outside
+# backticks (instructions_unquoted), because Claude Code loads such a file
+# into every request; a fenced block counts as outside. Prints
+# one FAIL line per finding, or the counts. It holds drift by a session that
+# means well, not a hostile edit, which is what the review is for. No step
+# runs it yet: the files move in the next PR of Replikanti/interviewscam#96.
+instructions_check() {
+  local root="$1" rc=0 entry_size=0 size n=0 readable="" map="" entry name line restore
+  instructions_fail() {
+    echo "FAIL: instruction files: $1 (ADR-0002 part 9)" >&2
+    rc=1
+  }
+  if [[ -L "$root/AGENTS.md" ]]; then
+    instructions_fail "AGENTS.md is a symlink"
+  elif [[ ! -f "$root/AGENTS.md" ]]; then
+    instructions_fail "AGENTS.md is missing or not a regular file"
+  elif [[ ! -s "$root/AGENTS.md" ]]; then
+    instructions_fail "AGENTS.md is empty"
+  else
+    readable=1
+    # The files of docs/agents/ it names, one path a line.
+    map="$(LC_ALL=C grep -aoE 'docs/agents/[[:alnum:]._-]+\.md' "$root/AGENTS.md" | sort -u)"
+    entry_size="$(wc -c <"$root/AGENTS.md")"
+    if [[ "$entry_size" -gt $INSTRUCTIONS_ENTRY_MAX ]]; then
+      instructions_fail "AGENTS.md has $entry_size bytes, over the limit of $INSTRUCTIONS_ENTRY_MAX; move what not every task needs into docs/agents/"
+    fi
+    while IFS= read -r line; do
+      instructions_fail "AGENTS.md:${line%%:*}: an at-sign path outside backticks: '${line#*:}'; Claude Code loads that file into every request, so put the path in backticks"
+    done < <(instructions_unquoted "$root/AGENTS.md" \
+      | LC_ALL=C grep -anE '(^|[^[:alnum:]_`.@/-])@[[:alnum:]_~./-]')
+  fi
+  if [[ -L "$root/CLAUDE.md" ]]; then
+    instructions_fail "CLAUDE.md is a symlink"
+  elif [[ ! -f "$root/CLAUDE.md" ]]; then
+    instructions_fail "CLAUDE.md is missing or not a regular file"
+  elif ! cmp -s "$root/CLAUDE.md" <(printf '@AGENTS.md\n'); then
+    instructions_fail "CLAUDE.md is not exactly the line @AGENTS.md; the rules go into AGENTS.md or docs/agents/"
+  fi
+  if [[ -L "$root/docs/agents" || ! -d "$root/docs/agents" ]]; then
+    instructions_fail "docs/agents/ is missing or not a directory"
+  else
+    restore="$(shopt -p dotglob nullglob)"
+    shopt -s dotglob nullglob
+    for entry in "$root/docs/agents"/*; do
+      name="${entry##*/}"
+      n=$((n + 1))
+      if [[ -L "$entry" || ! -f "$entry" || "$name" != *.md ]]; then
+        instructions_fail "docs/agents/$name is not a regular *.md file"
+        continue
+      fi
+      size="$(wc -c <"$entry")"
+      if [[ "$size" -gt $INSTRUCTIONS_DOC_MAX ]]; then
+        instructions_fail "docs/agents/$name has $size bytes, over the limit of $INSTRUCTIONS_DOC_MAX; split it by topic and name both files in AGENTS.md"
+      fi
+      if [[ -n "$readable" && $'\n'"$map"$'\n' != *$'\n'"docs/agents/$name"$'\n'* ]]; then
+        instructions_fail "AGENTS.md does not name docs/agents/$name, so no agent finds it"
+      fi
+    done
+    eval "$restore"
+    [[ $n -eq 0 ]] && instructions_fail "docs/agents/ is empty"
+  fi
+  while IFS= read -r line; do
+    [[ -z "$line" || -e "$root/$line" ]] && continue
+    instructions_fail "AGENTS.md names $line, which does not exist"
+  done <<<"$map"
+  [[ $rc -eq 0 ]] && echo "instruction files: AGENTS.md $entry_size of $INSTRUCTIONS_ENTRY_MAX bytes, $n files in docs/agents/"
+  return $rc
+}
 
 step_selftest() { bash "$CHECK_ROOT/tools/selftest.sh"; }
 
