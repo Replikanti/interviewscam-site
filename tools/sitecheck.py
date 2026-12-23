@@ -18241,9 +18241,10 @@ REFLOW_WIDE_REGION_CELLS = tuple(c for c in REFLOW_REGION_CELLS[1:] if c[:2] == 
 # (chip, CSS px); the smallest share of its natural width a word may be drawn
 # in; the smallest share of the ink the same word has on a canvas, for a word
 # with a letter or digit and for punctuation alone (a full stop can have 3
-# pixels, so one of them is a large share); the smallest distance of two words one above
-# the other, in font sizes; and the part of a word's box, from its top, whose
-# ink counts: the underline takes the glyph fill colour and lies below it.
+# pixels, so one of them is a large share); the smallest distance of two words
+# one above the other, in font sizes; and the part of a word's box, from its
+# top, whose ink counts: the underline takes the glyph fill colour and lies
+# below it.
 REFLOW_WORD_MIN_FONT = 13
 REFLOW_WORD_MIN_WIDTH = 0.9
 REFLOW_WORD_MIN_INK = 0.73
@@ -20009,8 +20010,9 @@ def word_drawing(word):
     (region_words) and so would count as its ink, or None: the ink sheet
     takes it away together with the glyphs. A bar of line-through over a
     warning painted 3.7 times the ink of its word (review run 1 of
-    interviewscam-site#69), and whole words reach too much more than their
-    reference for an upper bound of the ink, so the styles are judged."""
+    interviewscam-site#69). The styles are judged and not an upper bound of
+    the ink, because a drawing can stand in for letters that are gone, and
+    then the sum is an ordinary one."""
     for style in word["styles"]:
         if style["shadow"] != "none":
             return f"text-shadow {show(style['shadow'], 60)}"
