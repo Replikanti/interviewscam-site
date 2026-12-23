@@ -129,7 +129,7 @@ class Constants(unittest.TestCase):
                 rows = [cell for cell in cells if f"`{name}`" in cell]
                 self.assertEqual(len(rows), 1, f"{name}: {len(rows)} Numbers rows name it")
                 self.assertRegex(rows[0], rf"(?<![\d.,]){re.escape(text)}(?![\d,]|\.\d)")
-        self.assertEqual(sitecheck.region_png_rows.cache_parameters()["maxsize"], 8)
+        self.assertEqual(sitecheck.region_png_rows.cache_parameters()["maxsize"], 9)
 
     def test_wide_region_cells_are_the_wide_viewport_in_both_states(self):
         # Records mode's cells (Replikanti/interviewscam#82): the wide end of
@@ -449,7 +449,7 @@ class Sections(unittest.TestCase):
                 calls.append(("section", found.group(1).strip('"')))
                 return {"result": {"value": {}}}
 
-        def hits(tools, session, findings, where, revealed=None):
+        def hits(tools, session, findings, where, revealed=None, words=True, tally=None):
             calls.append(("hits", where, revealed))
             return 2 if revealed is None else 1
 

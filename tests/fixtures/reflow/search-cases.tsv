@@ -228,3 +228,6 @@ a-z-reply-not-ok-hands-over	search.js	fetch(action)	fetch(action).then(function 
 alias-space-before-subdomain	feed.json	"aliases":[],"artifacts":{"domains":["call[.]meetfix[.]example"]	"aliases":["Mail from jobs[.]abused-hiring[.]example"],"artifacts":{"domains":["call[.]meetfix[.]example"]	PASS
 domain-suffix-without-dot	feed.json	"domains":["meetfix[.]example"]	"domains":["meetfix[.]example","notabused-hiring[.]example"]	PASS
 astral-cut-below-partial-min	feed.json	"aliases":[],"artifacts":{"domains":["call[.]meetfix[.]example"]	"aliases":["\ud840\udc00[.]x"],"artifacts":{"domains":["call[.]meetfix[.]example"]	PASS		feed.json	"domains":["meetfix[.]example"]	"domains":["meetfix[.]example","\ud840\udc00[.]example"]
+# The word step (Replikanti/interviewscam#81) on a revealed section: the
+# entries of the answer without a size.
+words-result-entry	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}#search-answer .index-list a{font-size:0}	(words) a revealed result section
