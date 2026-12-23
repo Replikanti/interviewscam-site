@@ -19436,8 +19436,10 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
   // what lies below it (Replikanti/interviewscam#58). "ink", between the
   // second capture and the blank ones (Replikanti/interviewscam#81), adopts
   // the ink probe of case (7) (REFLOW_INK_PROBE) for the region and all in
-  // it, for a capture without its glyphs (word_ink). "unisolate", after the
-  // last capture, reads the box and the animations again, restores the
+  // it, for a capture without its glyphs (word_ink). The first blank step
+  // drops that sheet: a part no hiding reaches, such as a placeholder set
+  // visible, would be transparent under it. "unisolate", after the last
+  // capture, reads the box and the animations again, restores the
   // original adoptedStyleSheets and puts the focus back on the element
   // focused at "freeze" (kept or blurred), and returns whether both are
   // back, with the focus compared in every case. These three steps also
@@ -19499,17 +19501,19 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
                     "text-shadow:none!important;-webkit-text-fill-color:transparent!important}");
     document.adoptedStyleSheets =
       Array.prototype.slice.call(document.adoptedStyleSheets).concat([ink]);
+    window.__iscProbe = ink;
     extra = {rules: ink.cssRules.length};
   } else if (el && mode === "blank") {
     // saved holds the forced canvas of this blank capture, a colour of
     // REFLOW_BLANK_CANVAS or REFLOW_BLANK_PATTERN_CSS. The sheet of the
-    // previous blank capture is replaced, not stacked.
+    // previous blank capture is replaced, not stacked, and the ink sheet
+    // goes with the first.
     var all = new CSSStyleSheet();
     all.replaceSync("*{visibility:hidden!important}:root{background:" + saved +
                     "!important}");
-    var prior = window.__iscBlank;
+    var prior = window.__iscBlank, inked = window.__iscProbe;
     document.adoptedStyleSheets = Array.prototype.filter.call(document.adoptedStyleSheets,
-      function (s) { return s !== prior; }).concat([all]);
+      function (s) { return s !== prior && s !== inked; }).concat([all]);
     window.__iscBlank = all;
     extra = {rules: all.cssRules.length};
   } else if (mode === "unisolate") {
@@ -19532,6 +19536,7 @@ REFLOW_REGION_PAINT_SCRIPT = r"""
     window.__iscSheets = null;
     window.__iscFocused = undefined;
     window.__iscBlank = null;
+    window.__iscProbe = null;
     window.__iscBox = undefined;
     window.__iscPath = undefined;
   }
