@@ -18095,14 +18095,14 @@ REFLOW_WIDE_REGION_CELLS = tuple(c for c in REFLOW_REGION_CELLS[1:] if c[:2] == 
 # word. The smallest size is the smallest `[type]` token of data/tokens.toml
 # (chip, CSS px); the smallest share of its natural width a word may be drawn
 # in; the smallest share of the ink the same word has on a canvas, for a word
-# with a letter or digit and for punctuation alone (a comma has 6 pixels, so
-# one of them is a large share); the smallest distance of two words one above
+# with a letter or digit and for punctuation alone (a full stop can have 3
+# pixels, so one of them is a large share); the smallest distance of two words one above
 # the other, in font sizes; and the part of a word's box, from its top, whose
 # ink counts: the underline takes the glyph fill colour and lies below it.
 REFLOW_WORD_MIN_FONT = 13
 REFLOW_WORD_MIN_WIDTH = 0.9
-REFLOW_WORD_MIN_INK = 0.79
-REFLOW_SYMBOL_MIN_INK = 0.25
+REFLOW_WORD_MIN_INK = 0.73
+REFLOW_SYMBOL_MIN_INK = 0.5
 REFLOW_WORD_MIN_PITCH = 0.8
 REFLOW_WORD_BAND = 0.75
 # The proof that a cell's state applied: the viewport and, per prelude,
@@ -19575,8 +19575,11 @@ REFLOW_REGION_PAINT_SCRIPT = REFLOW_REGION_PAINT_SCRIPT.replace(
 # region, its natural width in its font (measureText) and its reference ink:
 # the pixels of the glyph band (REFLOW_WORD_BAND) that the word in black on
 # white paints more than REFLOW_PAINT_TOLERANCE off the white. The reference
-# is drawn by the same browser in the same font, so no number of this check
-# depends on the runner's fonts; it is kept per font and word for the page.
+# is drawn by the same browser in the same font, on an opaque canvas, which
+# gets the page's subpixel smoothing, and from the fraction of a pixel the
+# word's first box starts at; it is kept per font, word and fraction for the
+# page. A transparent canvas at a whole pixel gave whole words up to twice
+# their reference (interviewscam-site#69).
 # The canvas is never put into the page. A computed font the canvas does not
 # take gives null for both, which word_problems reports. styles: what can
 # paint in the glyph fill colour next to the letters and so would count as
@@ -19590,25 +19593,26 @@ REFLOW_WORDS_SCRIPT = r"""
   if (!el) return {broken: "the region is not in the page's list"};
   var known = window.__iscInk = window.__iscInk || new Map();
   var canvas = document.createElement("canvas");
-  var pen = canvas.getContext("2d", {willReadFrequently: true});
-  function reference(font, text) {
-    var key = font + "\n" + text, none = "1px monospace";
+  var pen = canvas.getContext("2d", {willReadFrequently: true, alpha: false});
+  function reference(font, text, box) {
+    var dx = box ? box[0] - Math.floor(box[0]) : 0, dy = box ? box[1] - Math.floor(box[1]) : 0;
+    var key = [font, text, dx, dy].join("\n"), none = "1px monospace";
     if (known.has(key)) return known.get(key);
     var out = [null, null];
     pen.font = none;
     pen.font = font;
     if (font && pen.font !== none) {
       var m = pen.measureText(text), rise = Math.round(m.fontBoundingBoxAscent);
-      var w = Math.ceil(m.width), h = rise + Math.round(m.fontBoundingBoxDescent);
+      var w = Math.ceil(dx + m.width), h = rise + Math.round(m.fontBoundingBoxDescent);
       out = [m.width, 0];
       if (w > 0 && h > 0) {
         canvas.width = w;
-        canvas.height = Math.ceil(h * %(band)s);
+        canvas.height = Math.ceil(dy + h * %(band)s);
         pen.fillStyle = "#ffffff";
         pen.fillRect(0, 0, w, canvas.height);
         pen.fillStyle = "#000000";
         pen.font = font;
-        pen.fillText(text, 0, rise);
+        pen.fillText(text, dx, dy + rise);
         var px = pen.getImageData(0, 0, w, canvas.height).data;
         for (var i = 0; i < px.length; i += 4)
           if (Math.min(px[i], px[i + 1], px[i + 2]) < %(white)d) out[1]++;
