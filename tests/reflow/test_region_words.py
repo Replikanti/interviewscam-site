@@ -533,8 +533,10 @@ class Numbers(unittest.TestCase):
         for part in sheet.split(";"):
             self.assertIn(part, script)
         self.assertIn('ink.replaceSync(path + "," + path + " *{', script)
-        # The reference counts what word_ink counts: over the tolerance.
+        # The reference counts what word_ink counts: over the tolerance and
+        # in the same band of the box.
         words = sitecheck.REFLOW_WORDS_SCRIPT
+        self.assertIn(f"canvas.height = Math.ceil(h * {sitecheck.REFLOW_WORD_BAND});", words)
         self.assertIn(f"< {255 - sitecheck.REFLOW_PAINT_TOLERANCE}", words)
         self.assertNotIn("append", words)
 
