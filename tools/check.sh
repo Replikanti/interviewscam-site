@@ -613,8 +613,7 @@ instructions_unquoted() {
 # backticks (instructions_unquoted), because Claude Code loads such a file
 # into every request; a fenced block counts as outside. Prints
 # one FAIL line per finding, or the counts. It holds drift by a session that
-# means well, not a hostile edit, which is what the review is for. No step
-# runs it yet: the files move in the next PR of Replikanti/interviewscam#96.
+# means well, not a hostile edit, which is what the review is for.
 instructions_check() {
   local root="$1" rc=0 entry_size=0 size n=0 readable="" map="" entry name line restore
   instructions_fail() {
@@ -677,6 +676,8 @@ instructions_check() {
   [[ $rc -eq 0 ]] && echo "instruction files: AGENTS.md $entry_size of $INSTRUCTIONS_ENTRY_MAX bytes, $n files in docs/agents/"
   return $rc
 }
+
+step_instructions() { instructions_check "$CHECK_ROOT"; }
 
 step_selftest() { bash "$CHECK_ROOT/tools/selftest.sh"; }
 
@@ -859,6 +860,7 @@ check_records_main() {
   warm_chrome_start
   not_run_machinery shellcheck
   run_step "guard (repo rules)" step_guard
+  not_run_machinery "instruction files (sizes, map)"
   not_run_machinery "worker (intake Worker and deploy tool)"
   RECORDS_REPO_FAILED=""
   run_step "records repo (layout, workflows)" step_records_repo "$sha"
@@ -980,6 +982,7 @@ check_main() {
   esac
 
   run_step "guard (repo rules)" step_guard
+  run_step "instruction files (sizes, map)" step_instructions
   run_step "worker (intake Worker and deploy tool)" step_worker
   run_step "records (schema, defang)" step_records
   run_step "tokens (contrast, colour literals)" step_tokens
