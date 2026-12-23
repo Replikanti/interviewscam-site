@@ -100,7 +100,7 @@ The schemas describe the structure: types, `required`, `enum`, patterns and `add
 - A campaign link is an optional table (absent means unattributed), so it needs no condition.
 - What remains is cross-field or cross-record: references between records, date order, persona names in free text, `hide_name` only on persona records. JSON Schema cannot express cross-record references at all, so code is needed anyway.
 
-**Weak point:** validity lives in two places, the schema and the rules. The schema alone therefore under-describes a valid record. `CLAUDE.md` lists every rule, and each rule has a fail fixture.
+**Weak point:** validity lives in two places, the schema and the rules. The schema alone therefore under-describes a valid record. `docs/agents/record-rules.md` lists every rule, and each rule has a fail fixture.
 
 **Rejected:**
 
@@ -741,7 +741,7 @@ R1 to R3 are the M1 rules (body URLs, the live form of an artifact outside its f
 
 ## Consequences
 
-- Validity of a record lives in the schema and in rules R4 to R15. `CLAUDE.md` lists every rule, and each rule has a fail fixture. PR 2 rewrites about 60 existing fixture cases to the new schema, so each fails for its one defect only.
+- Validity of a record lives in the schema and in rules R4 to R15. `docs/agents/record-rules.md` lists every rule, and each rule has a fail fixture. PR 2 rewrites about 60 existing fixture cases to the new schema, so each fails for its one defect only.
 - Every name in record text with a dot is written defanged, and a moderator reads two kinds of weak point: odd-looking vendor names, and `[.]` carrying no ownership information. Methodology says so (PR 4).
 - The moderator declares every attacker-owned host in `artifacts.domains`, because R15 compares only that list. IPv6 literals in record text are not detected.
 - Each record costs more moderator work: a state and a "What was checked" list on every name.
