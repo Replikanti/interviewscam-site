@@ -31,7 +31,7 @@ FIXTURES="$SELFTEST_ROOT/tests/fixtures"
 # reflow-isolation/case-pin. A PR that adds or removes a case there updates
 # its count in the same diff; removing a module or a case is then an edit
 # under tools/ (a safety-net change), not a quiet deletion.
-REFLOW_ISOLATION_CASES=(test_cells:14 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:18 test_page_load:20 test_region_cells:58 test_search_stop:7 test_stacking:4 test_style:56)
+REFLOW_ISOLATION_CASES=(test_cells:15 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:22 test_page_load:20 test_region_cells:58 test_search_stop:7 test_stacking:4 test_style:56)
 # The version the synthetic Lighthouse reports in tests/fixtures/lighthouse/
 # carry. Fixed, not the pin, so a Lighthouse upgrade does not touch them.
 LIGHTHOUSE_FIXTURE_VERSION=13.6.0
@@ -4807,6 +4807,7 @@ import hashlib
 import importlib.util
 import io
 import itertools
+import json
 import os
 import re
 import statistics
@@ -4816,6 +4817,7 @@ import time
 import traceback
 import types
 import unicodedata
+import urllib.parse
 from pathlib import Path
 
 # From another working directory: the data path comes from sitecheck.py's
@@ -5859,6 +5861,155 @@ for cp in BLANKS:
     except Exception as exc:  # noqa: BLE001
         got = repr(exc)
     row(f"verdict-record-{cp:04x}", got == [1, 1, 1, 1, 2, 0], f"got {got!r}")
+# The verdict phrases written with look-alike letters (R14, render rule 5;
+# Replikanti/interviewscam#89): verdict_phrases also searches the confusables
+# skeleton (verdict_look_fold). verdict-lookalike-table: for each phrase and
+# each of its letters, every source of the pinned table that the stroke
+# skeleton folds to that letter, for "i" also to "l", for both also to a
+# stroke, no category left out; at least 4,732 texts (Python 3.11's Unicode
+# database; 4,798 on 3.12.3), so the row cannot pass empty.
+# verdict-lookalike-forms: literal texts, found and not found; the ones after
+# "plain reading" are found by the plain fold only, the ones after "either
+# reading" hold a letter only the plain fold reads (U+02E2) next to one only
+# the skeleton reads. Under "scam company" the plain fold finds another
+# phrase of the same text, so the look-alike reading runs always, not only
+# when the plain one finds nothing; the plural and the phrase after 3,000
+# characters hold the open right edge and the whole text (QA round 1).
+try:
+    vp, strokes = sc.verdict_phrases, (sc.STROKE, sc.STROKE_CJK)
+    folds = {chr(cp): sc._skeleton(chr(cp), False, True, stroke=True) for cp in sc.confusable_tables()[0]}
+    texts = [(p, i, s) for p in PHRASES for i, c in enumerate(p) if c != " "
+             for want in ((sc._skeleton(c, False, True), *("l" if c == "i" else ""), *(strokes if c in "il" else ())),)
+             for s, fold in folds.items() if fold in want]
+    got = (len(texts) >= 4732, [f"{p!r} {i} U+{ord(s):04X}" for p, i, s in texts
+                                if p not in vp("This " + p[:i] + s + p[i + 1:])][:20])
+    detail = f"{len(texts)} texts"
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = detail = repr(exc)
+row("verdict-lookalike-table", got == (True, []), f"{detail}, got (enough texts, missed) {got!r}")
+FOUND = {
+    "is a scam": ("is a \u0455cam", "is a sc\u0430m", "ls a scam", "\u4e28s a scam", "1s a sc\u0430m", "is a scarn",
+                  # plain reading
+                  "x\x7fis a scam", "x\u20d2is a scam", "\u00d7is a scam", "x \ue002is a scam"),
+    "verified scam": ("v\u0435rified scam", "verified \u0455cam", "verified sc\u0430m", "VERlFIED SCAM", "VER\u0406FIED SCAM",
+                      "VERIFl\u0415D SCAM", "ver1f1ed scam", "|v\u0435rified scam|", "v\u0435rified\u3164scam",
+                      "v\u0435r\u2800ified scam", "v\u0435rified \u2800 scam", "ve\u0301rified sc\u0430m",
+                      "\uff56\uff45\uff52\uff49\uff46\uff49\uff45\uff44 \uff53\uff43\u0430\uff4d",
+                      "ver\u07d3\u07caied scam", "ver\u07d31ied scam", "v\u0435r\u200bified scam", "v\u0435rified\n  scam",
+                      "verified sc\u0430ms", "x " * 1500 + "v\u0435rified scam",
+                      # a stroke that is no cased letter leaves the edge open
+                      "\u2223v\u0435rified scam", "\u01c0v\u0435rified scam", "\u4e28v\u0435rified scam",
+                      # either reading
+                      "verified \u02e2c\u0430m", "v\u0435\u24c7ified s\u24b8am"),
+    "confirmed scam": ("c0nf1rmed scam", "c\u043enfirmed scam", "confirrned scam"),
+    "scam company": ("scarn cornpany", "\u0455cam comp\u0430ny", "is a scam and a sc\u0430m company", "AI sc\u0430m company",
+                     "scam c\u00bamp\u0430ny"),
+    "fraudulent company": ("frauduIent company", "fraudu1ent company", "fraudu\u4e28ent company", "fr\u0430udulent company", "fr\u0430udu\u24dbent company", "\u017fr\u0430udulent company"),
+}
+UNFOUND = ("", " ", "\u3164", "\x7f", "xv\u0435rified scam", "this\u0430 scam", "v\u0435rifiedscam", "v\u0435rified\x7fscam",
+           "v\u0435rified\u200bscam", "v\u0435rified\u20d2scam", "verified\u20d2scam", "v\u0435rified-scam",
+           "ver\u07ca\u07d3ied scam", "v\u0435rified\ue004scam", "ver\ue002fied scam", "ver\ue003fied scam",
+           "is it a company", "this is a scan", "a confirmed company",
+           # a cased letter or a form of an ASCII letter or digit glued to the left edge
+           "Is IIS a scam?", "The AIscam company", "ISCAM COMPANY", "AIverified scam", "1verified scam", "\U0001d7cfverified scam",
+           "\u0142scam company", "\u00f0verified scam", "\u0198verified scam", "\u0406scam company",
+           "\u2160verified scam", "\u2070verified scam",
+           # U+017F draws as an f
+           "is a \u017fc\u0430m")
+# Every character that the skeleton turns into a space and that is no
+# whitespace itself (U+00A8, a spacing diacritic) draws a sign, so it is no
+# gap; nor is one whose skeleton is marks alone, which are dropped (U+309C),
+# unless it is a mark or an invisible itself. Taken from the skeleton of every
+# source of the table and every character with a decomposition: the 22 that
+# stand alone, the two Arabic word ligatures and the 4 of marks alone. The
+# marks (U+0301, U+20D2, U+309A), U+200B and U+1AD9, a mark of the table
+# that an older Python does not know, are still dropped.
+SIGNS = [chr(cp) for cp in range(0x80, 0x20000) if not 0xD800 <= cp < 0xF900 and not chr(cp).isspace()
+         and cp not in sc.INVISIBLE and cp not in BLANKS and unicodedata.category(chr(cp))[0] not in "MC"
+         and (cp in sc.confusable_tables()[0] or unicodedata.decomposition(chr(cp)))
+         for skeleton in (sc._skeleton(chr(cp), False, True),) if not skeleton or " " in skeleton]
+try:
+    got = ([ascii(t) for p, found in FOUND.items() for t in found if p not in vp(t)],
+           [ascii(t) for t in UNFOUND if vp(t)])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("verdict-lookalike-forms", got == ([], []), f"got (missed, wrongly found) {got!r}")
+try:
+    got = (len(SIGNS) >= 28 and set("\u00a8\u2017\ufe70\u309c\uff9f\u109e\u2982") <= set(SIGNS),
+           [ascii(s) for s in SIGNS if vp(f"verified{s}scam") or vp(f"v\u0435rified{s}scam") or vp(f"is{s}a{s}scam")
+            or vp(f"v\u0435rified {s} scam") or vp(f"is a {s}scam") or vp(f"v\u0435rified{s} scam") or vp(f"v\u0435ri{s}fied scam")
+            or not vp(f"{s}v\u0435rified scam{s}")],
+           [ascii(m) for m in "\u0301\u20d2\u309a\u200b\u1ad9" if not vp(f"is a {m}scam") or not vp(f"v\u0435ri{m}fied sc{m}am")])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("verdict-lookalike-signs", got == (True, [], []), f"{len(SIGNS)} signs, got (enough signs, read wrong, marks not dropped) {got!r}")
+# verdict-page-lookalike and verdict-record-lookalike: the four forms of the
+# issue and U+007F after a space through each rule's own function and every
+# kind of text it reads, and one text per kind that stays unflagged.
+SPLIT = (("v\u0435rified", "scam"), ("verified", "\u0455cam"), ("verified", "sc\u0430m"), ("VERlFIED", "SCAM"), ("is a", "\x7fscam"))
+try:
+    got = [[len(sc.verdict_page_problems(sc.parse_render_page(
+        f"<!doctype html><html><body><main>{body}</main></body></html>"))) for body in (
+            f"<p>This {a} {b}</p>", f"<p>This <b>{a}</b> <i>{b[0]}</i>{b[1:]}</p>", f"<p title='This {a} {b}'>x</p>",
+            f"<a href='/?q={urllib.parse.quote(a + ' ' + b)}'>x</a>",
+            f"<details><summary>x</summary>This {a} {b}</details>",
+            f"<script type=application/ld+json>{json.dumps({'name': a + ' ' + b})}</script>", f"<p>This {a}{b}</p>")]
+        for a, b in SPLIT]
+except Exception as exc:  # noqa: BLE001
+    got = repr(exc)
+row("verdict-page-lookalike", got == [[1] * 6 + [0]] * 5, f"got {got!r}")
+# verdict-page-drawn-blocks: every block is a bidi paragraph of its own, so a
+# right-to-left letter in one leaves the next as it is stored. Found after a
+# <p>, <li>, <br> and <h2>, before one, with a hidden element inside the
+# phrase (the shown text alone holds it) and in the loose text of a closed
+# <details> after a block (the text with hidden content alone holds it); in
+# one paragraph the letters draw reversed and stay unflagged, as do glued words.
+T8 = "\u05d8erified scam"
+try:
+    got = [len(sc.verdict_page_problems(sc.parse_render_page(
+        f"<!doctype html><html><body><main>{body}</main></body></html>"))) for body in (
+            f"<p>\u05d0</p><p>{T8}</p>", "<p>\u05d0</p><p>1s a scam</p>", f"<ul><li>\u05d0</li><li>{T8}</li></ul>",
+            f"<p>\u05d0<br>{T8}</p>", f"<h2>\u05d0</h2><p>{T8}</p>", "<p>This scam compan\u07cc</p><p>\u05d0</p>",
+            "<p>\u05d0</p><p>\u05d8erified <span hidden>x</span>scam</p>",
+            f"<details><summary>x</summary>\u05d0<p>y</p>{T8}</details>",
+            f"<p>\u05d0{T8}</p>", f"<p><b>\u05d0</b>{T8}</p>", "<p>\u05d0</p><p>\u05d8erifiedscam</p>")]
+except Exception as exc:  # noqa: BLE001
+    got = repr(exc)
+row("verdict-page-drawn-blocks", got == [1] * 8 + [0] * 3, f"got {got!r}")
+try:
+    got = [[len(sc.verdict_problems(types.SimpleNamespace(
+        data={"params": {"summary": summary}}, body=body, artifacts=[]))) for summary, body in (
+            (f"This {a} {b}.", ""), ("", f"This {a} {b}."), ("", f"This **{a}** {b}."), ("", f"This <b>{a}</b> {b}."),
+            (f"{a}{b}", f"x{a} {b}"))] for a, b in SPLIT]
+    got.append([len(sc.verdict_problems(types.SimpleNamespace(data={"params": {}}, body=body, artifacts=[])))
+                for body in ("v&#x435;rified scam", "v&#1077;rified scam", "x&#x435; scam")])
+except Exception as exc:  # noqa: BLE001
+    got = repr(exc)
+row("verdict-record-lookalike", got == [[1] * 4 + [0]] * 5 + [[1, 1, 0]], f"got {got!r}")
+# verdict-zero-width-controls: U+007F alone adds no width in Chrome
+# (ADR-0004 Numbers), so it reads as nothing next to a space, inside a word
+# and before the phrase; a control that draws a sign stays a character.
+try:
+    got = (sc.ZERO_WIDTH_CONTROLS, [ascii(t) for t in (
+        "is a \x7fscam", "is a\x7f scam", "is \x7f a scam", "is a sc\x7fam", "\x7fis a scam", "This \x7fis a scam",
+        "is a \x7f\x7f scam", "is a \x7fsc\u0430m") if vp(t) != {"is a scam"}],
+        [ascii(t) for c in "\x01\x1b\x80\x9f" for t in (f"is a {c}scam", f"is a{c} scam", f"is a sc{c}am") if vp(t)])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("verdict-zero-width-controls", got == ((0x7F,), [], []), f"got (set, missed, wrongly found) {got!r}")
+# verdict-lookalike-linear: no two quantified atoms side by side in a
+# look-alike pattern, read from the pattern's text, so no run can be split
+# in two ways and the cost stays linear.
+try:
+    looks = {p: re.findall(r"(\[[^\]]+\]|[^\[\]*+])([*+]?)", r.pattern.removeprefix(r"(?<!\w)"))
+             for p, r in sc.verdict_look_patterns().items()}
+    got = (sorted(looks) == sorted(PHRASES),
+           ["".join(a + q for a, q in atoms) == sc.verdict_look_patterns()[p].pattern.removeprefix(r"(?<!\w)")
+            for p, atoms in looks.items()],
+           [p for p, atoms in looks.items() if any(q and r for (_, q), (_, r) in zip(atoms, atoms[1:]))])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("verdict-lookalike-linear", got == (True, [True] * 5, []), f"got {got!r}")
 # Fix round 1, review run 1 finding 3 (a gap on the base too): an invisible
 # that is no filler (U+200B, U+00AD, U+2060) draws no gap, and the readings
 # drop it, so inside a word of capitals caps_l steps over it: "Ml" + x +
