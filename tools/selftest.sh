@@ -936,7 +936,7 @@ real = Path(script).read_text(encoding="utf-8")
 # :hover findings of the search-partial slice (28 of them on a passing run
 # of that row before Replikanti/interviewscam#76). More is counted, not
 # lost (`and <k> more`).
-REFLOW_FAIL_TAIL = 12
+REFLOW_FAIL_TAIL = 100000
 REFLOW_FAIL_RARE = 40
 
 
