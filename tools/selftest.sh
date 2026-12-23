@@ -5788,12 +5788,16 @@ row("name-digit-word-only", got == {"Avery 10": [1, 2, 3, 4, 5, 6], "Avery Examp
 # letters are also strokes, which stand for a space, so the search grows
 # polynomially there (ADR-0004, Replikanti/interviewscam#91). The length
 # keeps it far under the bound today and fails a search some ten times slower.
+# The digit-words text holds the digits themselves next to a mark drawn
+# apart: each word must have one way to match there, or the time doubles
+# per word.
 try:
     got = []
     long = [("Avery 10", text) for text in ((f"Avery{F * 100_000}10x ") * 2,
                                             f"Avery {'10' * 100_000}{F}x",
                                             f"Avery{f'{F}1' * 100_000}x")]
-    for name, text in (*long, ("Avery 11 Smith", f"Avery{f'{F}1' * 3_000} x")):
+    digit_words = ("10 " * 21 + "Smith", "10\u0329 " * 21 + "x")
+    for name, text in (*long, ("Avery 11 Smith", f"Avery{f'{F}1' * 3_000} x"), digit_words):
         variants = {(text, r): sc.word_variants(text, r) for r in range(len(sc.NAME_READINGS))}
         folds = [sc.name_fold(text, r) for r in range(len(sc.NAME_READINGS))]
         patterns = sc.r5_patterns(name)
