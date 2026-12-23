@@ -200,6 +200,16 @@ INVISIBLE = dict.fromkeys(c for lo, hi in DEFAULT_IGNORABLE for c in range(lo, h
 # as a space is, so a name glued by a filler to the next word is found, and
 # the verdict phrases read one as APART too (BLANKS_AS_APART).
 HANGUL_FILLERS = (0x115F, 0x1160, 0x3164, 0xFFA0)
+# The controls a browser draws as nothing and no fold drops: of U+0001 to
+# U+001F and U+007F to U+009F only U+007F adds 0.00 px in headless Chrome 143
+# and 147, in both font stacks of the site, inside a word and next to a space
+# (Replikanti/interviewscam#89, ADR-0004 Numbers). Tab, line feed and carriage
+# return draw as a space, which split reads; every other one draws a visible
+# sign. A literal, because it is a measurement of the browser, not a Unicode
+# property. Only the look-alike reading of the verdict phrases
+# (verdict_look_fold) reads one as nothing: in fold_words a name written with
+# U+007F between its words would be glued and lost.
+ZERO_WIDTH_CONTROLS = (0x7F,)
 TO_DOT = str.maketrans(dict.fromkeys(DOT_CHARS, "."))
 # The bidi controls, Unicode's Bidi_Control property (PropList.txt): the
 # Arabic letter mark, the two marks, the five embeddings and overrides and
@@ -1078,7 +1088,9 @@ ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 INDEX_KEYS = ("title", "description")
 # R14: a heuristic net for the D7 label rule, not a proof; review stays
 # binding. A word may not run into a phrase from the left (this is a scam).
-# Both nets, R14 and render rule 5, read their text through verdict_phrases.
+# Both nets, R14 and render rule 5, read their text through verdict_phrases,
+# which reads it twice, plain and with look-alike letters
+# (Replikanti/interviewscam#89).
 VERDICT_PHRASES = ("verified scam", "confirmed scam", "is a scam", "scam company",
                    "fraudulent company")
 
@@ -1574,24 +1586,110 @@ def text_problems(record):
     return problems
 
 
+def verdict_pattern(phrase, classes):
+    """The pattern of one phrase on a text whose blanks read as APART: a run
+    of spaces and APART between two words, APART nowhere or anywhere inside a
+    word, each character read as classes.get(c, c). No gap stands next to a
+    separator, so no two quantifiers meet on one run and the cost stays
+    linear."""
+    return re.compile(r"(?<!\w)" + f"[ {APART}]+".join(
+        f"{APART}*".join(classes.get(c, c) for c in word) for word in phrase.split()))
+
+
 @functools.cache
 def verdict_patterns():
-    """The pattern of each of VERDICT_PHRASES on a text whose blanks read as
-    APART: a run of spaces and APART between two words, APART nowhere or
-    anywhere inside a word. No gap stands next to a separator, so no two
-    quantifiers meet on one run and the cost stays linear."""
-    return {phrase: re.compile(r"(?<!\w)" + f"[ {APART}]+".join(
-        f"{APART}*".join(word) for word in phrase.split())) for phrase in VERDICT_PHRASES}
+    """The pattern of each of VERDICT_PHRASES on the plain fold."""
+    return {phrase: verdict_pattern(phrase, {}) for phrase in VERDICT_PHRASES}
+
+
+@functools.cache
+def verdict_look_patterns():
+    """The pattern of each of VERDICT_PHRASES on verdict_look_fold: the
+    phrase is folded too, because the skeleton reads "m" as "rn"; an "i" may
+    be written as "l" or as a character that draws as a vertical stroke
+    (STROKES), an "l" as such a stroke. A stroke is no word character, so
+    the left edge holds after one ("|" glued to the phrase); a cased letter
+    that draws as a stroke stays a letter (LookCharacters)."""
+    classes = {"i": f"[il{STROKES}]", "l": f"[l{STROKES}]"}
+    return {phrase: verdict_pattern(_skeleton(phrase, False, True), classes)
+            for phrase in VERDICT_PHRASES}
+
+
+class LookCharacters(dict):
+    """The str.translate table verdict_look_fold applies before the skeleton,
+    filled per character on first use. The skeleton alone would lose what the
+    source character is:
+    - ZERO_WIDTH_CONTROLS read as nothing, BLANKS_AS_APART as APART;
+    - a character that is no whitespace but whose skeleton holds some (U+00A8
+      and the other spacing diacritics) draws a sign, so it reads as U+FFFD
+      and is no gap; so does one that is no mark but whose skeleton is marks
+      alone, which are dropped (U+309C, U+2982). Category C stays dropped:
+      an invisible (U+200B), or a character this Python does not know, which
+      may be a newer mark of the table (U+1AD9);
+    - a compatibility form of one letter (U+02E2, U+24B8) reads as that
+      letter where the skeleton reads another sign, so one phrase may mix it
+      with look-alikes; not U+017F, which draws as an "f";
+    - a cased letter, or a form of an ASCII letter or digit (U+2160), whose
+      skeleton ends in no word character ("I", "1", U+0142, U+00F0) stays a
+      letter, a stroke as "l", so it closes the left edge of a phrase
+      ("AIscam company"); a sign ("|") or a letter without case (U+01C0)
+      that draws as a stroke leaves it open."""
+
+    def __missing__(self, cp):
+        self[cp] = out = self.read(chr(cp))
+        return out
+
+    @staticmethod
+    def read(ch):
+        if ord(ch) in ZERO_WIDTH_CONTROLS:
+            return None
+        if ord(ch) in BLANKS_AS_APART:
+            return APART
+        skeleton, plain = _skeleton(ch, False, True, stroke=True), fold_words(ch)
+        if re.search(r"\s", skeleton) and not ch.isspace():
+            return "\ufffd"
+        if not skeleton and unicodedata.category(ch)[0] not in "MC":
+            return "\ufffd"
+        if re.fullmatch("[a-z]", plain) and skeleton not in tuple(STROKES) and ch != "\u017f":
+            return plain
+        if unicodedata.category(ch) in ("Lu", "Ll", "Lt") or \
+                re.search(r"[a-z0-9]\Z", plain):
+            letters = re.sub(f"[{STROKES}]", "l", skeleton)
+            return letters if re.search(r"\w\Z", letters) else letters + "x"
+        return ch
+
+
+LOOK_CHARACTERS = LookCharacters()
+
+
+def verdict_look_fold(text):
+    """The look-alike reading of the verdict phrases: the text in the order a
+    browser draws it, each character read by LOOK_CHARACTERS, then the
+    confusables skeleton in its stroke form, combining marks dropped. A mark
+    drawn apart is dropped as well and is never a gap, so apart stays False
+    (Replikanti/interviewscam#89)."""
+    text = visual_order(text).translate(LOOK_CHARACTERS)
+    return " ".join(_skeleton(text, False, True, stroke=True).split())
+
+
+def verdict_look_phrases(text):
+    """The VERDICT_PHRASES in the look-alike reading of text: written with
+    look-alike letters or with U+007F (Replikanti/interviewscam#89)."""
+    look = verdict_look_fold(text.translate(STROKE_FORGERY))
+    return {phrase for phrase, pattern in verdict_look_patterns().items() if pattern.search(look)}
 
 
 def verdict_phrases(text):
-    """The VERDICT_PHRASES that text holds, for R14 and render rule 5: the
-    plain fold (fold_words), but a character that draws as a blank and is
-    no whitespace (BLANKS_AS_APART) separates two words as a space does and
-    is transparent inside a word, as the fold that dropped it read it
-    (Replikanti/interviewscam#71)."""
+    """The VERDICT_PHRASES that text holds, for R14 and render rule 5, in
+    either of two readings. The plain fold (fold_words), but a character that
+    draws as a blank and is no whitespace (BLANKS_AS_APART) separates two
+    words as a space does and is transparent inside a word, as the fold that
+    dropped it read it (Replikanti/interviewscam#71). And the look-alike
+    reading (verdict_look_phrases). The result is the union, so the second
+    reading loses nothing the first finds."""
     folded = fold_words(text.translate(STROKE_FORGERY).translate(BLANKS_AS_APART))
-    return {phrase for phrase, pattern in verdict_patterns().items() if pattern.search(folded)}
+    return {phrase for phrase, pattern in verdict_patterns().items() if pattern.search(folded)} \
+        | verdict_look_phrases(text)
 
 
 def verdict_problems(record):
@@ -7294,8 +7392,13 @@ def persona_label_problems(page, personas, own=None):
 
 
 def verdict_page_problems(page):
-    """Rule 5: no R14 verdict phrase on a record or section page."""
-    found = set().union(*map(verdict_phrases, page_texts(page) + hidden_texts(page)))
+    """Rule 5: no R14 verdict phrase on a record or section page. The
+    look-alike reading takes the page also as Element.bidi_text joins it,
+    without and with its hidden content: a browser orders each block on its
+    own, so a right-to-left letter in one leaves the next as it is stored."""
+    found = set().union(*map(verdict_phrases, page_texts(page) + hidden_texts(page)),
+                        *map(verdict_look_phrases, (page.root.bidi_text(),
+                                                    page.root.bidi_text(shown=False))))
     return [f"rule 5: the page contains the verdict phrase {phrase!r}; labels state "
             "facts, never a verdict (D7, R14)" for phrase in sorted(found)]
 
@@ -16000,9 +16103,12 @@ REFLOW_REVEAL_MIN = 1.5
 # the opacity round trip, differ by 1 at 6 anti-aliased pixels of the
 # rounded corners (the raster path changes), while the link against its
 # box without it differs by far more (its text, primary on card at 6.87:1).
-# At 0 that raster noise fails every page; far above (64) a faint link
+# With --disable-partial-raster (CHROME_FLAGS, Replikanti/interviewscam#79)
+# the largest difference measured is 0, so 8, eight times the noise of
+# Chrome 143, is a margin for a later Chrome. At 0 a Chrome that draws one
+# pixel 1 of 255 apart again fails every page; far above (64) a faint link
 # could count as painting nothing, the safe direction but red on a working
-# page. 8 is eight times the measured noise. A faint link that paints (the
+# page. A faint link that paints (the
 # reflow fixture at opacity .15 differs by 39) now fails the legibility step
 # below instead (Replikanti/interviewscam#34): its text reaches 1.26:1. The pinned
 # regions' pixel occlusion check uses the same 8 with its own reason
@@ -17106,6 +17212,15 @@ CHROME_FLAGS = (
     "--no-default-browser-check", "--disable-extensions", "--disable-sync",
     "--disable-background-networking", "--disable-component-update",
     "--disable-default-apps", "--hide-scrollbars", "--mute-audio",
+    # Redraw a changed tile whole (Replikanti/interviewscam#79, ADR-0003 part
+    # 6). Without it Chrome may redraw only the changed rectangle in an old
+    # buffer, and the anti-aliased edges that rectangle cuts can come out
+    # different, so two captures of one style differed by 24 to 30 of 255:
+    # 755 of 34,560 faint cells without the switch, 0 of 34,560 with it
+    # (actions/runs/51235192073). Chrome ignores a switch it does not know
+    # without a word; the row reflow-cells/long-label-inside-385 shows in CI
+    # that it still obeys this one.
+    "--disable-partial-raster",
     # Chrome's own log, verbose (ADR-0003 part 6): without --v=1 the log is
     # empty up to the first answer, so a startup stall would show nothing.
     "--enable-logging=stderr", "--v=1",
@@ -17696,9 +17811,9 @@ def png_rows_bulk(data):
     loop. One difference, on the strict side: a last row that is cut short
     is always refused (png_rows reads one whose filter is 0 when at most a
     pixel of it is missing). tests/reflow/test_region_cells.py holds it
-    against png_rows. Both decoders stay until Replikanti/interviewscam#79
-    is closed: case (7) reads its captures with png_rows, whose time is part
-    of what that issue measures."""
+    against png_rows. Case (7) compares its captures with png_rows: that is
+    the path Replikanti/interviewscam#79 measured, and joining the two
+    decoders is a change of its own."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise UsageError("reflow: a screenshot is not a PNG")
     pos, idat, head = 8, [], None
@@ -17777,7 +17892,7 @@ def region_difference(first, second):
                 if ra != rb), default=0)
 
 
-def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
+def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE, what="slice"):
     """None when two screenshots (base64 PNG) are the same image, else the
     count of differing pixels and their bounding box (the pinned regions'
     pixel occlusion check, fix round 2). A pixel differs when a channel
@@ -17788,7 +17903,8 @@ def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
     more (the px-* rows: dozens of pixels by 100 and more), and the rows
     px-tolerance-at and px-tolerance-above pin the bound itself with solid
     colours 8 and 9 off the ground (Replikanti/interviewscam#39). reflow_hits
-    calls it only on a slice whose hidden capture isolation_problems proved."""
+    calls it only on a slice whose hidden capture isolation_problems proved.
+    what names the captured area in the text (hold_still_problem: the box)."""
     a = region_png_rows(base64.b64decode(first))
     b = region_png_rows(base64.b64decode(second))
     if a[:3] != b[:3]:
@@ -17809,7 +17925,7 @@ def pixel_difference(first, second, tolerance=REFLOW_PAINT_TOLERANCE):
     if not count:
         return None
     return (f"{count} pixel(s) differ, x {min(xs)} to {max(xs)}, y {min(ys)} to {max(ys)} "
-            f"of the slice, by up to {most} of 255")
+            f"of the {what}, by up to {most} of 255")
 
 
 def png_difference(first, second):
@@ -17949,8 +18065,8 @@ REFLOW_CELL_SCRIPT = r"""
 # they read first (region_width_problem). A script of its own, so that case
 # (7)'s cells evaluate exactly what they did before Replikanti/
 # interviewscam#74: a read of scrollWidth forces a layout between the load
-# and the Tab press, and Replikanti/interviewscam#79 measures that path as
-# it was.
+# and the Tab press, and Replikanti/interviewscam#79 measured that path
+# without one.
 REFLOW_REGION_CELL_SCRIPT = r"""
 (() => ({w: innerWidth, h: innerHeight, page: document.documentElement.scrollWidth,
          media: %(queries)s.map((q) => matchMedia(q).matches)}))()
@@ -17960,7 +18076,7 @@ REFLOW_REGION_CELL_SCRIPT = r"""
 # first query (search_case; Replikanti/interviewscam#77):
 # screen.width is what reflow_emulate sets, and it holds on a wide page,
 # where innerWidth grows. A third script, so that the two above stay as
-# Replikanti/interviewscam#79 measures them.
+# Replikanti/interviewscam#79 measured them.
 REFLOW_PAGE_WIDTH_SCRIPT = r"""
 (() => ({page: document.documentElement.scrollWidth,
          screen: screen.width}))()
@@ -18039,6 +18155,25 @@ def reveal_cells_summary(cells, legible):
     return (f"reveal cells: {legible} of {cells} legible "
             f"({english_list(REFLOW_REVEAL_WIDTHS)} CSS px wide, "
             f"{english_list(REFLOW_STATES[s] for s in REFLOW_REVEAL_STATES)})")
+
+
+def hold_still_problem(label, box, first, second, text_step):
+    """The finding of case (7) when two captures of the box in the same
+    style differ by more than REFLOW_PAINT_TOLERANCE, else None: before and
+    after the opacity round trip, or (text_step) as shown and after the text
+    round trip. It ends with the count and the place of the pixels
+    (Replikanti/interviewscam#79), so a finding says what moved."""
+    noise = png_difference(first, second)
+    if noise <= REFLOW_PAINT_TOLERANCE:
+        return None
+    how, so = (("during the text round trip: as shown and restored it differs",
+                "its text cannot be measured") if text_step else
+               ("two screenshots of it with the same style differ",
+                "its paint cannot be compared"))
+    return (f"(7) the box of the focused {label} ({box}) changes by itself"
+            f"{' ' if text_step else ': '}{how} by up to {noise} of 255 in a channel "
+            f"(tolerance {REFLOW_PAINT_TOLERANCE}), so {so}; the revealed skip link must "
+            f"hold still on keyboard focus ({pixel_difference(first, second, what='box')})")
 
 
 def legibility_problem(label, box, counts):
@@ -20354,12 +20489,8 @@ def cmd_reflow(args):
                              f"{label} was compared (from x {focus['x']}, y {focus['y']} to "
                              f"{', '.join(f'x {x}, y {y}' for x, y in scrolls)}); the "
                              "revealed skip link must hold still on keyboard focus")
-            elif (noise := png_difference(shots[0], shots[2])) > REFLOW_PAINT_TOLERANCE:
-                findings.add(where, f"(7) the box of the focused {label} ({box}) changes by "
-                             f"itself: two screenshots of it with the same style differ by "
-                             f"up to {noise} of 255 in a channel (tolerance "
-                             f"{REFLOW_PAINT_TOLERANCE}), so its paint cannot be compared; "
-                             "the revealed skip link must hold still on keyboard focus")
+            elif problem := hold_still_problem(label, box, shots[0], shots[2], False):
+                findings.add(where, problem)
             elif (paint := png_difference(shots[0], shots[1])) <= REFLOW_PAINT_TOLERANCE:
                 findings.add(where, f"(7) the focused {label} ({box}) paints no visible "
                              "pixel in its box: the box looks the same with the element at "
@@ -20428,12 +20559,8 @@ def cmd_reflow(args):
                              f"{label} was measured (from x {focus['x']}, y {focus['y']} to "
                              f"{', '.join(f'x {x}, y {y}' for x, y in scrolls)}); the "
                              "revealed skip link must hold still on keyboard focus")
-            elif (noise := png_difference(shown, shots[1])) > REFLOW_PAINT_TOLERANCE:
-                findings.add(where, f"(7) the box of the focused {label} ({box}) changes by "
-                             f"itself during the text round trip: as shown and restored it "
-                             f"differs by up to {noise} of 255 in a channel (tolerance "
-                             f"{REFLOW_PAINT_TOLERANCE}), so its text cannot be measured; "
-                             "the revealed skip link must hold still on keyboard focus")
+            elif problem := hold_still_problem(label, box, shown, shots[1], True):
+                findings.add(where, problem)
             else:
                 counts = text_pixels(shown, shots[0])
                 problem = legibility_problem(label, box, counts)

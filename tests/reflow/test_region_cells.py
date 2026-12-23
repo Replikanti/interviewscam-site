@@ -154,7 +154,7 @@ class Constants(unittest.TestCase):
         # Replikanti/interviewscam#79: case (7)'s cells evaluate the script
         # they evaluated before Replikanti/interviewscam#74, byte for byte;
         # a read of scrollWidth would force a layout between the load and
-        # the Tab press of the path that issue measures.
+        # the Tab press of the path that issue measured.
         queries = json.dumps([p.removeprefix("@media") for p in sitecheck.SITE_MEDIA_PRELUDES])
         self.assertEqual(sitecheck.REFLOW_CELL_SCRIPT,
                          "\n(() => ({w: innerWidth, h: innerHeight,\n"
@@ -648,8 +648,8 @@ class Compare(unittest.TestCase):
                     call()
 
     def test_case_seven_keeps_the_reference_decoder(self):
-        # Replikanti/interviewscam#79: case (7)'s path, timing included,
-        # stays as it is until that issue is closed.
+        # Replikanti/interviewscam#79 measured case (7) with this decoder;
+        # joining the two is a change of its own.
         with mock.patch.object(sitecheck, "png_rows_bulk", side_effect=AssertionError), \
                 mock.patch.object(sitecheck, "region_png_rows", side_effect=AssertionError):
             self.assertEqual(sitecheck.png_difference(b64(flat()), b64(flat())), 0)
