@@ -467,6 +467,20 @@ class Plumbing(unittest.TestCase):
         self.assertIn("(1) the page is 705", items[0])
         self.assertNotIn("words", tools.calls)
 
+    def test_broken_isolate_stops_the_ink_step(self):
+        # The page has no path to the region then, so it can adopt no ink
+        # sheet (FakeTools answers as the page does): the one finding stands.
+        tools = iso.FakeTools({"isolate": {"broken": "the region is gone"}},
+                              words={"words": [SHOWN_WORD]}, bare=iso.SHOWN)
+        _, items, tally = hits(tools)
+        self.assertEqual(len(items), 1, items)
+        self.assertIn("cannot be hidden", items[0])
+        self.assertNotIn("ink", tools.modes)
+        self.assertEqual(tally["words"], 0)
+        tools = iso.FakeTools(words={"words": [SHOWN_WORD]})
+        hits(tools)
+        self.assertIn("ink", tools.modes)
+
     def test_names_defanged(self):
         # Zero-width and look-alike characters, markup, a live-looking domain.
         texts = ("http://evil.example/x", "ev\u200bil\uff0eexample", "<img", "a\u202eb")
