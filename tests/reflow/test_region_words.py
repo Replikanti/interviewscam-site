@@ -111,7 +111,7 @@ class Measure(unittest.TestCase):
                 ("size", dict(size=13), dict(size=12.99), "smaller than 13 CSS px"),
                 ("spacing", dict(natural=100, boxes=[[0, 0, 90, 20]]),
                  dict(natural=100, boxes=[[0, 0, 89.99, 20]]), "narrower than 0.9"),
-                ("ink", dict(painted=100), dict(painted=99), "less than 0.5"),
+                ("ink", dict(painted=158), dict(painted=157), "less than 0.79"),
                 ("contrast", dict(legible=1), dict(legible=0), "4.5:1")):
             with self.subTest(kind=name):
                 self.assertEqual(problems(word(**at)), [])
@@ -148,7 +148,7 @@ class Measure(unittest.TestCase):
         whole = dict(size=12, boxes=[], natural=100, painted=0, legible=0)
         for fix, text in ((dict(), "smaller than"), (dict(size=13), "have no box"),
                           (dict(boxes=[[0, 0, 50, 20]]), "narrower"),
-                          (dict(boxes=[[0, 0, 100, 20]]), "less than 0.5"),
+                          (dict(boxes=[[0, 0, 100, 20]]), "less than 0.79"),
                           (dict(painted=200), "4.5:1")):
             whole.update(fix)
             with self.subTest(text=text):
@@ -169,7 +169,7 @@ class Measure(unittest.TestCase):
 
     def test_wrapped_word(self):
         # One word on two lines: 40 + 35 of its 75 px, ink on both lines.
-        wrapped = word("example-front-company", natural=75, reference=60,
+        wrapped = word("example-front-company", natural=75, reference=50,
                        boxes=[[0, 0, 40, 8], [0, 8, 35, 16]])
         marks = block(0, 2, 20, 3) + block(0, 10, 20, 11)
         got = counted([wrapped], (shot(marks), shot(), clip(), 0))
@@ -247,10 +247,34 @@ class Measure(unittest.TestCase):
                 dot = word(text, letter=False, natural=5, reference=7,
                            boxes=[[0, 0, 5, 20]])
                 self.assertEqual(problems(dot, painted=7, legible=0), [])
-                got = problems(dot, painted=3, legible=0)
+                got = problems(dot, painted=0, legible=0)
                 self.assertEqual(len(got), 1, got)
-                self.assertIn("less than 0.5", got[0])
+                self.assertIn("0.25 for punctuation alone", got[0])
+                self.assertIn("(0 of 7 pixels)", got[0])
         self.assertIn("/[\\p{L}\\p{N}]/u", sitecheck.REFLOW_WORDS_SCRIPT)
+
+    def test_ink_bounds(self):
+        # Each bound at its value and one pixel below it. A word with a letter
+        # or digit has the high one; a comma of 6 pixels paints 3 on the real
+        # pages, which is nothing but where its edges fall.
+        for letter, reference, least in (
+                (True, 100, 79), (True, 700, 553), (True, 67, 53),
+                (False, 100, 25), (False, 4, 1), (False, 6, 2), (False, 6, 3)):
+            with self.subTest(letter=letter, reference=reference, least=least):
+                one = word("it" if letter else ",", letter=letter, reference=reference)
+                legible = int(letter)
+                self.assertEqual(problems(one, painted=least, legible=legible), [])
+                if (letter, least) != (False, 3):
+                    got = problems(one, painted=least - 1, legible=legible)
+                    self.assertEqual(len(got), 1, got)
+                    self.assertIn("paint less than", got[0])
+        # What a cut line leaves of a word (0.602 to 0.656 at 1280 px) is
+        # enough for a comma only.
+        for painted in (602, 656):
+            with self.subTest(painted=painted):
+                self.assertEqual(len(problems(word(reference=1000), painted=painted)), 1)
+                self.assertEqual(problems(word(",", letter=False, reference=1000),
+                                          painted=painted), [])
 
     def test_band_excludes_underline(self):
         # A link 40 px high: an underline from y 32 on, its glyphs covered.
@@ -258,7 +282,7 @@ class Measure(unittest.TestCase):
         images = shot(block(0, 32, 40, 34), height=40), shot(height=40)
         got = counted([link], (*images, clip(height=40), 0))
         self.assertEqual((got[0]["painted"], got[0]["legible"]), (0, 0))
-        self.assertIn("less than 0.5", sitecheck.word_problems(got)[0])
+        self.assertIn("less than 0.79", sitecheck.word_problems(got)[0])
         # The last row of the band counts, the next one does not.
         for y, want in ((29, 40), (30, 0)):
             with self.subTest(y=y):
@@ -375,8 +399,9 @@ class Plumbing(unittest.TestCase):
         tools = iso.FakeTools(words={"words": [SHOWN_WORD]}, bare=iso.SHOWN)
         _, items, tally = hits(tools)
         self.assertEqual(items, [
-            "FAIL: w: (words) a pinned line ('p[.]lead'): 1 of 1 word(s) paint less than 0.5 "
-            "of their ink, so something in the region covers, cuts or hides them: 'What' "
+            "FAIL: w: (words) a pinned line ('p[.]lead'): 1 of 1 word(s) paint less than 0.79 "
+            "of their ink (0.25 for punctuation alone), so something in the region covers, "
+            "cuts or hides them: 'What' "
             "(0 of 25 pixels)"])
         self.assertEqual(tally["words"], 1)
         self.assertGreaterEqual(tally["seconds"], 0)
@@ -513,7 +538,8 @@ class Numbers(unittest.TestCase):
         adr = (ROOT / "docs" / "adr" / "0003-browser-checks.md").read_text(encoding="utf-8")
         cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
         for name, want in (("REFLOW_WORD_MIN_FONT", 13), ("REFLOW_WORD_MIN_WIDTH", 0.9),
-                           ("REFLOW_WORD_MIN_INK", 0.5), ("REFLOW_WORD_MIN_PITCH", 0.8),
+                           ("REFLOW_WORD_MIN_INK", 0.79), ("REFLOW_SYMBOL_MIN_INK", 0.25),
+                           ("REFLOW_WORD_MIN_PITCH", 0.8),
                            ("REFLOW_WORD_BAND", 0.75)):
             with self.subTest(name=name):
                 self.assertEqual(getattr(sitecheck, name), want)
