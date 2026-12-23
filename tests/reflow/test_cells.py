@@ -164,6 +164,16 @@ class Constants(unittest.TestCase):
                 self.assertRegex(rows[0], rf"(?<![\d.,]){re.escape(text)}(?![\d,]|\.\d)")
         self.assertEqual(sitecheck.REFLOW_ROOT_FONT_PX, 16)
 
+    def test_partial_raster_is_off(self):
+        # Replikanti/interviewscam#79: with it on, a capture depends on which
+        # tile buffer was free. The switch of Chromium's
+        # third_party/blink/common/switches.cc, exactly once and spelled so,
+        # because Chrome ignores an unknown switch without a word;
+        # reflow-cells/long-label-inside-385 shows in CI that Chrome still
+        # obeys it.
+        self.assertEqual([flag for flag in sitecheck.CHROME_FLAGS if "raster" in flag],
+                         ["--disable-partial-raster"])
+
 
 if __name__ == "__main__":
     unittest.main()
