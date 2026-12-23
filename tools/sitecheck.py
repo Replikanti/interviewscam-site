@@ -20035,7 +20035,9 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
                 findings.add(where, isolation_message("paint", lines, what))
             second = capture()
             # The same without the glyphs of the region (the word step).
-            if listed is not None:
+            # After a broken isolate the page has no path to the region and can
+            # adopt no ink sheet; that finding already blocks the slice.
+            if listed is not None and not hidden.get("broken"):
                 started = time.monotonic()
                 inked = step("ink")
                 bare = capture()
