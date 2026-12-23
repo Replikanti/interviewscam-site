@@ -5676,8 +5676,8 @@ row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {
 # word (R0 as before); then a stroke, a Cyrillic and a stroke reading name,
 # and a mark drawn apart for the space (the Cyrillic name in R2 since
 # Replikanti/interviewscam#97). name-hangul-filler-space-cost: two
-# runs of 100,000 fillers stay linear, because r5_reading collapses every
-# one.
+# runs of 100,000 fillers stay linear, because r5_finds takes a run in one
+# step.
 try:
     def r5(name, text):
         return sc.r5_reading(sc.r5_patterns(name), text)
@@ -5710,19 +5710,133 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-space-cost",
     isinstance(got, tuple) and got[0] is None and got[1] < 5, f"got (reading, seconds) {got!r}")
-# The cap of an APART run (apart_cap), per branch: no name, no run, a space,
-# a mark before a space, two marks inside a word, a run at the end and at the
-# start of a name, and the longest over the variants.
+# R5 past R0 (r5_steps, r5_finds, Replikanti/interviewscam#95) finds what its
+# definition says: the reference here is a regex with one class per character
+# of the name and any run of separators between, a space of the name also as
+# a separator, a KANA_MARK of the name (with the APARTs after it) as a space,
+# any separators or nothing, dropped at the end with the space before it, and
+# a digit word also as the letters of the table next to an APART and to no
+# stroke (Replikanti/interviewscam#94). All folded names and texts of small
+# alphabets, in R1 and in R3, so that a rewrite of the search loses and gains
+# nothing.
 try:
-    A = sc.APART
-    got = [sc.apart_cap(texts) for texts in (
-        (), ("riley",), ("riley placeholder",), (f"ayo{A} doe",), (f"jo{A}{A}e doe",),
-        (f"ayo doe{A}",), (f"{A}ayo doe",), ("ayo doe", f"ayo{A}{A}{A} doe"))]
+    def reference(name, r):
+        strokes = sc.STROKES if r == 3 else ""
+        mark = "[" + sc.APART + sc.KANA_MARK + "]"
+        cls = {" ": "[ " + strokes + mark[1:], sc.APART: mark}
+        if r == 3:
+            stroke = "(?:[i" + strokes + "]|l(?!l))"
+            cls |= {"i": "[i" + strokes + "]", "l": "[l" + strokes + "]", sc.STROKE: stroke,
+                    sc.STROKE_CJK: stroke}
+        read = {"0": "o", "1": "l" if r == 1 else sc.STROKE}
+        gap = mark + "*"
+
+        def digits(word):
+            near = ("(?:(?<=" + sc.APART + ")|(?=[" + word + "".join(map(read.get, word)) + "]*"
+                    + sc.APART + "))")
+            both = gap.join("[" + d + read[d] + "]" for d in word)
+            return ("(?:" + gap.join(word) + "|(?<![" + sc.STROKES + "])" + near + both
+                    + "(?![" + sc.STROKES + "]))")
+        name = re.sub("(?: ?" + sc.KANA_MARK + sc.APART + "*)+$", "", name)
+        if not name:
+            return "(?!)"
+        return (gap + "(?:[ " + strokes + "]" + gap + ")?").join(
+            gap.join(digits(p) if len(p) > 1 else cls.get(p, p)
+                     for p in re.findall("[01]{2,}|.", part))
+            for part in re.split(sc.KANA_MARK + sc.APART + "*", name))
+
+    def folded(alphabet, longest):
+        for n in range(longest + 1):
+            for chars in itertools.product(alphabet, repeat=n):
+                form = "".join(chars)
+                if form == " ".join(form.split()):
+                    yield form
+
+    pairs_seen, hits_seen, bad = 0, 0, []
+    marks = " " + sc.APART + sc.KANA_MARK
+    for r, alphabet, name_len, text_len in (
+            (1, "a" + marks, 4, 5), (3, "il" + sc.STROKES + marks, 3, 3), (1, "1l" + marks, 3, 4),
+            (1, "10lo" + marks[:2], 3, 4), (3, "1l" + sc.STROKES + marks[:2], 3, 4)):
+        before, after = sc.name_bounds(r, r"\w")
+        texts = list(folded(alphabet, text_len))
+        for name in filter(None, folded(alphabet, name_len)):
+            # A fold holds 1 and 0 only in a digit word of two or more.
+            if "1" in alphabet and not re.fullmatch("(?:[^a-z01]|(?<![a-z01])[01]{2,}(?![a-z]))+", name):
+                continue
+            steps, want = sc.r5_steps(name, r), re.compile(before + reference(name, r) + after).search
+            for t in texts:
+                hit = want(t) is not None
+                pairs_seen += 1
+                hits_seen += hit
+                if sc.r5_finds(steps, t, r) != hit:
+                    bad.append((r, name, t, hit))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
-    got = repr(exc)
-row("name-hangul-filler-apart-cap", got == [1, 1, 1, 2, 2, 2, 2, 4], f"got {got!r}")
-# The D10 label takes no filler for its spaces, in any reading: only R5 asks
-# stroke_pattern for blank patterns, so a label drawn with one stays missing.
+    pairs_seen, hits_seen, bad = 0, 0, repr(exc)
+row("name-r5-language", pairs_seen > 0 and hits_seen > 0 and not bad,
+    f"{pairs_seen} pairs, {hits_seen} hits, differ (reading, name, text, wanted): {bad[:3]!r}")
+# The search of R5 costs the length of the name times the length of the text
+# and nothing else (r5_finds): each name on whole copies of a text made for it.
+# Names of 200 different digit words and of 1,000 different characters hold
+# that no step scans the text for its word again. The last text is read twice
+# (name_fold, Replikanti/interviewscam#97), so its folds are double as long.
+try:
+    m, k = "ミ", "ミ\u3099"
+    numbers = " ".join(str(n) for n in range(1000, 1200))
+    han = [chr(0x4E00 + n) for n in range(1_000)]
+    crafted = ((" ".join([k] * 16), (k + " \u20d2") * 15 + "ミx "),
+               (" ".join([k + "I"] * 16), "\u3164ミII" * 16 + "x "),
+               (" ".join(["II"] * 16), "\u3164I\u3164I" * 16 + "I" * 64 + "x "),
+               (" ".join("I" * 200), "I\u3164" * 199 + "I" * 400 + "x "),
+               (" ".join([k + "I"] * 200), "\u3164ミII" * 200 + "x "),
+               (" ".join([m] * 16), (k + "\u3164") * 15 + "ミx "),
+               (" ".join(["10"] * 16), "\u31641\u31640" * 15 + "x "),
+               ("10 Avery", "10" * 50_000 + " x"),
+               ("Avery 11 11 11 Smith", "Avery" + "\u31641" * 50_000 + " x"),
+               ("11 " * 9 + "Smith", "\u31641" * 60 + " x"),
+               (numbers + " Smith", numbers + " x " + "\u31641" * 49_500),
+               ("".join(han) + " Smith", "".join(han) + " x " + "\u31641" * 49_500),
+               (" ".join(han) + " Smith", " ".join(han) + " x " + "\u31641" * 49_000),
+               ("Bodogohom".replace("o", "o\u0329"), "Bodogohom".replace("o", "o" + "\u20d2" * 2_000) + "x "),
+               (numbers + " Smith", numbers + " x " + "10\u02bc " * 24_750))
+    got = []
+    for name, text in crafted:
+        text *= max(1, round(100_000 / len(text)))
+        patterns = sc.r5_patterns(name)
+        variants = {(text, r): sc.word_variants(text, r) for r in range(len(sc.NAME_READINGS))}
+        start = time.process_time()
+        hit = sc.r5_reading(patterns, text, variants)
+        got.append((hit, round(time.process_time() - start, 3)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = [(repr(exc), 99)]
+row("name-r5-cost", all(hit is None and seconds < 5 for hit, seconds in got),
+    f"got (reading, seconds) {got!r}")
+# A name that ends in an invisible after a character the fold reads as ending
+# in a mark (U+4E00, a voiced kana): found at R0 before a next word, with the
+# invisible and without it, which is why R18 lets it stand.
+try:
+    bad = [(ascii(n), got) for n in ("例 健一\U000e0100", "例 ミガ\ufe0f", "例 ミー\u200b")
+           for got in ((r5(n, n), r5(n, n[:-1])),) if got != (0, 0)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = repr(exc)
+row("name-r5-invisible-end", not bad, f"not read at R0 (name, with it and without): {bad!r}")
+# The names of the pass- rows of records-persona that have a space, each in
+# plain text (R0) and with each filler for its spaces (R1).
+try:
+    names = ("Q R S T U V W X Y Z Q R S T U V W X Y Z", "ミガ\u20d2 Page", "Page Zoe\u20d2",
+             "Page ミガ\u3099",
+             "María de los Ángeles Example de la Placeholder y García de la Fixture",
+             "João Pedro da Conceição de Example e Silva dos Santos Placeholder",
+             "Abd al-Rahman bin Example bin Abd al-Aziz bin Placeholder al-Fixture",
+             "عَلِيُّ مِثَالٍ نَمُوذَجٍ", "Ade\u0329bo\u0329la Olus\u0329o\u0329la\u0329 Exampleton",
+             "שִׁמְעוֹן דֻּגְמָה", "프런트 예시")
+    bad = [(n, got) for n in names
+           for got in (tuple(r5(n, n.replace(" ", s)) for s in (" ", *map(chr, FILLERS))),)
+           if got != (0, 1, 1, 1, 1)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = repr(exc)
+row("name-r5-real-shapes", not bad, f"read wrong (name, plain and per filler) {bad!r}")
+# The D10 label takes no filler for its spaces, in any reading: only the
+# steps of R5 (r5_steps) do, so a label drawn with one stays missing.
 try:
     label = " " + sc.PERSONA_LABEL
     got = [(r, t) for r in range(len(sc.NAME_READINGS))
@@ -5781,7 +5895,7 @@ try:
     near = f"(?<={sc.APART})"
     got = {n: [r for r in range(len(sc.NAME_READINGS))
                if near in sc.name_pattern(n, r).pattern
-               or any(near in p.pattern for p in itertools.chain(*sc.r5_patterns(n)[r][:2]))]
+               or r and any(kind == "digits" for steps in sc.r5_patterns(n)[r] for kind, _ in steps)]
            for n in ("Avery 10", "Avery Exampleton", "Agent 42", "Avery 1", "Avery10")}
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
@@ -5945,6 +6059,29 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-second-reading-cost", isinstance(got, list) and all(s < 5 for s in got), f"seconds {got!r}")
+# R18 lets a name that ends in a mark drawn apart stand only where R5 finds it
+# before a next word (r5_past_r0, Replikanti/interviewscam#95). The second
+# reading of that text finds no name the first one lost: it drops the mark as
+# well. Every name here is judged as with no second reading at all.
+try:
+    ends = ("ミガ\u20d2", "ミー\u20d2", "カ\u309b", "Zoe\u20d2", "Zoe \u20d2", "Zoe\u02cc\u20d2",
+            "ガ\u309a", "ͺ\u20d2", "\ufe31\u20d2", "一\u20d2", "10\u20d2", f"10{Q}\u20d2")
+    names = [h + e for h in ("", "Page ", "ЛУКА ", "ЛУКА", "ΆΝΝΑ ", "ЛУКА 10 ", f"10{Q}", f"Bi{Z}11{Z}y ",
+                             "דוד 10 ", "ЯН דוד ") for e in ends]
+    twice = sum(sc.reads_twice(n + " x", True) for n in names)
+    found_past = [sc.r5_past_r0(n) for n in names]
+    keep = sc.reads_twice
+    sc.reads_twice = lambda text, capital_i: False
+    try:
+        alone = [sc.r5_past_r0(n) for n in names]
+    finally:
+        sc.reads_twice = keep
+    got = ([ascii(n) for n, a, b in zip(names, found_past, alone) if a != b],
+           twice, sum(found_past), len(names) - sum(found_past))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-r18", isinstance(got, tuple) and got[0] == [] and all(got[1:]),
+    f"got (names judged differently, read twice, found, not found) {got!r}")
 # The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:

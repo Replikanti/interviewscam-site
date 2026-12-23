@@ -1452,6 +1452,14 @@ def labelled_artifact_problems(record):
 NAME_TEXT_CATEGORIES = frozenset({"Lu", "Ll", "Lt", "Lo", "Nd", "Nl", "No"})
 
 
+def r5_past_r0(name):
+    """Whether R5 finds a name before a next word in a reading past R0."""
+    text = f"{name} x"
+    return any(r5_finds(steps, form, reading)
+               for reading, forms in enumerate(r5_patterns(name)) if reading
+               for steps in forms for form in word_variants(text, reading))
+
+
 def blank_name_problems(record):
     """R18 (Replikanti/interviewscam#28 PR 3 fix round 1, review finding 2):
     the params.name and every alias of a persona record hold a character
@@ -1464,7 +1472,20 @@ def blank_name_problems(record):
     next to other letters ("ユーキ") it stays part of the name. A name
     without one renders as the D10 label next to nothing, a label that
     states something about no name (D7), while the name rules, which read
-    only names with text (record_names), never see it."""
+    only names with text (record_names), never see it.
+
+    A name with text has a form that R5 can search past R0 too
+    (Replikanti/interviewscam#95), each as written or entity-decoded: no
+    Hangul filler, because the name in plain text does not match one; no
+    combining mark at its beginning, because the table can read a mark
+    without a base as a character, while in a text it stands on the space
+    before it and reads as APART; and no fold that ends in a space and a
+    mark drawn apart, which the fold of a text drops where a next word
+    follows, unless another reading finds the name there ("ミカ" + U+309B in
+    R3). The invisibles are left out for the last two: a variation
+    selector at the end of a name ("例 健一" + U+E0100) draws nothing, and R5
+    finds that name at R0 with and without it. The length of a name has no
+    bound, because the search of R5 needs none (r5_finds)."""
     if not is_persona(record):
         return []
     names = [("params.name", record.params.get("name"))]
@@ -1482,6 +1503,28 @@ def blank_name_problems(record):
             problems.append(f"{field}: {show(name)} holds no letter or number (a "
                             "modifier letter alone does not count), so it would render "
                             "as the D10 label next to no name (R18)")
+            continue
+        forms = written_variants(name)
+        fillers = sorted({c for form in forms for c in form if ord(c) in HANGUL_FILLERS})
+        if fillers:
+            problems.append(f"{field}: {show(name)} holds a Hangul filler ("
+                            + ", ".join(f"U+{ord(c):04X}" for c in fillers)
+                            + "), which draws as a wide blank, so the name rules do not "
+                            "find the name in plain text; write a space, or nothing "
+                            "inside a word (R18)")
+        shown = {form.translate(INVISIBLE).strip() for form in forms}
+        if any(unicodedata.category(form[:1] or " ")[0] == "M" for form in shown):
+            problems.append(f"{field}: {show(name)} begins with a combining mark, which has "
+                            "no letter to stand on, so the name rules can read it as "
+                            "another character than in a text and lose the name there; "
+                            "write the name without it (R18)")
+        if any(re.search(f" {APART}+$", fold) and not r5_past_r0(form) for form in shown
+               for reading in NAME_READING_FORMS for fold in word_variants(form, reading, True)):
+            problems.append(f"{field}: {show(name)} ends in a mark drawn apart after a space "
+                            "(the name rules read a voiced kana, U+30FC and some other "
+                            "characters as ending in one), so before a next word R5 finds "
+                            "the name only as it is written here, not with a look-alike or "
+                            "a filler in it; write it without that mark (R18)")
     return problems
 
 
@@ -1703,47 +1746,158 @@ def verdict_problems(record):
     return problems
 
 
-def apart_cap(texts):
-    """How many APART of one run in a text the blank patterns of r5_patterns
-    can need for the folded names texts: the longest run of spaces and APART
-    in them, each member of which takes one, and one more for a run at the
-    start or the end of a name, so the word boundary there still meets an
-    APART. 1 for a name without an APART of its own
-    (Replikanti/interviewscam#90)."""
-    return max((len(run.group()) + (run.start() == 0 or run.end() == len(text))
-                for text in texts for run in re.finditer(f"[ {APART}]+", text)), default=1)
+@functools.lru_cache(maxsize=1024)
+def char_bits(chars, text):
+    """The places in text of the characters chars, as the bits of one
+    integer: bit i is set where text[i] is one of them. Each character is
+    looked up on its own, so classes that share a character share its scan,
+    and over all characters every place of the text is marked once."""
+    if len(chars) > 1:
+        both = 0
+        for c in chars:
+            both |= char_bits(c, text)
+        return both
+    places = bytearray(len(text) // 8 + 1)
+    i = text.find(chars)
+    while i >= 0:
+        places[i >> 3] |= 1 << (i & 7)
+        i = text.find(chars, i + 1)
+    return int.from_bytes(places, "little")
+
+
+@functools.lru_cache(maxsize=1024)
+def word_bits(text):
+    """The places of the word characters in text, as char_bits."""
+    bits = bytearray(b"0" * len(text))
+    for m in re.finditer(r"\w+", text):
+        bits[m.start():m.end()] = b"1" * (m.end() - m.start())
+    return int(bits[::-1] or b"0", 2)
+
+
+def passed(starts, runs):
+    """Every place that a start inside a run of ones passes on its way to
+    the end of the run, the place right after the run included. Added to
+    the run, a start bit carries through to the place after it and clears
+    the ones on its way; the XOR with the runs gives them back."""
+    return (runs + (starts & runs)) ^ runs
+
+
+@functools.lru_cache(maxsize=1024)
+def before_apart(chars, text):
+    """The places of a run of the characters chars that an APART follows, as
+    char_bits. The run is walked back from the APART, so in the reversed
+    bits, where passed goes the other way."""
+    def back(bits):
+        return int(f"{bits:0{len(text)}b}"[::-1], 2)
+    runs = back(char_bits(chars, text))
+    return back(passed(back(char_bits(APART, text)) << 1, runs) & runs)
+
+
+def r5_steps(name, reading):
+    """A folded name as the steps r5_finds takes under a reading past R0:
+    ("one", chars) for a character, with the characters of the text it
+    matches, ("stroke", chars) for a stroke, which also matches an "l" that
+    no other "l" follows, ("optional", chars) for a KANA_MARK of the name
+    with the APARTs right after it, and ("digits", (word, letters)) for a
+    digit word that the table reads as other characters
+    (Replikanti/interviewscam#94). A character reads as in stroke_pattern,
+    and a space of the name also matches an APART, a Hangul filler or a mark
+    drawn apart written in its place (Replikanti/interviewscam#90). At the
+    end of the name a KANA_MARK drops as there, so a name of nothing else
+    has no steps."""
+    stroke = NAME_READING_FORMS[reading][1]
+    blank = " " + (STROKES if stroke else "")
+    classes = {" ": blank + APART + KANA_MARK, APART: APART + KANA_MARK}
+    if stroke:
+        classes |= {"i": "i" + STROKES, "l": "l" + STROKES}
+    name = re.sub(f"(?: ?{KANA_MARK}{APART}*)+$", "", name)
+    steps = []
+    for part in re.findall(f"{KANA_MARK}{APART}*|[0-9]{{2,}}|.", name, re.DOTALL):
+        if part[0] == KANA_MARK:
+            steps.append(("optional", blank))
+            continue
+        if stroke and part in STROKES:
+            steps.append(("stroke", "i" + STROKES))
+            continue
+        read = part if len(part) == 1 else "".join(
+            _skeleton(c, False, True, stroke=stroke) for c in part)
+        if read != part:
+            steps.append(("digits", (part, read)))
+        else:
+            steps += [("one", classes.get(c, c)) for c in part]
+    return steps
+
+
+def r5_finds(steps, text, reading):
+    """Whether the folded text holds the name of steps (r5_steps), with no
+    word character (under R3 and V3 no stroke either) right before or after
+    it. Any run of separators (APART, KANA_MARK) may stand between two
+    characters of the name, as GAP in stroke_pattern.
+
+    No regex per name: a search that backtracks can be made exponential by
+    a text that reads a separator or a stroke in several ways
+    (Replikanti/interviewscam#95). Instead ends holds every place where the
+    steps so far can end, as bits: bit i for right before text[i]. A step
+    costs a fixed number of operations on integers of len(text) + 1 bits,
+    whatever the text holds, and the text is scanned once per different
+    character of the name (char_bits), never once per word, so a search
+    costs at most the length of the name times the length of the text."""
+    strokes, gaps = char_bits(STROKES, text), char_bits(APART + KANA_MARK, text)
+    word = word_bits(text)
+    if NAME_READING_FORMS[reading][1]:
+        word |= strokes
+
+    def past(ends):
+        """ends, and every place a run of separators from there reaches."""
+        return ends | passed(ends, gaps)
+
+    def take(ends, places):
+        """The places after one more character, which stands at places."""
+        return (past(ends) & places) << 1
+
+    ends = ((2 << len(text)) - 1) & ~(word << 1) if steps else 0
+    for kind, step in steps:
+        if kind == "one":
+            ends = take(ends, char_bits(step, text))
+        elif kind == "optional":
+            ends |= take(ends, char_bits(step, text))
+        elif kind == "stroke":
+            last_l = char_bits("l", text)
+            last_l &= ~(last_l >> 1)
+            ends = take(ends, char_bits(step, text) | last_l)
+        else:
+            # The word as its digits, or as the letters of the table where
+            # digit_word of stroke_pattern takes them: an APART right before,
+            # inside or right after, and no stroke next to them.
+            digits, read = step
+            near = before_apart("".join(sorted(set(digits + read))), text)
+            near |= char_bits(APART, text) << 1
+            letters = past(ends) & near & ~gaps & ~(strokes << 1)
+            for d, r in zip(digits, read):
+                ends = take(ends, char_bits(d, text))
+                letters = take(letters, char_bits(d if d == r else d + r, text))
+            ends |= letters & ~strokes
+        if not ends:
+            return False
+    return ends & ~word != 0
 
 
 def r5_patterns(name):
-    """R5's patterns of one name or alias, a list per reading of
-    NAME_READINGS: each variant of the name (word_variants) as written,
-    with no word character right before or after (name_bounds: under R3
-    and V3 no stroke either), its "i", "l" and strokes read as in
-    stroke_pattern. Per reading two lists from the same variants, the
-    patterns of the name as above and the ones whose space also matches
-    APART (stroke_pattern, blank; past R0 only, at R0 the two are equal),
-    so a Hangul filler written where the name has its space does not hide
-    it, and the cap of an APART run in a text for the second list
-    (apart_cap; Replikanti/interviewscam#90)."""
+    """One name or alias as r5_reading searches it, a list per reading of
+    NAME_READINGS with an item per variant of the name (word_variants): at
+    R0 the regex of the variant as written, with no word character right
+    before or after it, past R0 its steps (r5_steps)."""
     patterns = []
     for reading in range(len(NAME_READINGS)):
-        folded = word_variants(name, reading, True)
-        before, after = name_bounds(reading, r"\w")
-        texts = sorted(t for t in folded if t)
-        plain, blank = ([re.compile(f"{before}{stroke_pattern(text, reading, apart)}{after}")
-                         for text in texts] for apart in (False, reading > 0))
-        patterns.append((plain, blank, apart_cap(texts)))
+        forms = sorted(form for form in word_variants(name, reading, True) if form)
+        patterns.append([r5_steps(form, reading) if reading else
+                         re.compile(rf"(?<!\w){re.escape(form)}(?!\w)") for form in forms])
     return patterns
 
 
 def r5_reading(patterns, text, variants=None):
     """The first reading under which text holds a name of patterns
-    (r5_patterns), or None; variants caches word_variants per text. The
-    blank patterns read each form with every run of APART cut to the cap of
-    the reading (apart_cap), so their cost stays linear in the length of a
-    run; it still grows exponentially with the number of spaces of a name on
-    a text that gives each space two ways, such as a kana sound mark or a
-    stroke next to an APART (Replikanti/interviewscam#90)."""
+    (r5_patterns), or None; variants caches word_variants per text."""
     for reading, at in enumerate(patterns):
         if variants is None:
             forms = word_variants(text, reading)
@@ -1751,11 +1905,8 @@ def r5_reading(patterns, text, variants=None):
             if (text, reading) not in variants:
                 variants[text, reading] = word_variants(text, reading)
             forms = variants[text, reading]
-        plain, blank, cap = at
-        if any(pattern.search(v) for pattern in plain for v in forms):
-            return reading
-        collapsed = [re.sub(f"{APART}{{{cap + 1},}}", APART * cap, v) for v in forms]
-        if any(pattern.search(v) for pattern in blank for v in collapsed):
+        if any(r5_finds(name, form, reading) if reading else name.search(form)
+               for name in at for form in forms):
             return reading
     return None
 
@@ -6235,7 +6386,7 @@ def reading_folds(texts, drawn, reading, memo, uncached):
     return memo[reading]
 
 
-def stroke_pattern(text, reading, blank=False):
+def stroke_pattern(text, reading):
     """The regex of a folded name, token or label under a reading: the
     text itself, and under R3 and V3 an "i" or an "l" also as either
     stroke, a stroke of the name (a capital I, folded to STROKE) as "i",
@@ -6267,11 +6418,7 @@ def stroke_pattern(text, reading, blank=False):
     is not its last word: under R3 and V3 a stroke also stands for a space,
     so on a text crafted of strokes the time grows polynomially (for a
     one-letter word, an initial, the text carries its period; ADR-0004,
-    Replikanti/interviewscam#91). With blank (R5, r5_patterns) a space of the name also matches
-    APART, a Hangul filler or a mark drawn apart written in its place
-    (Replikanti/interviewscam#90); GAP then stands next to a class that
-    holds APART, so such a pattern is linear in the length of a run of APART
-    only on a text whose runs are cut to a fixed length (r5_reading).
+    Replikanti/interviewscam#91).
 
     A word of two or more digits in a folded name is a held one (DIGIT_RUN):
     the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
@@ -6292,8 +6439,6 @@ def stroke_pattern(text, reading, blank=False):
         stroke, space = f"(?:[i{STROKES}]|l(?!l))", f" {STROKES}"
         classes |= {"i": f"[i{STROKES}]", "l": f"[l{STROKES}]", STROKE: stroke,
                     STROKE_CJK: stroke, " ": f"[{space}{KANA_MARK}]"}
-    if blank:
-        classes[" "] = f"[{space}{APART}{KANA_MARK}]"
     text = re.sub(f"(?: ?{KANA_MARK}{APART}*)+$", "", text)
     if not text:
         return NEVER.pattern
