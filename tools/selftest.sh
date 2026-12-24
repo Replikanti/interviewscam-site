@@ -6332,6 +6332,15 @@ row("name-second-reading-cost", isinstance(got, list) and all(s < 5 for s in got
 # -longer-name: rule 4 as in name-second-reading-longer-name. -cost: linear in
 # the text; a word with two ways to match would double the time per word, and
 # strokes in the run after the apostrophe would make it quadratic.
+# Fix round 1: -other-side: the apostrophe before the lone letter after a space
+# and at either end of the name, a backslash of a broken escape before it, and
+# the same in a right-to-left name, whose drawn order turns the side around; a
+# letter with an apostrophe on each side needs one of them in the text ("Rock n'
+# Roll"), and a name with one of each kind is found with both or with a period;
+# an apostrophe at its end is read in V1 to V3 where the text around it is
+# right to left too, and in R0 to R3 everywhere. The other rows have cases of
+# these forms; in -none a quote before a word is no apostrophe of the name, and
+# the initial of "Vasil' K." keeps its period.
 C = "\u2019"
 HE = "\u05d2'\u05d5\u05df Example"
 apostrophe = [("Sean O'Neil", "Sean O'Neil", STORED, 0), ("Sean O'Neil", f"Sean O{C}Neil", STORED, 1),
@@ -6356,6 +6365,40 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-apostrophe", got == [], f"{len(apostrophe)} cases, wrong: {got!r}")
+HW, HD, HS = "\u05d5\u05df\u05dc", "\u05d3", "\u05e9\u05dc\u05d5\u05dd"
+ALL = [0, 1, 2, 3, 4, 5, 6]
+other_side = [(n, n, STORED, 0) for n in ("Riley van 't Example", "Rock 'n Roll", "'t Example", "Riley P'",
+                                           "Rock 'n'", "'t", "'n'", "\u30ac 't Example")]
+other_side += [(n, n.replace("'", C), STORED, 1) for n in ("Riley van 't Example", "Rock 'n Roll", "'t Example",
+                                                           "Riley P'")]
+other_side += [(n.replace("'", C), n, STORED, 1) for n in ("Riley van 't Example", "Rock 'n Roll", "'t Example",
+                                                           "Riley P'")]
+other_side += [("'t Example", "Riley van 't Example", STORED, 0),
+               ("Riley van 't Example", "RILEY VAN 'T EXAMPLE", [0, 2, 3], 0),
+               ("Riley van 't Example", "Riley van't Example", STORED, None),
+               ("Riley van 't Example", "Riley van ' t Example", STORED, None),
+               ("Riley van 't Example", "Riley van \\'t Example", STORED, 0), ("'t Example", "\\'t Example", STORED, 0),
+               ("Riley P'", "Riley P\\'", STORED, 0), ("Riley P'", f"Riley P{Z}'", STORED, 0),
+               ("Riley P'", "Riley P\u20d2'", [1, 2, 3], 1),
+               ("Riley van 't Example", "Riley van \u2032t Example", [1, 2, 3], 1),
+               ("Riley van 'I Example", "Riley van '| Example", [3], 3), ("Rock 'n'", "Rock 'n", STORED, None),
+               ("Rock 'n'", "Rock n'", STORED, None),
+               *(("Rock 'n' Roll", t, STORED, None) for t in ("Rock n' Roll", "Rock 'n Roll", f"Rock n{C} Roll")),
+               ("Rock 'n' Roll", "Rock 'n' Roll", STORED, 0), ("'n' Example", "n' Example", STORED, None),
+               ("Sean O'Neil 'n Co", f"Sean O{C}Neil {C}n Co", STORED, 1), ("Te'o 'n Co", "Te'o N. Co", STORED, None),
+               ("Sean O'Neil", "Sean O\\'Neil", STORED, 0), ("Te'o Smith", "Te\\'o Smith", STORED, 0),
+               (f"{HD}' {HW}", f"{HD}' {HW}", ALL, 0), (f"{HW} '{HD} {HW}", f"{HW} '{HD} {HW}", ALL, 0),
+               (f"{HW} {HD}'", f"{HS} {HW} {HD}' {HS}", ALL, 0), (f"'{HD} {HW}", f"{HS} '{HD} {HW} {HS}", ALL, 0),
+               (f"{HW} {HD}'", f"{HW} {HD}'", STORED, 0), (f"'{HD} {HW}", f"'{HD} {HW}", STORED, 0)]
+try:
+    got = [(n, t, found(n, f"Ask {t} about it")) for n, t, *want in other_side
+           if found(n, f"Ask {t} about it") != tuple(want)]
+    # The label stands after the apostrophe of a name's end, which the match takes.
+    got += [(n, labelled(n, f"Ask {n}{L}")) for n in ("Riley P'", "Rock 'n'", "'t Example", "Riley van 't Example")
+            if labelled(n, f"Ask {n}{L}") != STORED]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-apostrophe-other-side", got == [], f"{len(other_side)} cases, wrong: {got!r}")
 MARKS = [chr(cp) for cp in (0x27, 0x60, 0xB4, 0x2F4, 0x384, 0x55A, 0x55B, 0x55D, 0x5F3, 0x1FBD, 0x1FBF, 0x1FFE,
                             0x2018, 0x2019, 0x201B, 0x2032, 0x2035, 0x2CFF, 0xFF07, 0xFF40)]
 try:
@@ -6372,7 +6415,13 @@ row("name-apostrophe-members", got == [True], f"got (the 20 characters, then wro
 apart = [("A'Court", ("a court", "a 'court'", "a-court", "acourt", "plan A: court")),
          ("Riley's", ("Riley s", "Rileys")), ("Te'o", ("te'os", "te'osmith")),
          ("Te'o Smith", ("te'osmith", "teo smith")), ("M. Smith", ("M'Smith", f"M{C}Smith", "M Smith")),
-         ("O'Neil", ("MacO'Neil", "O'Neils")), ("Sean O'Neil", ("Sean O Neil", "Sean ONeil", "sean-o-neil"))]
+         ("O'Neil", ("MacO'Neil", "O'Neils")), ("Sean O'Neil", ("Sean O Neil", "Sean ONeil", "sean-o-neil")),
+         ("Sean O'Neil", ("Sean O 'Neil", "sean o 'neil'")), ("Vasil' K.", ("Vasil' K", f"vasil{C} k", "Vasil K")),
+         ("Riley van 't Example", ("Riley van t Example", "Riley can't example", "Riley van 'the' example")),
+         ("Rock 'n' Roll", ("rock n roll", "rock and roll")),
+         ("Rock 'n Roll", ("rock n roll", "rock and roll", "rock 'on' roll", "rock 'n rolls")),
+         ("'t Example", ("can't example", f"isn{C}t example", "t example", "a t-example", "'at example", "'example'")),
+         ("Riley P'", ("Riley P", "Riley P's", "Riley Page'", "'Riley P", "Riley P: 'yes'"))]
 try:
     got = [(n, t, hits(n, f"Ask {t} x")) for n, texts in apart for t in texts if hits(n, f"Ask {t} x")]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
@@ -6388,7 +6437,8 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-apostrophe-keeps", got == [], f"lost {got!r}")
 try:
-    got = [(n, r) for n in ("Dell'Acqua", "Sa'ad Example", "M. Smith", "Avery Exampleton") for r in R
+    got = [(n, r) for n in ("Dell'Acqua", "Sa'ad Example", "M. Smith", "Avery Exampleton", "Vasil' K.",
+                              "'Riley' Example", "Riley 'Zo Example", "Riley Examples'", "M. 'Zo' Smith") for r in R
            if C in sc.name_pattern(n, r).pattern]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
@@ -6398,6 +6448,9 @@ try:
     for n, a, texts in (("Sean O'Neil", "Sean", (f"Sean O{C}Neil", "SEAN O'NEIL")),
                         (f"Sean O{C}Neil", "Sean", ("Sean O'Neil", f"SEAN O{C}NEIL")),
                         ("Taylor Te'o", "Taylor", (f"Taylor Te{C}o", "TAYLOR TE'O")),
+                        ("Riley van 't Example", "Riley", (f"Riley van {C}t Example", "RILEY VAN 'T EXAMPLE")),
+                        ("Rock 'n Roll", "Rock", (f"Rock {C}n Roll",)), ("'t Example", "Example", (f"{C}t Example",)),
+                        ("Riley P'", "Riley", (f"Riley P{C}", "RILEY P'")),
                         ("Quinn O'Jos\u00e910", "Quinn", (f"Quinn O{C}Jos\u00e910", "QUINN O'JOS\u00c910"))):
         for t in (n, *texts):
             out = (flagged(n, a, "", t), flagged(n, a, f"Ask {t} x", t), flagged(n, a, f"Ask {a} x", t))
@@ -6409,7 +6462,13 @@ row("name-apostrophe-longer-name", got == [], f"wrong (labelled, name bare, alia
 try:
     got = []
     for name, text in (("Sean O'Neil", "Sean " + "O'" * 25_000), ("Sean O'Neil", "Sean O" + "'" * 50_000),
-                       ("Te'o " * 20 + "Smith", "Te'o. " * 10_000), ("I'Anson", "I'" * 50_000)):
+                       ("Te'o " * 20 + "Smith", "Te'o. " * 10_000), ("I'Anson", "I'" * 50_000),
+                       ("Riley van 't Example", "Riley van" + "'" * 50_000),
+                       ("Riley van 't Example", "Riley van " + "' " * 25_000),
+                       ("Riley van 't Example", "Riley van" + "\\" * 50_000), ("'t Example", "'" + " " * 50_000),
+                       ("'t Example", "' " * 25_000), ("'t Example", "'t " * 17_000),
+                       ("'I Example", "'" + "|" * 50_000),
+                       ("Riley P'", "Riley P" + "\\" * 50_000), ("Riley P'", "Riley P" + "\u20d2" * 50_000)):
         folds = [sc.name_fold(text, r) for r in R]
         patterns = [sc.name_pattern(name, r) for r in R]
         start = time.process_time()
