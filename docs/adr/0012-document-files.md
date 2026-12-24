@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-24 (Replikanti/interviewscam#100). The operator decided on 2026-12-24 that every markdown file an agent reads has to load whole in both tools. How that is done was decided by the planner under the operator's standing rule for this project. The work comes in two PRs. The first adds this ADR, the check with its self-test, and the readers of part 5. The second splits the documents that are over the limit and makes `check.sh` run the check; until then only the self-test calls it.
+Accepted, 2026-12-24 (Replikanti/interviewscam#100). The operator decided on 2026-12-24 that every markdown file an agent reads has to load whole in both tools. How that is done was decided by the planner under the operator's standing rule for this project. The PR that added this ADR also split the SPEC and ADR-0002 to ADR-0009. It added the check, which `check.sh` runs in the step `instruction files`, with its self-test, and the readers of part 5.
 
 ## Context
 
@@ -28,7 +28,7 @@ It holds for every file, whatever its folder, name or suffix, and everything und
 
 The document stays at its path as a regular file, the **entry**. Its text moves into **parts** in the same folder, named `<entry without .md>.<key>.md`, for example `0004-record-model.part-05a.md`. The key is what a citation names: a part, a range of parts, Numbers, Status. The dot in front of the key is what tells a part from an ADR of its own.
 
-The entry lists its parts as Markdown links and under each of them the headings, the amendments and the titles of the Numbers rows it holds, without their values. The list is made of bullets. A part starts with a line that leads back to the entry. The entry and its parts, read in the order of the list, are the document, and all of them together are "ADR-0004".
+The entry lists its parts as Markdown links and under each of them the headings, the amendments and the titles of the Numbers rows it holds, without their values. The rows of a table under a sub-heading of Numbers are not listed, only the sub-heading is, because that is what a citation names. The list is made of bullets. A part starts with a line that leads back to the entry. The entry and its parts, read in the order of the list, are the document, and all of them together are "ADR-0004".
 
 **Why:** a citation, a link and the records repo's URL still open the right file, and the entry leads from there to the text in one step. A row's title without its value stays true when the number is derived again.
 **Rejected:**
@@ -52,14 +52,15 @@ The entry lists its parts as Markdown links and under each of them the headings,
 
 Two folders are exempt from the links. The names in `docs/agents/` are held by `instructions_check`, and one defect should not be reported twice. `docs/licenses/` holds licence texts, which are there because the licence asks for it, and no agent has to read them. The sizes hold in both.
 
-A link is an inline Markdown link or a reference definition (`[label]: target`), in angle brackets or not, with or without a title and a fragment. Its target is resolved from the folder of its file, so `x.md`, `./x.md` and `../adr/x.md` are the same link. A URL, an absolute path and a path that leaves the repo are none. One inside a code span does not count, which `instructions_unquoted` decides as for `AGENTS.md`. The self-test suite `docs-files` proves the function, one row per case.
+A link is an inline Markdown link or a reference definition (`[label]: target`), in angle brackets or not, with or without a title and a fragment. An inline link is closed on the line it starts on. A definition starts its line, after the marks of quotes and list items if there are any, and nothing but a title follows its target. The target is resolved from the folder of its file, so `x.md`, `./x.md` and `../adr/x.md` are the same link. A URL, an absolute path and a path that leaves the repo are none. One inside a code span does not count, which `instructions_unquoted` decides as for `AGENTS.md`. The self-test suite `docs-files` proves the function, one row per case.
 
 **Why:** a part that is named nowhere reaches no agent. That is the defect the size limit is there to prevent, and ADR-0002 part 9 met it already. The rule for the ADR index and `AGENTS.md` catches a part that somebody names with a hyphen in place of the dot, which would otherwise look like an ADR or a document of its own, and a part in a folder of its own. A folder in `docs/adr/` and a number used twice are refused because of part 5: a test that reads an ADR by its number would miss the files in the folder, and would read two ADRs as one. The function is separate from `instructions_check`, so that the rows and the messages of the suite `instructions` stay as they are and each finding names the ADR it comes from.
 **What it holds:** drift by a session that means well, as in ADR-0002 part 9. A hostile edit is what the review is for.
 **Weak points:**
 - The check compares file names. Whether the list describes a part correctly, and whether it names a new amendment or row, is for the review. A title that is missing costs a reader one `grep`; a file that is missing would never be found, so only that one fails.
-- A link in a fenced block counts, because `instructions_unquoted` reads a fence like any other text. Only a document that hides its own list on purpose would use that. A reference definition counts also when no text uses its label.
-- A link in another form is not read: an HTML `<a>`, a target with `%20`, a backslash escape or a parenthesis outside angle brackets, or one that starts on the next line. Reading them needs a Markdown parser, and no document uses them for a file of its own. A part that is listed only in such a form fails as not linked. A missing file that is named in such a form is not reported.
+- A link in a fenced block counts, because `instructions_unquoted` reads a fence like any other text. Only a document that hides its own list on purpose would use that. A reference definition counts also when no text uses its label, and where Markdown reads none, inside a paragraph or a code block.
+- A link in another form is not read: an HTML `<a>`, a target with a parenthesis outside angle brackets, or a link that runs over a line break. Reading them needs a Markdown parser, and no document uses them for a file of its own. A part that is listed only in such a form fails as not linked. A missing file that is named in such a form is not reported.
+- A target is taken as it is written, so `%20` and a backslash escape are not decoded. A part that is listed only in such a form fails as not linked. The name as written is no file, so the check reports it as missing, also when the file that is meant is there; only an escape before the first dot of the name hides that the link is about the same document, and nothing is reported.
 
 **Rejected:**
 - *Sizes without the lists*: see Why.
@@ -69,19 +70,19 @@ A link is an inline Markdown link or a reference definition (`[label]: target`),
 
 ### 4. Where new text goes
 
-- An amendment goes to the end of the last file of its block, a Numbers row next to its neighbours when that file has room, else to the end of the last Numbers file, and a Status paragraph into the file that holds Status. The same PR adds the heading, the amendment or the row's title to the entry's list.
-- Text that does not fit starts the next file of the block. Nothing that is already written moves.
+- An amendment goes to the end of the text under its own heading, in the last file that holds it. A Numbers row goes next to its neighbours when that file has room, else to the end of the last Numbers file. A Status paragraph goes into the file that holds Status. The same PR adds the heading, the amendment or the row's title to the entry's list.
+- Text that does not fit starts a new file after the one that is full. Nothing that is already written moves.
 - A document that comes near the limit and has no parts yet is split in the PR that would pass it.
 
-`docs/adr/README.md` gets these rules for the author of a PR together with the split.
+`docs/adr/README.md` holds these rules for the author of a PR ("Long documents").
 
 **Why:** the PR that is over the limit is about something else, so its author needs a rule and not a design. Text that never moves twice keeps `git blame` and an open PR's merge simple. **Rejected:** balancing the parts again when one is full (each time every open PR that edits the document gets a conflict in text it did not write).
 
 ### 5. A test reads an ADR by its number, all files
 
-A test that compares a constant with an ADR reads every file `docs/adr/NNNN-*.md` as one text. It requires exactly one table row whose first cell names the constant ("Download retry options" for `FETCH_RETRY_ARGS`), whatever value or wording the row has, and compares the value in it. `SEARCH_GZIP_LEVEL` has no row of its own; its value is read from the one sentence that gives it, which must stand there once. This holds for the six tests under `tests/reflow/` that read ADR-0003 or ADR-0007, for `search-oracle/tables` (ADR-0005) and for `fetch/retry-values` (ADR-0002).
+A test that compares a constant with an ADR reads every file `docs/adr/NNNN-*.md` as one text. It requires exactly one table row whose first cell names the constant ("Download retry options" for `FETCH_RETRY_ARGS`), whatever value or wording the row has, and compares the value in it. A row is a line whose first character after any spaces is `|`. `SEARCH_GZIP_LEVEL` has no row of its own; its value is read from the one sentence that gives it, which must stand there once. This holds for the six tests under `tests/reflow/` that read ADR-0003 or ADR-0007, for `search-oracle/tables` (ADR-0005) and for `fetch/retry-values` (ADR-0002).
 
-**Why:** a test that is pointed at one part guards only that part. A second row for the same constant in another part would be a second truth nobody compares. The files are taken by their number and not from the entry's list, so a file nobody listed is counted too. **Rejected:** taking the first match, as `search-oracle` did: with several files it does not say that there is another. Counting only the text that carries the value ("`SEARCH_PARTIAL_CAP` 5 entries"): a second row in other words is not counted.
+**Why:** a test that is pointed at one part guards only that part. A second row for the same constant in another part would be a second truth nobody compares. The files are taken by their number and not from the entry's list, so a file nobody listed is counted too. **Rejected:** taking the first match, as `search-oracle` did: with several files it does not say that there is another. Counting only the text that carries the value ("`SEARCH_PARTIAL_CAP` 5 entries"): a second row in other words is not counted. **Weak point:** Markdown also takes a row without the pipe at its start, and a table inside a quote. Such a row is not counted. No Numbers table is written that way, and a constant whose only row were written so would fail as missing.
 
 ### 6. The split is made by a script that stays out of `main`
 

@@ -296,8 +296,9 @@ malformed row (Replikanti/interviewscam#80);
 
 `search-oracle/tables` (local and CI) proves the oracle's tables equal to sitecheck's and to
 `search.js`'s, member by member, and (fix round 1) `SEARCH_FETCH_BUDGET`, `SEARCH_GZIP_LEVEL`,
-`SEARCH_PARTIAL_MIN`, `SEARCH_PARTIAL_CAP` and `SEARCH_VIEWPORT` equal to the numbers of ADR-0005, and
-one row for each constant in all its files (`search-oracle/second-rows`: a second one fails);
+`SEARCH_PARTIAL_MIN`, `SEARCH_PARTIAL_CAP` and `SEARCH_VIEWPORT` equal to the numbers of ADR-0005,
+and one row for each constant in all its files (`search-oracle/second-rows/<form>`: a second one
+fails, however it starts, also in a file that is not the Numbers file; `search-oracle/no-row`: none fails);
 
 ## Self-test: `feed-fields` and `render-search`
 

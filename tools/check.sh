@@ -687,9 +687,7 @@ instructions_check() {
 # other file from AGENTS.md, except in docs/licenses/ and in docs/agents/,
 # whose names instructions_check holds. docs/adr/ has no folders, and no two
 # ADRs share a number, because tests read an ADR by it. Links are read by
-# docs_links. Prints one FAIL line per finding, or the counts. Only the
-# self-test calls it until the long documents are split
-# (Replikanti/interviewscam#100).
+# docs_links. Prints one FAIL line per finding, or the counts.
 docs_check() {
   local root="$1" rc=0 n_parts=0 rel name dir stem size by link targets number
   local -a files
@@ -700,14 +698,19 @@ docs_check() {
   }
   # docs_links <file>: the files its links name, as paths from the root, one
   # a line: the targets of inline links and of reference definitions, in
-  # angle brackets or not, without title and fragment. A link in a code span
-  # does not count (instructions_unquoted), nor does a URL, an absolute path
-  # or one that leaves the root. A symlink or a missing file has none.
+  # angle brackets or not, without title and fragment. A definition starts
+  # its line, after the marks of quotes and list items, and nothing follows
+  # it; an inline link is closed on its line. A link in a code span does not
+  # count (instructions_unquoted), nor does a URL, an absolute path or one
+  # that leaves the root. A symlink or a missing file has none.
+  local link_start='^([[:space:]>]|[-*+][[:space:]]|[0-9]+[.)][[:space:]])*\[[^]]+\]:'
+  local link_target='[[:space:]]*(<[^<>]*>|[^()<>[:space:]]+)'
+  link_target+='([[:space:]]+("([^"\]|\\.)*"|'"'([^'\\]|\\\\.)*'"'|\(([^()\]|\\.)*\)))?[[:space:]]*'
   docs_links() {
     [[ -f "$root/$1" && ! -L "$root/$1" ]] || return 0
     instructions_unquoted "$root/$1" \
-      | LC_ALL=C grep -aoE '(\]\(|^ {0,3}\[[^]]+\]:)[[:space:]]*(<[^<>]*>|[^()<>[:space:]]+([[:space:])]|$))' \
-      | sed -E 's/^(\]\(|[^]]*\]:)[[:space:]]*//; s/^<(.*)>$/\1/; s/[[:space:])]$//; s/#.*$//' \
+      | LC_ALL=C grep -aoE "\]\($link_target\)|$link_start$link_target\$" \
+      | LC_ALL=C sed -E 's/^(\]\(|[^]]*\]:)[[:space:]]*(<([^<>]*)>|([^<[:space:])][^[:space:])]*)).*$/\3\4/; s/#.*$//' \
       | LC_ALL=C awk -v dir="$(dirname "$1")" '
           /^\// || /^[A-Za-z][A-Za-z0-9+.-]*:/ { next }
           {
@@ -786,7 +789,16 @@ docs_check() {
   return $rc
 }
 
-step_instructions() { instructions_check "$CHECK_ROOT"; }
+# step_instructions: the files an agent loads, AGENTS.md with docs/agents/
+# (instructions_check) and all of docs/ (docs_check, ADR-0012). Both run,
+# whatever the first one finds.
+step_instructions() {
+  local rc=0
+  instructions_check "$CHECK_ROOT"
+  rc=$?
+  docs_check "$CHECK_ROOT" || rc=1
+  return $rc
+}
 
 step_selftest() { bash "$CHECK_ROOT/tools/selftest.sh"; }
 

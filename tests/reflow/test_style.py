@@ -580,7 +580,7 @@ class Constants(unittest.TestCase):
     def test_constants_match_adr(self):
         adr = "\n".join(p.read_text(encoding="utf-8")
                         for p in sorted((ROOT / "docs" / "adr").glob("0003-*.md")))
-        cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
+        cells = [line.split("|")[1] for line in adr.splitlines() if line.lstrip().startswith("|")]
         rules = sorted(set(sitecheck.SKIP_LINK_STYLE_ALLOWED.values()))
         for name, text in (("SKIP_LINK_STYLE_SCOPES", str(len(SCOPES))),
                            ("SKIP_LINK_STYLE_ALLOWED", str(len(sitecheck.SKIP_LINK_STYLE_ALLOWED))),

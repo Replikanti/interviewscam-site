@@ -128,7 +128,7 @@ class Constants(unittest.TestCase):
     def test_constants_match_adr(self):
         adr = "\n".join(p.read_text(encoding="utf-8")
                         for p in sorted((ROOT / "docs" / "adr").glob("0003-*.md")))
-        cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
+        cells = [line.split("|")[1] for line in adr.splitlines() if line.lstrip().startswith("|")]
         for name, text in (("REFLOW_REGION_CELLS", "1280 x 800"),
                            ("REFLOW_REVEALED_ENTRIES", str(sitecheck.REFLOW_REVEALED_ENTRIES)),
                            ("region_png_rows", str(
@@ -153,7 +153,7 @@ class Constants(unittest.TestCase):
     def test_records_cells_match_adr(self):
         adr = "\n".join(p.read_text(encoding="utf-8")
                         for p in sorted((ROOT / "docs" / "adr").glob("0007-*.md")))
-        cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
+        cells = [line.split("|")[1] for line in adr.splitlines() if line.lstrip().startswith("|")]
         rows = [cell for cell in cells if "`REFLOW_WIDE_REGION_CELLS`" in cell]
         self.assertEqual(len(rows), 1, f"{len(rows)} Numbers rows name REFLOW_WIDE_REGION_CELLS")
         self.assertRegex(rows[0], r"(?<![\d.,])1280 x 800(?![\d,]|\.\d)")
