@@ -19,6 +19,7 @@ tests/reflow) as python3 -I -B -m unittest, locally and in CI, without a
 browser. The reflow-region-cells rows pin what Chrome does in each cell.
 """
 
+import ast
 import base64
 import contextlib
 import importlib.util
@@ -29,6 +30,8 @@ import random
 import re
 import struct
 import sys
+import tempfile
+import textwrap
 import tomllib
 import unittest
 import zlib
@@ -48,6 +51,9 @@ def load(name, path):
 
 
 sitecheck = load("sitecheck_region_cells", ROOT / "tools" / "sitecheck.py")
+# The fake DevTools client of the isolation cases, for a call of reflow_hits
+# that captures a region (Outside, Replikanti/interviewscam#80).
+iso = load("test_isolation_for_cells", ROOT / "tests" / "reflow" / "test_isolation.py")
 
 S0, S2 = "with the script running", "with scripting off"
 URL = "http://127.0.0.1:9/reports/x/"
@@ -123,6 +129,7 @@ class Constants(unittest.TestCase):
         adr = (ROOT / "docs" / "adr" / "0003-browser-checks.md").read_text(encoding="utf-8")
         cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
         for name, text in (("REFLOW_REGION_CELLS", "1280 x 800"),
+                           ("REFLOW_REVEALED_ENTRIES", str(sitecheck.REFLOW_REVEALED_ENTRIES)),
                            ("region_png_rows", str(
                                sitecheck.region_png_rows.cache_parameters()["maxsize"]))):
             with self.subTest(name=name):
@@ -130,6 +137,9 @@ class Constants(unittest.TestCase):
                 self.assertEqual(len(rows), 1, f"{name}: {len(rows)} Numbers rows name it")
                 self.assertRegex(rows[0], rf"(?<![\d.,]){re.escape(text)}(?![\d,]|\.\d)")
         self.assertEqual(sitecheck.region_png_rows.cache_parameters()["maxsize"], 9)
+        # The most the partial answer lists (Replikanti/interviewscam#80).
+        self.assertEqual(sitecheck.REFLOW_REVEALED_ENTRIES, 5)
+        self.assertEqual(sitecheck.REFLOW_REVEALED_ENTRIES, sitecheck.SEARCH_PARTIAL_CAP)
 
     def test_wide_region_cells_are_the_wide_viewport_in_both_states(self):
         # Records mode's cells (Replikanti/interviewscam#82): the wide end of
@@ -449,7 +459,8 @@ class Sections(unittest.TestCase):
                 calls.append(("section", found.group(1).strip('"')))
                 return {"result": {"value": {}}}
 
-        def hits(tools, session, findings, where, revealed=None, words=True, tally=None):
+        def hits(tools, session, findings, where, revealed=None, words=True, tally=None,
+                 outside=False):
             calls.append(("hits", where, revealed))
             return 2 if revealed is None else 1
 
@@ -491,6 +502,273 @@ class Sections(unittest.TestCase):
         self.assertEqual(calls, [("copy", "cell", S0, True), ("honeypots", "cell", S0, 3),
                                  ("hits", "cell", None)])
         self.assertEqual(counts, (2, 3))
+
+
+class Outside(unittest.TestCase):
+    """The regions outside a revealed result section, and the entries its
+    list holds (Replikanti/interviewscam#80)."""
+
+    KINDS = sitecheck.REFLOW_HIT_KINDS
+    ORIGIN = "http://127.0.0.1:9"
+
+    def region(self, kind, index, **over):
+        return dict({"kind": kind, "label": f"r{index}", "index": index, "controls": 0,
+                     "misses": [], "over": [], "pseudo": [], "top": 0, "height": 0, "left": 0,
+                     "width": 40, "content": False}, **over)
+
+    def hits(self, regions, width=320, page=None, **kwargs):
+        """(the count, the findings, the tally, the expressions) of one
+        reflow_hits call on a page that answers with regions."""
+        seen = []
+
+        def value(tools, session, expression, where, what="a page script"):
+            seen.append(expression)
+            if "window.__iscRegions = regions" in expression:
+                return regions
+            if expression == sitecheck.REFLOW_PAGE_WIDTH_SCRIPT:
+                return {"page": page or width, "screen": width}
+            return {}
+
+        findings, tally = sitecheck.Findings(), sitecheck.word_tally()
+        with mock.patch.object(sitecheck, "reflow_value", value):
+            count = sitecheck.reflow_hits(None, "s", findings, "w", tally=tally, **kwargs)
+        return count, texts(findings), tally, seen
+
+    def entries(self, items, seen=None, error=None, missing=False, listed=True):
+        """revealed_entries on a tree whose /a-z/ holds items: (entries,
+        findings, urls loaded). seen: what the browser answers instead."""
+        urls = []
+
+        def load_page(url):
+            urls.append(url)
+            return error
+
+        cap = sitecheck.REFLOW_REVEALED_ENTRIES
+        answer = {"entries": items[:cap] if seen is None else seen}
+        with tempfile.TemporaryDirectory() as tmp:
+            public = Path(tmp)
+            if not missing:
+                (public / "a-z").mkdir()
+                name = "index-list" if listed else "renamed-list"
+                (public / "a-z" / "index.html").write_text(
+                    f"<!doctype html><html><body><ul class={name}>{''.join(items)}</ul>"
+                    "</body></html>", encoding="utf-8")
+            findings = sitecheck.Findings()
+            with mock.patch.object(sitecheck, "reflow_value", lambda *a, **k: answer):
+                got = sitecheck.revealed_entries(None, "s", findings, load_page, self.ORIGIN,
+                                                 public)
+        return got, texts(findings), urls
+
+    @staticmethod
+    def items(count):
+        return [f"<li><a href=/reports/r{k}/>R {k}</a></li>" for k in range(count)]
+
+    def test_revealed_outside_on_by_default(self):
+        self.assertEqual(sitecheck.REFLOW_REVEALED_OUTSIDE, 1)
+
+    def test_entries_empty(self):
+        # The production tree lists no record; a tree without /a-z/ (a
+        # fixture) is not loaded at all.
+        self.assertEqual(self.entries([]), ([], [], [self.ORIGIN + "/a-z/"]))
+        self.assertEqual(self.entries([], missing=True), ([], [], []))
+
+    def test_entries_count(self):
+        for count, want in ((1, 1), (5, 5), (6, 5)):
+            with self.subTest(count=count):
+                items = self.items(count)
+                self.assertEqual(self.entries(items)[:2], (items[:want], []))
+        # The script stops at the same bound and reads the first list.
+        self.assertIn(f"0, {sitecheck.REFLOW_REVEALED_ENTRIES})",
+                      sitecheck.REFLOW_REVEALED_ENTRIES_SCRIPT)
+        self.assertIn('getElementsByClassName("index-list")[0]',
+                      sitecheck.REFLOW_REVEALED_ENTRIES_SCRIPT)
+
+    def test_entries_fail_closed(self):
+        items = self.items(3)
+        for name, kwargs, text in (
+                ("load", {"error": "net::ERR_FAILED"}, "did not load: net::ERR_FAILED"),
+                ("fewer", {"seen": items[:2]}, "the browser lists 2 entries, the file 3"),
+                ("none", {"seen": []}, "the browser lists 0 entries, the file 3"),
+                ("more", {"seen": items + items}, "the browser lists 6 entries, the file 3"),
+                ("no list", {"seen": None, "listed": False}, "has no .index-list")):
+            with self.subTest(case=name):
+                got, found, _ = self.entries(items, **kwargs)
+                self.assertEqual(got, [])
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("public/a-z/index.html", found[0])
+                self.assertIn(text, found[0])
+        # An answer of another shape is no list either.
+        for answer in (None, "x", [1]):
+            with self.subTest(answer=answer):
+                got, found, _ = self.entries(self.items(1), seen=answer or [])
+                self.assertEqual((got, len(found)), ([], 1))
+
+    def test_entries_escaped(self):
+        hostile = ['<li title="a\'b">"q"</li>', "<li></script><!--</li>", "<li>\u2028\u2029</li>",
+                   "<li>a\u200bb\ufeff</li>", "<li>100%(shown)s %d %</li>"]
+        script = sitecheck.reflow_section_script("search-answer", hostile)
+        line = next(x for x in script.splitlines() if x.strip().startswith("var entries = "))
+        self.assertEqual(json.loads(line.strip()[len("var entries = "):-1]), hostile)
+        self.assertTrue(script.isascii())
+        # Not a character of them is in the script when nothing is listed.
+        self.assertIn("var entries = [];", sitecheck.reflow_section_script("search-answer"))
+
+    def test_section_script_empties_lists(self):
+        # Every section's lists are emptied before the shown one is filled,
+        # as clear in search.js does, also when none is shown.
+        for shown in ("search-answer", None):
+            script = sitecheck.reflow_section_script(shown, self.items(2))
+            emptied = script.index("while (list.firstChild) list.removeChild(list.firstChild);")
+            filled = script.index("if (id !== shown) return;")
+            self.assertLess(emptied, filled)
+            self.assertLess(filled, script.index("lists[0].appendChild(document.importNode("))
+            for sid, _ in sitecheck.SEARCH_SECTIONS:
+                self.assertIn(f'"{sid}"', script)
+
+    def test_absent_section_keeps_outside(self):
+        regions = [self.region(self.KINDS[0], 0), self.region(self.KINDS[5], 1),
+                   {"kind": self.KINDS[4], "label": "section#search-none", "absent": True}]
+        count, found, tally, seen = self.hits(regions, revealed="search-none", outside=True)
+        self.assertEqual(count, 2)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("(shown) a revealed result section", found[0])
+        self.assertIn("outside = true;", seen[0])
+
+    def test_wide_revealed_page_once(self):
+        # Wider than the viewport only when revealed: one finding for the
+        # section and the regions outside it, nothing captured or counted.
+        regions = [self.region(kind, k, height=30, content=True)
+                   for k, kind in enumerate((self.KINDS[4], self.KINDS[0], self.KINDS[5]))]
+        count, found, tally, _ = self.hits(regions, page=700, revealed="search-none",
+                                           outside=True)
+        self.assertEqual((count, len(found)), (0, 1), found)
+        self.assertIn("(1) the page is 700 CSS px wide at a 320 px viewport", found[0])
+        self.assertEqual(tally["outside"], {})
+
+    def test_outside_excludes_results(self):
+        # The section first, then every kind of the unrevealed state; a
+        # region inside #search-results is the section's own.
+        script = sitecheck.REFLOW_HIT_SCRIPT
+        section = script.index("if (revealed) add(kinds[4], ")
+        block = script.index("if (!revealed || outside) {")
+        self.assertLess(section, block)
+        rest = script[block:script.index("window.__iscRegions = regions")]
+        for kind in (0, 1, 2, 3, 5, 6):
+            self.assertIn(f"add(kinds[{kind}], ", rest)
+        self.assertEqual(rest.count("!results.contains(el)"), 4)
+        for revealed, outside, want in ((None, False, ("null", "false")),
+                                        ("search-none", False, ('"search-none"', "false")),
+                                        ("search-none", True, ('"search-none"', "true"))):
+            _, _, _, seen = self.hits([], revealed=revealed, outside=outside)
+            self.assertIn("revealed = %s, outside = %s;" % want, seen[0])
+
+    def test_outside_counted_and_timed(self):
+        # By viewport, the regions outside a revealed section alone.
+        regions = [self.region(kind, k, height=30, width=0)
+                   for k, kind in enumerate((self.KINDS[4], self.KINDS[0], self.KINDS[5]))]
+        regions[0]["width"] = 40
+        ticks = iter(range(100))
+        with mock.patch.object(sitecheck.time, "monotonic", lambda: next(ticks)):
+            tools = iso.FakeTools(screen=341, page_width=341)
+            tools.regions = [dict(iso.REGION_ROW, kind=self.KINDS[4]), *regions[1:]]
+            findings, tally = sitecheck.Findings(), sitecheck.word_tally()
+            count = sitecheck.reflow_hits(tools, "s", findings, "w", revealed="search-none",
+                                          words=False, tally=tally, outside=True)
+        self.assertEqual((count, findings.items), (3, []))
+        self.assertEqual(list(tally["outside"]), [341])
+        self.assertEqual(tally["outside"][341][0], 2)
+        self.assertGreater(tally["outside"][341][1], 0)
+        # Nothing revealed: every region is the page's own.
+        _, _, tally, _ = self.hits([regions[1]])
+        self.assertEqual(tally["outside"], {})
+
+    def test_records_mode_section_alone(self):
+        # The regions outside and the entries reach every caller, and records
+        # mode's flag leaves both out.
+        for outside, entries in ((False, ()), (True, ("<li>x</li>",))):
+            seen, scripts = [], []
+
+            def spy(*args, revealed=None, words=True, tally=None, outside=False):
+                seen.append((revealed, outside))
+                return 1
+
+            with mock.patch.object(sitecheck, "reflow_hits", spy), \
+                    mock.patch.object(sitecheck, "reflow_value",
+                                      lambda t, s, expression, *a, **k:
+                                      scripts.append(expression) or {}), \
+                    mock.patch.object(sitecheck, "reflow_honeypots", lambda *a, **k: 0):
+                sitecheck.region_checks(None, "s", sitecheck.Findings(), lambda *a: None,
+                                        "cell", 0, 0, True, True, None, outside, entries)
+            ids = [sid for sid, _ in sitecheck.SEARCH_SECTIONS]
+            self.assertEqual(seen, [(None, False), *((sid, outside) for sid in ids)])
+            self.assertEqual(scripts, [sitecheck.reflow_section_script(sid, entries)
+                                       for sid in ids]
+                             + [sitecheck.reflow_section_script(None)])
+        source = inspect.getsource(sitecheck.cmd_reflow)
+        self.assertIn("outside = bool(REFLOW_REVEALED_OUTSIDE) and not args.wide_region_cells",
+                      source)
+        self.assertIn("if outside and not args.no_region_cells:", source)
+        for function, callee, want in (
+                (sitecheck.cmd_reflow, "revealed_section_hits", ["outside", "entries"]),
+                (sitecheck.cmd_reflow, "region_checks", ["outside", "entries"]),
+                (sitecheck.cmd_reflow, "search_case", ["outside"]),
+                (sitecheck.search_case, "reflow_hits", ["outside=outside"])):
+            with self.subTest(callee=callee):
+                tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+                calls = [item for item in ast.walk(tree) if isinstance(item, ast.Call)
+                         and isinstance(item.func, ast.Name) and item.func.id == callee]
+                self.assertEqual(len(calls), 1)
+                given = [ast.unparse(a) for a in calls[0].args] + [
+                    f"{k.arg}={ast.unparse(k.value)}" for k in calls[0].keywords]
+                self.assertEqual(given[-len(want):], want)
+
+    def test_one_entry_reveal(self):
+        # An answer of one entry once more after the three sections, with the
+        # regions outside; the list holds the first entry alone. Not when the
+        # list already holds one entry or none (the production tree, records
+        # mode), where it would be the same page again.
+        ids = [sid for sid, _ in sitecheck.SEARCH_SECTIONS]
+        for count, extra in ((5, True), (2, True), (1, False), (0, False)):
+            with self.subTest(count=count):
+                entries, seen, scripts = self.items(count), [], []
+
+                def spy(*args, revealed=None, words=True, tally=None, outside=False):
+                    seen.append((args[3], revealed, words, tally, outside))
+                    return 4
+
+                with mock.patch.object(sitecheck, "reflow_hits", spy), \
+                        mock.patch.object(sitecheck, "reflow_value",
+                                          lambda t, s, expression, *a, **k:
+                                          scripts.append(expression) or {}):
+                    got = sitecheck.revealed_section_hits(None, "s", None, "w", False, "t",
+                                                          True, entries)
+                want = [(f"w, #{sid} revealed", sid, False, "t", True) for sid in ids]
+                shown = [sitecheck.reflow_section_script(sid, entries) for sid in ids]
+                if extra:
+                    want.append(("w, #search-answer revealed with one entry", "search-answer",
+                                 False, "t", True))
+                    shown.append(sitecheck.reflow_section_script("search-answer", entries[:1]))
+                self.assertEqual(seen, want)
+                self.assertEqual(scripts, [*shown, sitecheck.reflow_section_script(None)])
+                self.assertEqual(got, 4 * len(want))
+
+    def test_revealed_state_summary(self):
+        tally = sitecheck.word_tally()
+        tally["outside"] = {320: [9, 1.0], 1280: [9, 2.5], 412: [3, 0.75]}
+        self.assertEqual(sitecheck.revealed_state_summary(tally, 5, True, False),
+                         "revealed state: 21 regions outside the sections, 5 entries in each "
+                         "list, #search-answer also with 1")
+        for entries in (0, 1):
+            self.assertEqual(sitecheck.revealed_state_summary(tally, entries, True, False),
+                             f"revealed state: 21 regions outside the sections, {entries} "
+                             "entries in each list")
+        self.assertEqual(sitecheck.revealed_state_summary(tally, 0, False, True),
+                         "revealed state: sections alone (--wide-region-cells)")
+        self.assertEqual(sitecheck.revealed_state_summary(tally, 0, False, False),
+                         "revealed state: sections alone (REFLOW_REVEALED_OUTSIDE is 0)")
+        self.assertEqual(sitecheck.revealed_state_times(tally),
+                         "reflow: revealed state: 320 x 640 1.0 s, 341 x 640 0.0 s, 385 x 640 "
+                         "0.0 s, 1280 x 800 2.5 s, case (8) 0.8 s")
 
 
 class Shown(unittest.TestCase):

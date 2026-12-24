@@ -16312,14 +16312,14 @@ REFLOW_HEIGHT = 640
 # attempt alone outlasts the longest stall seen, at most 70.3 s (PR 5 job
 # 20, image 20261101), so it is absorbed whether a killed Chrome keeps its
 # progress, the stall lies outside the VM, or only a fresh Chrome helps.
-# Upper bound: the 350-minute workflow cap (derived from the job duration
-# on a bucketed base of 10500 s, the slowest complete job, 10297 s, plus
+# Upper bound: the 360-minute workflow cap (derived from the job duration
+# on a bucketed base of 10800 s, the slowest green job, 10540 s, plus
 # 46 s of drift, rounded up to the next 5 minutes; M5b PR 2 fix rounds 9 and
-# 10, last re-derived in Replikanti/interviewscam#81, ADR-0004 Numbers) holds
+# 10, last re-derived in Replikanti/interviewscam#80, ADR-0004 Numbers) holds
 # the base, a fully used window (2 x L) and one more 70 s stall, so L is at
-# most 5215 s; 75 s leaves 10280 s of the cap. Below 71 s job 20's shape
-# depends on a restart helping again; above 5215 s an absorbed window plus
-# a second stall is cancelled at 350 minutes.
+# most 5365 s; 75 s leaves 10580 s of the cap. Below 71 s job 20's shape
+# depends on a restart helping again; above 5365 s an absorbed window plus
+# a second stall is cancelled at 360 minutes.
 REFLOW_LAUNCH_TIMEOUT = 75
 # The budget of every later answer (ADR-0003 Numbers). A 23-page call makes
 # about 70 page-level calls in 1.9 to 2.8 s on the runner, and no later call
@@ -19487,7 +19487,8 @@ SEARCH_A_Z_SCRIPT = "(function () {\n" + REFLOW_TREE_JS + r"""
 # region without a box is a finding of its own, "(shown)",
 # Replikanti/interviewscam#74; the Home search form; outside #search-results every
 # .index-list, every .no-report block and the What to do now panel; in case
-# (8) each revealed result section with its panel and blocks) is a region
+# (8) and in the region cells each revealed result section with its panel and
+# blocks, plus the regions outside it, Replikanti/interviewscam#80) is a region
 # kind. For every link, button and input in it, scrolled into view, the
 # element at its centre must be the control or inside it, so an overlay
 # (a <dialog open>, a positioned element, a pseudo-element) over it fails
@@ -19500,7 +19501,7 @@ SEARCH_A_Z_SCRIPT = "(function () {\n" + REFLOW_TREE_JS + r"""
 # transparent, clipped) fails too.
 REFLOW_HIT_SCRIPT = r"""
 (function () {
-  var kinds = %(kinds)s, revealed = %(revealed)s;
+  var kinds = %(kinds)s, revealed = %(revealed)s, outside = %(outside)s;
   function label(el) {
     if (!el) return "nothing";
     var s = el.localName;
@@ -19520,9 +19521,12 @@ REFLOW_HIT_SCRIPT = r"""
     else
       regions.push([kind, el]);
   }
-  if (revealed) {
-    add(kinds[4], document.getElementById(revealed));
-  } else {
+  // A revealed result section, then the regions outside #search-results: all
+  // of them when nothing is revealed, and with outside also while a section
+  // is (Replikanti/interviewscam#80), because a rule can cover or hide them
+  // in that state alone.
+  if (revealed) add(kinds[4], document.getElementById(revealed));
+  if (!revealed || outside) {
     var q = document.getElementById("q");
     if (q && q.form) add(kinds[0], q.form);
     Array.prototype.forEach.call(document.querySelectorAll(".index-list"), function (el) {
@@ -20203,8 +20207,11 @@ def word_problems(words):
 
 
 def word_tally():
-    """What the word step did in a run: the words judged, and its seconds."""
-    return {"words": 0, "seconds": 0.0}
+    """What the word step did in a run: the words judged, and its seconds;
+    and per viewport width the regions checked outside a revealed result
+    section and their seconds, [regions, seconds]
+    (Replikanti/interviewscam#80)."""
+    return {"words": 0, "seconds": 0.0, "outside": {}}
 
 
 def region_words_summary(tally, words):
@@ -20213,10 +20220,39 @@ def region_words_summary(tally, words):
             "region words: not run (--wide-region-cells)")
 
 
-def reflow_hits(tools, session, findings, where, revealed=None, words=True, tally=None):
+def revealed_state_summary(tally, entries, outside, wide):
+    """The summary segment of the revealed state (Replikanti/interviewscam#80):
+    the regions checked outside a revealed section, over every cell and case
+    (8), and the entries each result list held in the region cells, with
+    #search-answer once more at one entry (revealed_section_hits); or why the
+    sections were checked alone."""
+    if not outside:
+        return ("revealed state: sections alone "
+                + ("(--wide-region-cells)" if wide else "(REFLOW_REVEALED_OUTSIDE is 0)"))
+    regions = sum(count for count, _ in tally["outside"].values())
+    return (f"revealed state: {regions} regions outside the sections, {entries} entries in "
+            "each list" + (f", #{SEARCH_SECTIONS[0][0]} also with 1" if entries > 1 else ""))
+
+
+def revealed_state_times(tally):
+    """The stderr line with the seconds of those regions, per viewport of the
+    region cells with the script running and in case (8)."""
+    def seconds(width):
+        return f"{tally['outside'].get(width, (0, 0.0))[1]:.1f} s"
+
+    return "reflow: revealed state: " + ", ".join(
+        [f"{width} x {height} {seconds(width)}"
+         for width, height, state in REFLOW_REGION_CELLS if state == 0]
+        + [f"case (8) {seconds(SEARCH_VIEWPORT[0])}"])
+
+
+def reflow_hits(tools, session, findings, where, revealed=None, words=True, tally=None,
+                outside=False):
     """The hit test and the paint check of the pinned regions (see
     REFLOW_HIT_SCRIPT); revealed: the id of a revealed result section, which
-    is then the only region. A region without a box is a "(shown)" finding.
+    is then the only region, or with outside the first one, before every
+    region outside the results (Replikanti/interviewscam#80). A region
+    without a box is a "(shown)" finding.
     On a page wider than the emulated viewport the hit test runs and no
     region is captured, a "(1)" finding (Replikanti/interviewscam#77): here
     and not in the callers, so every viewport and every revealed section has
@@ -20227,7 +20263,8 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
     box left out, 0 when the captures were refused."""
     tally = word_tally() if tally is None else tally
     seen = reflow_value(tools, session, REFLOW_HIT_SCRIPT % {
-        "kinds": json.dumps(REFLOW_HIT_KINDS), "revealed": json.dumps(revealed)}, where) or []
+        "kinds": json.dumps(REFLOW_HIT_KINDS), "revealed": json.dumps(revealed),
+        "outside": json.dumps(outside)}, where) or []
     regions = [region for region in seen if not region.get("absent")]
     for region in seen:
         if region.get("absent"):
@@ -20235,7 +20272,7 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
                          "box in this cell (display none on it or an ancestor, or display "
                          "contents), so nothing of it can be seen, tapped or captured; a "
                          "pinned region shows in every cell")
-    refused = None
+    refused = screen = None
     if any(region["height"] > 0 and region["width"] > 0 for region in regions):
         widths = reflow_value(tools, session, REFLOW_PAGE_WIDTH_SCRIPT, where)
         screen = widths.get("screen")
@@ -20245,7 +20282,13 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
         refused = region_width_problem(screen, widths, "its regions were not captured")
         if refused:
             findings.add(where, refused)
+    # The regions outside a revealed section come after it, so their seconds
+    # run from the first of them to the end of the loop.
+    beside, since = 0, None
     for region in regions:
+        if revealed and region["kind"] != REFLOW_HIT_KINDS[4]:
+            beside += 1
+            since = time.monotonic() if since is None else since
         what = f"{region['kind']} ({show(region['label'], 80)})"
         for layer in region.get("over", [])[:REFLOW_NAMED]:
             findings.add(where, f"(occlusion) {show(layer, 160)} lies over {what}: an element "
@@ -20497,6 +20540,10 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
                 findings.add(where, f"(words) {what}: {text}")
             tally["words"] += len(listed)
             tally["seconds"] += time.monotonic() - started
+    if beside and screen is not None and not refused:
+        entry = tally["outside"].setdefault(screen, [0, 0.0])
+        entry[0] += beside
+        entry[1] += time.monotonic() - since
     reflow_value(tools, session, "(function () { window.scrollTo(0, 0); return {}; })()", where)
     return 0 if refused else len(regions)
 
@@ -20510,16 +20557,78 @@ def reflow_emulate(tools, session, width, height):
                session=session)
 
 
+# The revealed state of the region cells (Replikanti/interviewscam#80, ADR-0003
+# part 6 amendment and Numbers). REFLOW_REVEALED_OUTSIDE 1: while a result
+# section is revealed, every pinned region outside it is checked too, and the
+# result lists hold the first REFLOW_REVEALED_ENTRIES entries of the tree's own
+# /a-z/, the most the partial answer shows; #search-answer shows once more
+# with one entry (revealed_section_hits). 0 is for the self-test's rows of
+# other rules; records mode leaves both out (ADR-0007 part 1).
+REFLOW_REVEALED_OUTSIDE = 1
+REFLOW_REVEALED_ENTRIES = SEARCH_PARTIAL_CAP
+REFLOW_REVEALED_ENTRIES_SCRIPT = r"""
+(function () {
+  var list = document.getElementsByClassName("index-list")[0];
+  return {entries: list ? Array.prototype.slice.call(list.children, 0, %d).map(
+    function (el) { return el.outerHTML; }) : null};
+})()
+""" % REFLOW_REVEALED_ENTRIES
+
+
+def revealed_entries(tools, session, findings, load, origin, public):
+    """The first REFLOW_REVEALED_ENTRIES entries of the tree's /a-z/ as the
+    browser holds them (outerHTML), for the lists of the revealed result
+    sections. [] on a tree without that page or without entries (the
+    production tree); a page that does not load, has no list, or shows
+    another number of entries than its file is a finding, never a silent
+    empty list."""
+    path = public / SEARCH_A_Z_REL
+    if not path.is_file():
+        return []
+    where = f"public/{SEARCH_A_Z_REL}"
+    error = load(f"{origin}/{SEARCH_A_Z_REL.removesuffix('index.html')}")
+    if error:
+        findings.add(where, f"did not load: {error}; the revealed result lists were not filled")
+        return []
+    paths = a_z_paths(path.read_text(encoding="utf-8", errors="replace"))
+    if paths is None:
+        findings.add(where, f"has no .{INDEX_LIST}; the revealed result lists were not filled")
+        return []
+    entries = reflow_value(tools, session, REFLOW_REVEALED_ENTRIES_SCRIPT, where).get("entries")
+    entries = entries if isinstance(entries, list) else []
+    if len(entries) != min(REFLOW_REVEALED_ENTRIES, len(paths)) \
+            or not all(isinstance(entry, str) for entry in entries):
+        findings.add(where, f"the browser lists {len(entries)} entries, the file {len(paths)}, of "
+                     f"which the first {REFLOW_REVEALED_ENTRIES} fill the revealed result lists; "
+                     "they were not filled")
+        return []
+    return entries
+
+
 # One search result section shown as search.js shows it (the box and that
 # section lose their hidden attribute, as in REFLOW_REVEAL_SCRIPT), or, with
-# shown null, every one hidden again (Replikanti/interviewscam#74).
+# shown null, every one hidden again (Replikanti/interviewscam#74). Every
+# result list is emptied first, as clear in search.js does, and the shown
+# section's is filled with the entries (Replikanti/interviewscam#80).
 REFLOW_SECTION_SCRIPT = r"""
 (function () {
   var shown = %(shown)s;
+  var entries = %(entries)s;
   var results = document.getElementById(%(results)s);
   %(ids)s.forEach(function (id) {
     var el = document.getElementById(id);
-    if (el) el.hidden = id !== shown;
+    if (!el) return;
+    el.hidden = id !== shown;
+    var lists = el.getElementsByClassName("index-list");
+    Array.prototype.forEach.call(lists, function (list) {
+      while (list.firstChild) list.removeChild(list.firstChild);
+    });
+    if (id !== shown) return;
+    if (lists[0]) entries.forEach(function (html) {
+      var holder = document.createElement("template");
+      holder.innerHTML = html;
+      lists[0].appendChild(document.importNode(holder.content, true));
+    });
   });
   if (results) results.hidden = shown === null;
   window.scrollTo(0, 0);
@@ -20528,39 +20637,51 @@ REFLOW_SECTION_SCRIPT = r"""
 """
 
 
-def reflow_section_script(shown):
-    """REFLOW_SECTION_SCRIPT for one section id, or None to hide them all."""
+def reflow_section_script(shown, entries=()):
+    """REFLOW_SECTION_SCRIPT for one section id, its list holding entries
+    (HTML texts), or None to hide them all."""
     return REFLOW_SECTION_SCRIPT % {
-        "shown": json.dumps(shown), "results": json.dumps(SEARCH_RESULTS),
+        "shown": json.dumps(shown), "entries": json.dumps(list(entries)),
+        "results": json.dumps(SEARCH_RESULTS),
         "ids": json.dumps([sid for sid, _ in SEARCH_SECTIONS])}
 
 
-def revealed_section_hits(tools, session, findings, where, words=True, tally=None):
+def revealed_section_hits(tools, session, findings, where, words=True, tally=None,
+                          outside=False, entries=()):
     """reflow_hits on each search result section, revealed in turn
     (Replikanti/interviewscam#74; case (8) captures them at 412 CSS px
-    only). words and tally as there. Returns the number of regions checked."""
+    only). words, tally and outside as there; entries: what the shown list
+    holds. With more than one, #search-answer shows once more with the first
+    alone: an exact answer has one entry for most names, and there a rule on
+    :last-child, or on an entry that is first and last, draws nearest to the
+    regions outside. Returns the number of regions checked."""
     count = 0
-    for sid, _ in SEARCH_SECTIONS:
-        cell = f"{where}, #{sid} revealed"
-        reflow_value(tools, session, reflow_section_script(sid), cell)
+    reveals = [(sid, entries, "") for sid, _ in SEARCH_SECTIONS]
+    if len(entries) > 1:
+        reveals.append((SEARCH_SECTIONS[0][0], entries[:1], " with one entry"))
+    for sid, held, note in reveals:
+        cell = f"{where}, #{sid} revealed{note}"
+        reflow_value(tools, session, reflow_section_script(sid, held), cell)
         count += reflow_hits(tools, session, findings, cell, revealed=sid, words=words,
-                             tally=tally)
+                             tally=tally, outside=outside)
     reflow_value(tools, session, reflow_section_script(None), where)
     return count
 
 
 def region_checks(tools, session, findings, copy_state, cell, state, honeypots, sections,
-                  words=True, tally=None):
+                  words=True, tally=None, outside=False, entries=()):
     """What runs in one region cell: case (6) (copy_state), case (10) (the
     page's file holds honeypots of its inputs) and the pinned regions; with
     the script running also each revealed search section, on a page that has
-    them (sections). words and tally as in reflow_hits. Returns (regions
-    checked, honeypots without a box)."""
+    them (sections). words and tally as in reflow_hits, outside and entries
+    as in revealed_section_hits. Returns (regions checked, honeypots without
+    a box)."""
     copy_state(cell, REFLOW_STATES[state], state == 0)
     unboxed = reflow_honeypots(tools, session, findings, cell, REFLOW_STATES[state], honeypots)
     regions = reflow_hits(tools, session, findings, cell, words=words, tally=tally)
     if state == 0 and sections:
-        regions += revealed_section_hits(tools, session, findings, cell, words, tally)
+        regions += revealed_section_hits(tools, session, findings, cell, words, tally,
+                                         outside, entries)
     return regions, unboxed
 
 
@@ -20626,9 +20747,10 @@ def region_cells(tools, session, findings, load, url, where, checks,
     return measured
 
 
-def search_case(tools, session, findings, public, origin, load, words=True, tally=None):
-    """Case (8) on one tree (see the comment above SEARCH_VIEWPORT). words
-    and tally as in reflow_hits. Returns the summary text."""
+def search_case(tools, session, findings, public, origin, load, words=True, tally=None,
+                outside=False):
+    """Case (8) on one tree (see the comment above SEARCH_VIEWPORT). words,
+    tally and outside as in reflow_hits. Returns the summary text."""
     where = "public/index.html (case (8), search)"
     home = public / "index.html"
     feed_path, a_z_path = public / SEARCH_FEED_REL, public / SEARCH_A_Z_REL
@@ -20939,7 +21061,8 @@ def search_case(tools, session, findings, public, origin, load, words=True, tall
             if expected not in reflowed:
                 reflowed.add(expected)
                 n_hits += reflow_hits(tools, session, findings, f"{where}, #{sid} for {label}",
-                                      revealed=sid, words=words, tally=tally)
+                                      revealed=sid, words=words, tally=tally,
+                                      outside=outside)
                 # (8f) cases (1) to (3) at 320 x 640 on the page as it stands.
                 emulate(REFLOW_WIDTH, REFLOW_HEIGHT)
                 result = tools.send("Runtime.evaluate", {
@@ -21022,6 +21145,11 @@ def cmd_reflow(args):
     # the stylesheet, which the public check holds (ADR-0007 part 1).
     words = not args.wide_region_cells
     tally = word_tally()
+    # The regions outside a revealed result section, and the entries of its
+    # list (Replikanti/interviewscam#80): not in records mode either, for the
+    # same reason.
+    outside = bool(REFLOW_REVEALED_OUTSIDE) and not args.wide_region_cells
+    entries = []
     pages = reflow_pages(public)
     if not pages:
         findings.add("public", "no HTML pages found; nothing was checked")
@@ -21336,6 +21464,8 @@ def cmd_reflow(args):
                         tools, session, load, origin + path, f"public/{rel}"))
                     style_reference = seen[1] if seen is not None else None
                     break
+        if outside and not args.no_region_cells:
+            entries = revealed_entries(tools, session, findings, load, origin, public)
         for rel, path in pages:
             where = f"public/{rel}"
             elements = parse_page((public / rel).read_text(encoding="utf-8",
@@ -21485,7 +21615,7 @@ def cmd_reflow(args):
                 if not args.no_region_cells:
                     started = time.monotonic()
                     n_hit_regions += revealed_section_hits(tools, session, findings, where,
-                                                           words, tally)
+                                                           words, tally, outside, entries)
                     base_seconds += time.monotonic() - started
             # (6) S1: scripting on, the script URLs blocked.
             tools.send("Network.enable", session=session)
@@ -21567,7 +21697,7 @@ def cmd_reflow(args):
                     nonlocal n_cell_regions, n_cell_honeypots
                     regions, unboxed = region_checks(
                         tools, session, findings, copy_state, cell, state, honeypots,
-                        bool(static_hidden["search-out"]), words, tally)
+                        bool(static_hidden["search-out"]), words, tally, outside, entries)
                     n_cell_regions += regions
                     n_cell_honeypots += unboxed
 
@@ -21582,7 +21712,9 @@ def cmd_reflow(args):
         # (8) the search, once per tree (M4 PR 4, ADR-0005 part 6).
         if not args.no_search:
             search_summary = search_case(tools, session, findings, public, origin, load,
-                                         words, tally)
+                                         words, tally, outside)
+        if outside:
+            print(revealed_state_times(tally), file=sys.stderr, flush=True)
         if not args.no_region_cells:
             print(f"reflow: region checks: {base_seconds:.1f} s in the base cell, "
                   f"{cell_seconds:.1f} s in {n_region_cells} more cells, word step "
@@ -21650,6 +21782,8 @@ def cmd_reflow(args):
                                   n_cell_honeypots,
                                   REFLOW_WIDE_REGION_CELLS if args.wide_region_cells else None))
                            + "; " + region_words_summary(tally, words)
+                           + "; " + revealed_state_summary(tally, len(entries), outside,
+                                                           args.wide_region_cells)
                            + search_summary)
 
 
@@ -25386,7 +25520,8 @@ def build_parser():
     # reflow-cells rows leave the comparison out; check.sh never passes it.
     p.add_argument("--no-style-baseline", action="store_true")
     # The region cells (Replikanti/interviewscam#74): the self-test's
-    # hand-made reflow fixtures and row tables but reflow-region-cells and
+    # hand-made reflow fixtures and row tables but reflow-region-cells,
+    # reflow-revealed (Replikanti/interviewscam#80) and
     # reflow-region-records leave them out (--no-region-cells); records mode
     # runs the base cell and the two wide cells only (--wide-region-cells,
     # REFLOW_WIDE_REGION_CELLS, Replikanti/interviewscam#82, ADR-0007 part

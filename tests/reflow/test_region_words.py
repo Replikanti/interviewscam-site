@@ -566,7 +566,7 @@ class Plumbing(unittest.TestCase):
         for words in (True, False):
             seen, tally = [], sitecheck.word_tally()
 
-            def spy(*args, revealed=None, words=True, tally=None):
+            def spy(*args, revealed=None, words=True, tally=None, outside=False):
                 seen.append((revealed, words, tally))
                 return 1
 
@@ -592,8 +592,11 @@ class Plumbing(unittest.TestCase):
             found = {}
             for call in calls:
                 found[call.func.id] = found.get(call.func.id, 0) + 1
-                given = [ast.unparse(a) for a in call.args[-2:]] + [
+                given = [ast.unparse(a) for a in call.args] + [
                     f"{k.arg}={ast.unparse(k.value)}" for k in call.keywords]
+                # What follows them is Replikanti/interviewscam#80's.
+                given = [a for a in given if a not in ("outside", "entries",
+                                                       "outside=outside")]
                 self.assertTrue(given[-2:] in (["words", "tally"],
                                                ["words=words", "tally=tally"]), given)
             self.assertEqual(found, callees)
