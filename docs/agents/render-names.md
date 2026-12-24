@@ -81,14 +81,17 @@ Replikanti/interviewscam#49) with at least one other character between them (`Av
 `Morgan+Placeholder`, `morgan_placeholder`), or none (`MorganPlaceholder`) only when every token has
 at least `JOIN_MIN_LETTERS` (4) letters, so "A. Bout" or "Li Ke" never match "About" or "like"; an
 initial (one letter plus only marks) matches only with a period right after it ("A. Page", "a.page",
-never "a page"), and a lone letter that an apostrophe of the name joins to its neighbour ("O'Neil",
-"Te'o", "Ng'ang'a") also with that apostrophe in place of the period: U+0027 or U+2019 in the text,
-then any separators but a stroke (`APOSTROPHE_RUN`), and in the name U+0027 and the 19 characters of
-`apostrophes()` (Replikanti/interviewscam#101); "Sean O Neil" and "Sean ONeil" stay unread for
-"Sean O'Neil" (rows `confusables/name-apostrophe*`,
-`render-persona/*alias-apostrophe-*`, `pass-alias-inside-longer-apostrophe`,
+never "a page"), and a lone letter that an apostrophe of the name touches on either side ("O'Neil",
+"Te'o", "van 't", "'t" first or "P'" last in the name; not the "K." of "Vasil' K.") also with that
+apostrophe in place of the period, one of the two for a letter with one on each side ("Rock 'n'
+Roll"): U+0027 or U+2019 in the text, then any separators but a stroke (`APOSTROPHE_RUN`), before it
+only backslashes, or any separators where the name has some there (`APOSTROPHE_FREE`), and in the
+name U+0027 and the 19 characters of `apostrophes()` (Replikanti/interviewscam#101); "Sean O Neil",
+"Sean O 'Neil" and "Sean ONeil" stay unread for "Sean O'Neil" (rows `confusables/name-apostrophe*`,
+`render-persona/*alias-apostrophe-*`, `pass-alias-inside-longer-apostrophe*`,
+`pass-hidden-alias-apostrophe-*`,
 `pass-hidden-alias-initial-no-apostrophe`, `records-persona/*labelled-artifacts-apostrophe*`,
-`alias-apostrophe-in-body`, and the real build `render/pass-persona-apostrophe`);
+`alias-apostrophe-*in-body`, and the real build `render/pass-persona-apostrophe`);
 
 a match runs over the marks right after its end (possessive, after the last token only) that attach
 to its last letter (`end_marks`: the marks of the letter's script by `script_word`, the first word
