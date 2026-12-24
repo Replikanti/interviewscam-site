@@ -1128,15 +1128,20 @@ def word_variants(text, reading=0, name=False):
     collapsed (R5); with a reading other than R0, each variant under
     that reading of NAME_READINGS instead (R5, Replikanti/interviewscam#28
     PR 2). With name, the text is a persona name, which V1 to V3 read in
-    its drawn order whether or not that differs from the stored one."""
+    its drawn order whether or not that differs from the stored one, and
+    past R0 each variant stands next to its form without the invisibles
+    that draw nothing (UNSEEN), because the fold keeps many of them as APART
+    and a text can leave them out (Replikanti/interviewscam#98)."""
     variants = written_variants(text)
+    if reading and name:
+        variants |= {re.sub(UNSEEN, "", v) for v in variants}
     if reading and name and not NAME_READING_FORMS[reading][1]:
         # As name_pattern: only the stroke readings keep the name's case.
         variants = {unicodedata.normalize("NFKC", v).casefold() for v in variants}
     if reading and name and NAME_READING_FORMS[reading][2]:
-        return {name_fold(visual_order(v), reading, drawn=True) for v in variants}
+        return {name_fold(visual_order(v), reading, drawn=True, name=True) for v in variants}
     if reading:
-        return {name_fold(v, reading) for v in variants}
+        return {name_fold(v, reading, name=name) for v in variants}
     # R0 moves the marks a name's end run would not take after the ones it
     # takes, as rules 4, 9 and 12 do (Replikanti/interviewscam#56 D3).
     return {defer_apart_marks(" ".join(unicodedata.normalize("NFKC", v).translate(INVISIBLE)
@@ -1484,8 +1489,9 @@ def blank_name_problems(record):
     follows, unless another reading finds the name there ("ミカ" + U+309B in
     R3). The invisibles are left out for the last two: a variation
     selector at the end of a name ("例 健一" + U+E0100) draws nothing, and R5
-    finds that name at R0 with and without it. The length of a name has no
-    bound, because the search of R5 needs none (r5_finds)."""
+    finds that name with and without it, past R0 too (word_variants,
+    Replikanti/interviewscam#98). The length of a name has no bound, because
+    the search of R5 needs none (r5_finds)."""
     if not is_persona(record):
         return []
     names = [("params.name", record.params.get("name"))]
@@ -5635,10 +5641,32 @@ STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "
 # The lookahead refuses a digit too, so "011ie" is not cut back to a held
 # "01" (delta review 3 finding 1). A Hangul filler is a letter here (Lo), so
 # a run next to one is not held, and stroke_pattern reads it both ways from
-# the name's side (Replikanti/interviewscam#94).
+# the name's side (Replikanti/interviewscam#94). A modifier letter (Lm) and
+# U+4E28 are letters here too, and an invisible is none: where a reader sees
+# the digits differently, name_fold reads the text a second time with
+# SEEN_DIGIT_RUN instead (Replikanti/interviewscam#97).
 DIGIT_RUN = re.compile(r"(?<![^\W_])[0-9]{2,}(?![^\W_])")
 DIGIT_HOLD = str.maketrans({str(d): chr(0xE010 + d) for d in range(10)})
 DIGIT_RELEASE = str.maketrans({chr(0xE010 + d): str(d) for d in range(10)})
+# The digit run of the second reading of a text (name_fold, hold_digits;
+# Replikanti/interviewscam#97): only an ASCII letter or digit next to the run
+# makes it letters, and the invisibles that draw nothing (UNSEEN) are looked
+# through, between the digits too. The Hangul fillers are not in UNSEEN,
+# because they draw a blank and separate. The lookbehind for UNSEEN lets a
+# match start only at the head of a run of invisibles, so the scan stays
+# linear, and the quantifiers are possessive, so a run is never cut back.
+UNSEEN = mark_class(sorted(set(INVISIBLE) - set(HANGUL_FILLERS)))
+SEEN_DIGIT_RUN = re.compile(rf"(?<![0-9A-Za-z])(?<!{UNSEEN}){UNSEEN}*+[0-9](?:{UNSEEN}*+[0-9])++"
+                            rf"{UNSEEN}*+(?![0-9A-Za-z])")
+# What stands between the two readings of a text: the table reads "0" as
+# "o", so no name written in letters and digits folds to a lone "0", and
+# none runs from the first reading into the second.
+SECOND_READING = " 0 "
+# U+0345 and every letter that holds it, all in the Greek Extended block
+# (confusables/name-second-reading-classes). str.casefold turns the mark into
+# the letter iota, while _skeleton reads it as a mark and drops it.
+IOTA_SUBSCRIPT = mark_class([0x345] + [cp for cp in range(0x1F00, 0x2000)
+                                       if "\u0345" in unicodedata.normalize("NFD", chr(cp))])
 # Rule (a) of caps_l: a written "l" next to a Latin capital, also with
 # invisibles between them (INVISIBLE, the Hangul fillers included), which
 # draw no gap or a blank the readings past R0 read through
@@ -6197,8 +6225,38 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
                      "or the fold changed (ADR-0004 Numbers)")
 
 
+def hold_digits(text, seen=False):
+    """text with the digits of every DIGIT_RUN held (DIGIT_HOLD); with
+    seen, of every SEEN_DIGIT_RUN."""
+    return (SEEN_DIGIT_RUN if seen else DIGIT_RUN).sub(
+        lambda m: m.group().translate(DIGIT_HOLD), text)
+
+
+def small_letters(text):
+    """text case-folded as a name is, but for IOTA_SUBSCRIPT, which only
+    takes its small letter: "Al" + U+0345 is not the name "Ali"."""
+    return "".join(part.lower() if i % 2 else part.casefold()
+                   for i, part in enumerate(re.split(f"({IOTA_SUBSCRIPT})", text)))
+
+
+@functools.cache
+def case_apart(c):
+    """c is a capital that the R2 table reads differently from its small
+    letter, as it does many Greek and Cyrillic ones ("Л" and "л")."""
+    low = small_letters(c)
+    return low != c and _skeleton(c, True, True) != _skeleton(low, True, True)
+
+
+def reads_twice(text, capital_i):
+    """name_fold reads text a second time: a digit run is held in only one
+    of the two readings, or, under R2 and V2 (capital_i), a capital is
+    case_apart. ASCII text never is."""
+    return not text.isascii() and (hold_digits(text) != hold_digits(text, True)
+                                   or (capital_i and any(map(case_apart, set(text)))))
+
+
 @functools.lru_cache(maxsize=8192)
-def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
+def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False):
     """Reading R1 of a name (R2 with capital_i, the stroke reading R3 with
     stroke, V1 to V3 with visual): the skeleton loop with the combining
     marks handled as for the state sentences (fix round 1 of PR 2, review
@@ -6216,9 +6274,13 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
     space of a name, so a pattern search over a run of them would take
     quadratic time, and the length stays, so a name that holds separators
     of its own meets as many as before. name_fold
-    matches the persona names with it (Replikanti/interviewscam#28 PR 2)."""
-    text = DIGIT_RUN.sub(lambda m: m.group().translate(DIGIT_HOLD),
-                         text.translate(STROKE_FORGERY))
+    matches the persona names with it (Replikanti/interviewscam#28 PR 2).
+    With seen, the second reading of a text (Replikanti/interviewscam#97):
+    the digits a reader sees apart are held (SEEN_DIGIT_RUN), and with
+    capital_i the text is case-folded first, as the name is (small_letters)."""
+    text = hold_digits(text.translate(STROKE_FORGERY), seen)
+    if seen and capital_i:
+        text = small_letters(text)
     if stroke:
         text = caps_l(text)
     folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
@@ -6277,22 +6339,32 @@ def reading_note(reading):
     return DRAWN_NOTE if NAME_READING_FORMS[reading][2] else LOOKALIKE_NOTE
 
 
-def name_fold(text, reading, drawn=False, cache=True):
+def name_fold(text, reading, drawn=False, cache=True, name=False):
     """text under one reading of NAME_READINGS. With drawn, text is
     already in the order a browser draws it (visual_spans, or a name
     token), so V1 to V3 do not reorder it again; without it, V1 to V3 give
     "" for a text that draws as stored, which R1 to R3 read. Without cache,
     the fold bypasses the caches: rules 4 and 9 fold whole pages and files
-    once each, and a cache of them only holds memory."""
+    once each, and a cache of them only holds memory. Past R0 a text whose
+    digits or capitals a reader sees differently (reads_twice) gives its
+    fold, SECOND_READING and its fold with seen (skeleton_fold), so a search
+    finds all it found in the first (Replikanti/interviewscam#97). With name,
+    text is a persona name or a token of one, which is read once: its second
+    reading would only match a text that has one too."""
     if reading == 0:
         return defer_apart_marks(fold_words(text))
     capital_i, stroke, visual = NAME_READING_FORMS[reading]
+    shown = text
     if visual and not drawn:
         order = visual_order if cache else visual_order.__wrapped__
-        if order(text) == text:
+        shown = order(text)
+        if shown == text:
             return ""
     fold = skeleton_fold if cache else skeleton_fold.__wrapped__
-    return fold(text, capital_i, visual and not drawn, stroke)
+    folded = fold(text, capital_i, visual and not drawn, stroke)
+    if name or not reads_twice(shown, capital_i):
+        return folded
+    return folded + SECOND_READING + fold(shown, capital_i, False, stroke, True)
 
 
 def reading_folds(texts, drawn, reading, memo, uncached):
@@ -6357,9 +6429,11 @@ def stroke_pattern(text, reading):
     A word of two or more digits in a folded name is a held one (DIGIT_RUN):
     the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
     to DIGIT_RUN, so a text that puts one next to the digits reads them as
-    the letters of the table. Past R0 a digit word with a "0" or a "1"
-    therefore also matches as those letters (Replikanti/interviewscam#94),
-    only where an APART stands right before it, or inside or right after it,
+    the letters of the table, in its first reading; the second one
+    (name_fold, Replikanti/interviewscam#97) holds them, but one name can need
+    both ("Bi", "11", "y" and "10" with fillers for "Billy 10"). Past R0 a
+    digit word with a "0" or a "1" therefore also matches as those letters
+    (Replikanti/interviewscam#94), only where an APART stands right before it, or inside or right after it,
     so "Avery Lo" is not the name "Avery 10". A stroke right before or after
     the letters refuses them: a stroke also stands for a space of the name,
     so "110" between fillers would read as a separator and "10"."""
@@ -6772,7 +6846,7 @@ def lookup_urls(record):
 
 
 @functools.lru_cache(maxsize=4096)
-def name_pattern(name, reading=0):
+def name_pattern(name, reading=0, seen=None):
     """A name as whole words under one reading of NAME_READINGS (rules 4, 9
     and 12): its alphanumeric tokens in order, with a run of other
     characters between them (or none, when every token has
@@ -6790,7 +6864,11 @@ def name_pattern(name, reading=0):
     Tokens carry their combining marks in every reading, so an initial is
     one letter plus only marks, and a match extends over the marks right
     after its end before the whole-word bound, so it never ends between a
-    letter and its mark (Replikanti/interviewscam#49)."""
+    letter and its mark (Replikanti/interviewscam#49).
+
+    With seen (False or True), a pattern for label_covers only: each token is
+    folded as it is written, with its case, marks and invisibles, as the text
+    of a page is in its first or its second reading (skeleton_fold)."""
     visual = reading != 0 and NAME_READING_FORMS[reading][2]
     source = visual_order(name) if visual else name
     # Not defer_apart_marks here: under R0 each token's text comes from
@@ -6830,17 +6908,24 @@ def name_pattern(name, reading=0):
     # case-folded tokens stand in where the name as written tokenises
     # differently (a combining mark of its own between two letters).
     cased = None
-    if reading and NAME_READING_FORMS[reading][1]:
+    if seen is not None:
+        cased = re.findall(rf"[^\W_](?:[^\W_]|{combining_marks()}|{UNSEEN})*", source)
+    elif reading and NAME_READING_FORMS[reading][1]:
         cased = name_token().findall(unicodedata.normalize("NFKC", source).translate(INVISIBLE))
-        if len(cased) != len(tokens):
-            cased = None
+    if cased and len(cased) != len(tokens):
+        cased = None
     joinable = all(sum(c.isalpha() for c in tok) >= JOIN_MIN_LETTERS for tok in tokens)
 
     def initial(tok):
         return tok[0].isalpha() and len(tok.translate(MARKS_DROPPED)) == 1
     parts = []
     for i, tok in enumerate(tokens):
-        text = name_fold(cased[i] if cased else tok, reading, drawn=True)
+        tok = cased[i] if cased else tok
+        if seen is None:
+            text = name_fold(tok, reading, drawn=True, name=True)
+        else:
+            capital_i, stroke, _ = NAME_READING_FORMS[reading]
+            text = skeleton_fold(tok, capital_i, False, stroke, seen)
         if not text:
             return NEVER
         if i:
@@ -6855,9 +6940,28 @@ def name_pattern(name, reading=0):
         gap = GAP if reading else ""
         if reading and re.search(f" {KANA_MARK}{APART}*$", text):
             gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
-        period = rf"{gap}\." if initial(tok) else ""
+        period = rf"{gap}\." if initial(tokens[i]) else ""
         parts.append(stroke_pattern(text, reading) + period)
     return re.compile(f"{before}{''.join(parts)}{after}")
+
+
+@functools.lru_cache(maxsize=4096)
+def label_covers(name, reading):
+    """The patterns of a name whose label covers a shorter one inside it
+    (rule 4): name_pattern, and past R0 the name as a page writes it, folded
+    as the page is, once for each reading of a text (name_fold). name_pattern
+    reads the name once and without its marks, so it misses "Riley Zoë2010"
+    in the second reading, which holds the digits, and "Riley Ḫana" in both,
+    where the table reads the letter with its mark (Replikanti/interviewscam#97
+    fix round 1). The words may stand apart and the initials take their
+    period as in name_pattern, so "Riley-Zoë2010" covers too, and the name
+    may stand in small or capital letters, which only R2 and V2 read alike
+    (fix round 3). These patterns only cover; no rule finds a name with them."""
+    patterns = [name_pattern(name, reading)]
+    if reading:
+        patterns += [name_pattern(form, reading, seen) for form in (name, name.casefold(), name.upper())
+                     for seen in (False, True)]
+    return list(dict.fromkeys(patterns))
 
 
 def document_titles(page):
@@ -7534,7 +7638,7 @@ def persona_label_problems(page, personas, own=None):
             # A shorter name inside a labelled longer one (an alias that
             # is part of the name) is covered by that label.
             covered = [(m.start(), m.end()) for _, other in names
-                       for m in name_pattern(other, reading).finditer(text)
+                       for cover in label_covers(other, reading) for m in cover.finditer(text)
                        if label.match(text, m.end())]
             # The span exemption applies to the joined texts only:
             # attribute values and JSON-LD strings get none, so a marker
@@ -16208,14 +16312,14 @@ REFLOW_HEIGHT = 640
 # attempt alone outlasts the longest stall seen, at most 70.3 s (PR 5 job
 # 20, image 20261101), so it is absorbed whether a killed Chrome keeps its
 # progress, the stall lies outside the VM, or only a fresh Chrome helps.
-# Upper bound: the 350-minute workflow cap (derived from the job duration
-# on a bucketed base of 10500 s, the slowest complete job, 10297 s, plus
+# Upper bound: the 360-minute workflow cap (derived from the job duration
+# on a bucketed base of 10800 s, the slowest green job, 10540 s, plus
 # 46 s of drift, rounded up to the next 5 minutes; M5b PR 2 fix rounds 9 and
-# 10, last re-derived in Replikanti/interviewscam#81, ADR-0004 Numbers) holds
+# 10, last re-derived in Replikanti/interviewscam#80, ADR-0004 Numbers) holds
 # the base, a fully used window (2 x L) and one more 70 s stall, so L is at
-# most 5215 s; 75 s leaves 10280 s of the cap. Below 71 s job 20's shape
-# depends on a restart helping again; above 5215 s an absorbed window plus
-# a second stall is cancelled at 350 minutes.
+# most 5365 s; 75 s leaves 10580 s of the cap. Below 71 s job 20's shape
+# depends on a restart helping again; above 5365 s an absorbed window plus
+# a second stall is cancelled at 360 minutes.
 REFLOW_LAUNCH_TIMEOUT = 75
 # The budget of every later answer (ADR-0003 Numbers). A 23-page call makes
 # about 70 page-level calls in 1.9 to 2.8 s on the runner, and no later call
@@ -19383,7 +19487,8 @@ SEARCH_A_Z_SCRIPT = "(function () {\n" + REFLOW_TREE_JS + r"""
 # region without a box is a finding of its own, "(shown)",
 # Replikanti/interviewscam#74; the Home search form; outside #search-results every
 # .index-list, every .no-report block and the What to do now panel; in case
-# (8) each revealed result section with its panel and blocks) is a region
+# (8) and in the region cells each revealed result section with its panel and
+# blocks, plus the regions outside it, Replikanti/interviewscam#80) is a region
 # kind. For every link, button and input in it, scrolled into view, the
 # element at its centre must be the control or inside it, so an overlay
 # (a <dialog open>, a positioned element, a pseudo-element) over it fails
@@ -19396,7 +19501,7 @@ SEARCH_A_Z_SCRIPT = "(function () {\n" + REFLOW_TREE_JS + r"""
 # transparent, clipped) fails too.
 REFLOW_HIT_SCRIPT = r"""
 (function () {
-  var kinds = %(kinds)s, revealed = %(revealed)s;
+  var kinds = %(kinds)s, revealed = %(revealed)s, outside = %(outside)s;
   function label(el) {
     if (!el) return "nothing";
     var s = el.localName;
@@ -19416,9 +19521,12 @@ REFLOW_HIT_SCRIPT = r"""
     else
       regions.push([kind, el]);
   }
-  if (revealed) {
-    add(kinds[4], document.getElementById(revealed));
-  } else {
+  // A revealed result section, then the regions outside #search-results: all
+  // of them when nothing is revealed, and with outside also while a section
+  // is (Replikanti/interviewscam#80), because a rule can cover or hide them
+  // in that state alone.
+  if (revealed) add(kinds[4], document.getElementById(revealed));
+  if (!revealed || outside) {
     var q = document.getElementById("q");
     if (q && q.form) add(kinds[0], q.form);
     Array.prototype.forEach.call(document.querySelectorAll(".index-list"), function (el) {
@@ -20099,8 +20207,11 @@ def word_problems(words):
 
 
 def word_tally():
-    """What the word step did in a run: the words judged, and its seconds."""
-    return {"words": 0, "seconds": 0.0}
+    """What the word step did in a run: the words judged, and its seconds;
+    and per viewport width the regions checked outside a revealed result
+    section and their seconds, [regions, seconds]
+    (Replikanti/interviewscam#80)."""
+    return {"words": 0, "seconds": 0.0, "outside": {}}
 
 
 def region_words_summary(tally, words):
@@ -20109,10 +20220,39 @@ def region_words_summary(tally, words):
             "region words: not run (--wide-region-cells)")
 
 
-def reflow_hits(tools, session, findings, where, revealed=None, words=True, tally=None):
+def revealed_state_summary(tally, entries, outside, wide):
+    """The summary segment of the revealed state (Replikanti/interviewscam#80):
+    the regions checked outside a revealed section, over every cell and case
+    (8), and the entries each result list held in the region cells, with
+    #search-answer once more at one entry (revealed_section_hits); or why the
+    sections were checked alone."""
+    if not outside:
+        return ("revealed state: sections alone "
+                + ("(--wide-region-cells)" if wide else "(REFLOW_REVEALED_OUTSIDE is 0)"))
+    regions = sum(count for count, _ in tally["outside"].values())
+    return (f"revealed state: {regions} regions outside the sections, {entries} entries in "
+            "each list" + (f", #{SEARCH_SECTIONS[0][0]} also with 1" if entries > 1 else ""))
+
+
+def revealed_state_times(tally):
+    """The stderr line with the seconds of those regions, per viewport of the
+    region cells with the script running and in case (8)."""
+    def seconds(width):
+        return f"{tally['outside'].get(width, (0, 0.0))[1]:.1f} s"
+
+    return "reflow: revealed state: " + ", ".join(
+        [f"{width} x {height} {seconds(width)}"
+         for width, height, state in REFLOW_REGION_CELLS if state == 0]
+        + [f"case (8) {seconds(SEARCH_VIEWPORT[0])}"])
+
+
+def reflow_hits(tools, session, findings, where, revealed=None, words=True, tally=None,
+                outside=False):
     """The hit test and the paint check of the pinned regions (see
     REFLOW_HIT_SCRIPT); revealed: the id of a revealed result section, which
-    is then the only region. A region without a box is a "(shown)" finding.
+    is then the only region, or with outside the first one, before every
+    region outside the results (Replikanti/interviewscam#80). A region
+    without a box is a "(shown)" finding.
     On a page wider than the emulated viewport the hit test runs and no
     region is captured, a "(1)" finding (Replikanti/interviewscam#77): here
     and not in the callers, so every viewport and every revealed section has
@@ -20123,7 +20263,8 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
     box left out, 0 when the captures were refused."""
     tally = word_tally() if tally is None else tally
     seen = reflow_value(tools, session, REFLOW_HIT_SCRIPT % {
-        "kinds": json.dumps(REFLOW_HIT_KINDS), "revealed": json.dumps(revealed)}, where) or []
+        "kinds": json.dumps(REFLOW_HIT_KINDS), "revealed": json.dumps(revealed),
+        "outside": json.dumps(outside)}, where) or []
     regions = [region for region in seen if not region.get("absent")]
     for region in seen:
         if region.get("absent"):
@@ -20131,7 +20272,7 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
                          "box in this cell (display none on it or an ancestor, or display "
                          "contents), so nothing of it can be seen, tapped or captured; a "
                          "pinned region shows in every cell")
-    refused = None
+    refused = screen = None
     if any(region["height"] > 0 and region["width"] > 0 for region in regions):
         widths = reflow_value(tools, session, REFLOW_PAGE_WIDTH_SCRIPT, where)
         screen = widths.get("screen")
@@ -20141,7 +20282,13 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
         refused = region_width_problem(screen, widths, "its regions were not captured")
         if refused:
             findings.add(where, refused)
+    # The regions outside a revealed section come after it, so their seconds
+    # run from the first of them to the end of the loop.
+    beside, since = 0, None
     for region in regions:
+        if revealed and region["kind"] != REFLOW_HIT_KINDS[4]:
+            beside += 1
+            since = time.monotonic() if since is None else since
         what = f"{region['kind']} ({show(region['label'], 80)})"
         for layer in region.get("over", [])[:REFLOW_NAMED]:
             findings.add(where, f"(occlusion) {show(layer, 160)} lies over {what}: an element "
@@ -20393,6 +20540,10 @@ def reflow_hits(tools, session, findings, where, revealed=None, words=True, tall
                 findings.add(where, f"(words) {what}: {text}")
             tally["words"] += len(listed)
             tally["seconds"] += time.monotonic() - started
+    if beside and screen is not None and not refused:
+        entry = tally["outside"].setdefault(screen, [0, 0.0])
+        entry[0] += beside
+        entry[1] += time.monotonic() - since
     reflow_value(tools, session, "(function () { window.scrollTo(0, 0); return {}; })()", where)
     return 0 if refused else len(regions)
 
@@ -20406,16 +20557,78 @@ def reflow_emulate(tools, session, width, height):
                session=session)
 
 
+# The revealed state of the region cells (Replikanti/interviewscam#80, ADR-0003
+# part 6 amendment and Numbers). REFLOW_REVEALED_OUTSIDE 1: while a result
+# section is revealed, every pinned region outside it is checked too, and the
+# result lists hold the first REFLOW_REVEALED_ENTRIES entries of the tree's own
+# /a-z/, the most the partial answer shows; #search-answer shows once more
+# with one entry (revealed_section_hits). 0 is for the self-test's rows of
+# other rules; records mode leaves both out (ADR-0007 part 1).
+REFLOW_REVEALED_OUTSIDE = 1
+REFLOW_REVEALED_ENTRIES = SEARCH_PARTIAL_CAP
+REFLOW_REVEALED_ENTRIES_SCRIPT = r"""
+(function () {
+  var list = document.getElementsByClassName("index-list")[0];
+  return {entries: list ? Array.prototype.slice.call(list.children, 0, %d).map(
+    function (el) { return el.outerHTML; }) : null};
+})()
+""" % REFLOW_REVEALED_ENTRIES
+
+
+def revealed_entries(tools, session, findings, load, origin, public):
+    """The first REFLOW_REVEALED_ENTRIES entries of the tree's /a-z/ as the
+    browser holds them (outerHTML), for the lists of the revealed result
+    sections. [] on a tree without that page or without entries (the
+    production tree); a page that does not load, has no list, or shows
+    another number of entries than its file is a finding, never a silent
+    empty list."""
+    path = public / SEARCH_A_Z_REL
+    if not path.is_file():
+        return []
+    where = f"public/{SEARCH_A_Z_REL}"
+    error = load(f"{origin}/{SEARCH_A_Z_REL.removesuffix('index.html')}")
+    if error:
+        findings.add(where, f"did not load: {error}; the revealed result lists were not filled")
+        return []
+    paths = a_z_paths(path.read_text(encoding="utf-8", errors="replace"))
+    if paths is None:
+        findings.add(where, f"has no .{INDEX_LIST}; the revealed result lists were not filled")
+        return []
+    entries = reflow_value(tools, session, REFLOW_REVEALED_ENTRIES_SCRIPT, where).get("entries")
+    entries = entries if isinstance(entries, list) else []
+    if len(entries) != min(REFLOW_REVEALED_ENTRIES, len(paths)) \
+            or not all(isinstance(entry, str) for entry in entries):
+        findings.add(where, f"the browser lists {len(entries)} entries, the file {len(paths)}, of "
+                     f"which the first {REFLOW_REVEALED_ENTRIES} fill the revealed result lists; "
+                     "they were not filled")
+        return []
+    return entries
+
+
 # One search result section shown as search.js shows it (the box and that
 # section lose their hidden attribute, as in REFLOW_REVEAL_SCRIPT), or, with
-# shown null, every one hidden again (Replikanti/interviewscam#74).
+# shown null, every one hidden again (Replikanti/interviewscam#74). Every
+# result list is emptied first, as clear in search.js does, and the shown
+# section's is filled with the entries (Replikanti/interviewscam#80).
 REFLOW_SECTION_SCRIPT = r"""
 (function () {
   var shown = %(shown)s;
+  var entries = %(entries)s;
   var results = document.getElementById(%(results)s);
   %(ids)s.forEach(function (id) {
     var el = document.getElementById(id);
-    if (el) el.hidden = id !== shown;
+    if (!el) return;
+    el.hidden = id !== shown;
+    var lists = el.getElementsByClassName("index-list");
+    Array.prototype.forEach.call(lists, function (list) {
+      while (list.firstChild) list.removeChild(list.firstChild);
+    });
+    if (id !== shown) return;
+    if (lists[0]) entries.forEach(function (html) {
+      var holder = document.createElement("template");
+      holder.innerHTML = html;
+      lists[0].appendChild(document.importNode(holder.content, true));
+    });
   });
   if (results) results.hidden = shown === null;
   window.scrollTo(0, 0);
@@ -20424,39 +20637,51 @@ REFLOW_SECTION_SCRIPT = r"""
 """
 
 
-def reflow_section_script(shown):
-    """REFLOW_SECTION_SCRIPT for one section id, or None to hide them all."""
+def reflow_section_script(shown, entries=()):
+    """REFLOW_SECTION_SCRIPT for one section id, its list holding entries
+    (HTML texts), or None to hide them all."""
     return REFLOW_SECTION_SCRIPT % {
-        "shown": json.dumps(shown), "results": json.dumps(SEARCH_RESULTS),
+        "shown": json.dumps(shown), "entries": json.dumps(list(entries)),
+        "results": json.dumps(SEARCH_RESULTS),
         "ids": json.dumps([sid for sid, _ in SEARCH_SECTIONS])}
 
 
-def revealed_section_hits(tools, session, findings, where, words=True, tally=None):
+def revealed_section_hits(tools, session, findings, where, words=True, tally=None,
+                          outside=False, entries=()):
     """reflow_hits on each search result section, revealed in turn
     (Replikanti/interviewscam#74; case (8) captures them at 412 CSS px
-    only). words and tally as there. Returns the number of regions checked."""
+    only). words, tally and outside as there; entries: what the shown list
+    holds. With more than one, #search-answer shows once more with the first
+    alone: an exact answer has one entry for most names, and there a rule on
+    :last-child, or on an entry that is first and last, draws nearest to the
+    regions outside. Returns the number of regions checked."""
     count = 0
-    for sid, _ in SEARCH_SECTIONS:
-        cell = f"{where}, #{sid} revealed"
-        reflow_value(tools, session, reflow_section_script(sid), cell)
+    reveals = [(sid, entries, "") for sid, _ in SEARCH_SECTIONS]
+    if len(entries) > 1:
+        reveals.append((SEARCH_SECTIONS[0][0], entries[:1], " with one entry"))
+    for sid, held, note in reveals:
+        cell = f"{where}, #{sid} revealed{note}"
+        reflow_value(tools, session, reflow_section_script(sid, held), cell)
         count += reflow_hits(tools, session, findings, cell, revealed=sid, words=words,
-                             tally=tally)
+                             tally=tally, outside=outside)
     reflow_value(tools, session, reflow_section_script(None), where)
     return count
 
 
 def region_checks(tools, session, findings, copy_state, cell, state, honeypots, sections,
-                  words=True, tally=None):
+                  words=True, tally=None, outside=False, entries=()):
     """What runs in one region cell: case (6) (copy_state), case (10) (the
     page's file holds honeypots of its inputs) and the pinned regions; with
     the script running also each revealed search section, on a page that has
-    them (sections). words and tally as in reflow_hits. Returns (regions
-    checked, honeypots without a box)."""
+    them (sections). words and tally as in reflow_hits, outside and entries
+    as in revealed_section_hits. Returns (regions checked, honeypots without
+    a box)."""
     copy_state(cell, REFLOW_STATES[state], state == 0)
     unboxed = reflow_honeypots(tools, session, findings, cell, REFLOW_STATES[state], honeypots)
     regions = reflow_hits(tools, session, findings, cell, words=words, tally=tally)
     if state == 0 and sections:
-        regions += revealed_section_hits(tools, session, findings, cell, words, tally)
+        regions += revealed_section_hits(tools, session, findings, cell, words, tally,
+                                         outside, entries)
     return regions, unboxed
 
 
@@ -20522,9 +20747,10 @@ def region_cells(tools, session, findings, load, url, where, checks,
     return measured
 
 
-def search_case(tools, session, findings, public, origin, load, words=True, tally=None):
-    """Case (8) on one tree (see the comment above SEARCH_VIEWPORT). words
-    and tally as in reflow_hits. Returns the summary text."""
+def search_case(tools, session, findings, public, origin, load, words=True, tally=None,
+                outside=False):
+    """Case (8) on one tree (see the comment above SEARCH_VIEWPORT). words,
+    tally and outside as in reflow_hits. Returns the summary text."""
     where = "public/index.html (case (8), search)"
     home = public / "index.html"
     feed_path, a_z_path = public / SEARCH_FEED_REL, public / SEARCH_A_Z_REL
@@ -20835,7 +21061,8 @@ def search_case(tools, session, findings, public, origin, load, words=True, tall
             if expected not in reflowed:
                 reflowed.add(expected)
                 n_hits += reflow_hits(tools, session, findings, f"{where}, #{sid} for {label}",
-                                      revealed=sid, words=words, tally=tally)
+                                      revealed=sid, words=words, tally=tally,
+                                      outside=outside)
                 # (8f) cases (1) to (3) at 320 x 640 on the page as it stands.
                 emulate(REFLOW_WIDTH, REFLOW_HEIGHT)
                 result = tools.send("Runtime.evaluate", {
@@ -20918,6 +21145,11 @@ def cmd_reflow(args):
     # the stylesheet, which the public check holds (ADR-0007 part 1).
     words = not args.wide_region_cells
     tally = word_tally()
+    # The regions outside a revealed result section, and the entries of its
+    # list (Replikanti/interviewscam#80): not in records mode either, for the
+    # same reason.
+    outside = bool(REFLOW_REVEALED_OUTSIDE) and not args.wide_region_cells
+    entries = []
     pages = reflow_pages(public)
     if not pages:
         findings.add("public", "no HTML pages found; nothing was checked")
@@ -21232,6 +21464,8 @@ def cmd_reflow(args):
                         tools, session, load, origin + path, f"public/{rel}"))
                     style_reference = seen[1] if seen is not None else None
                     break
+        if outside and not args.no_region_cells:
+            entries = revealed_entries(tools, session, findings, load, origin, public)
         for rel, path in pages:
             where = f"public/{rel}"
             elements = parse_page((public / rel).read_text(encoding="utf-8",
@@ -21381,7 +21615,7 @@ def cmd_reflow(args):
                 if not args.no_region_cells:
                     started = time.monotonic()
                     n_hit_regions += revealed_section_hits(tools, session, findings, where,
-                                                           words, tally)
+                                                           words, tally, outside, entries)
                     base_seconds += time.monotonic() - started
             # (6) S1: scripting on, the script URLs blocked.
             tools.send("Network.enable", session=session)
@@ -21463,7 +21697,7 @@ def cmd_reflow(args):
                     nonlocal n_cell_regions, n_cell_honeypots
                     regions, unboxed = region_checks(
                         tools, session, findings, copy_state, cell, state, honeypots,
-                        bool(static_hidden["search-out"]), words, tally)
+                        bool(static_hidden["search-out"]), words, tally, outside, entries)
                     n_cell_regions += regions
                     n_cell_honeypots += unboxed
 
@@ -21478,7 +21712,9 @@ def cmd_reflow(args):
         # (8) the search, once per tree (M4 PR 4, ADR-0005 part 6).
         if not args.no_search:
             search_summary = search_case(tools, session, findings, public, origin, load,
-                                         words, tally)
+                                         words, tally, outside)
+        if outside:
+            print(revealed_state_times(tally), file=sys.stderr, flush=True)
         if not args.no_region_cells:
             print(f"reflow: region checks: {base_seconds:.1f} s in the base cell, "
                   f"{cell_seconds:.1f} s in {n_region_cells} more cells, word step "
@@ -21546,6 +21782,8 @@ def cmd_reflow(args):
                                   n_cell_honeypots,
                                   REFLOW_WIDE_REGION_CELLS if args.wide_region_cells else None))
                            + "; " + region_words_summary(tally, words)
+                           + "; " + revealed_state_summary(tally, len(entries), outside,
+                                                           args.wide_region_cells)
                            + search_summary)
 
 
@@ -25282,7 +25520,8 @@ def build_parser():
     # reflow-cells rows leave the comparison out; check.sh never passes it.
     p.add_argument("--no-style-baseline", action="store_true")
     # The region cells (Replikanti/interviewscam#74): the self-test's
-    # hand-made reflow fixtures and row tables but reflow-region-cells and
+    # hand-made reflow fixtures and row tables but reflow-region-cells,
+    # reflow-revealed (Replikanti/interviewscam#80) and
     # reflow-region-records leave them out (--no-region-cells); records mode
     # runs the base cell and the two wide cells only (--wide-region-cells,
     # REFLOW_WIDE_REGION_CELLS, Replikanti/interviewscam#82, ADR-0007 part

@@ -31,7 +31,7 @@ FIXTURES="$SELFTEST_ROOT/tests/fixtures"
 # reflow-isolation/case-pin. A PR that adds or removes a case there updates
 # its count in the same diff; removing a module or a case is then an edit
 # under tools/ (a safety-net change), not a quiet deletion.
-REFLOW_ISOLATION_CASES=(test_cells:15 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:22 test_page_load:20 test_region_cells:58 test_region_words:34 test_search_stop:7 test_stacking:4 test_style:56)
+REFLOW_ISOLATION_CASES=(test_cells:15 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:22 test_page_load:20 test_region_cells:71 test_region_words:34 test_search_stop:7 test_stacking:4 test_style:56)
 # The version the synthetic Lighthouse reports in tests/fixtures/lighthouse/
 # carry. Fixed, not the pin, so a Lighthouse upgrade does not touch them.
 LIGHTHOUSE_FIXTURE_VERSION=13.6.0
@@ -839,7 +839,8 @@ PY
 # script; file `search.js` edits that script, any other file is a path in
 # the tree. The find string must occur exactly once (a row never turns
 # into a no-op), `-` as find leaves the file as it is and `*` deletes it. The patch list
-# (NAME=number, comma-separated) sets module constants through importlib,
+# (NAME=number, comma-separated; it is read with and without triples after
+# it) sets module constants through importlib,
 # as reflow-launch/first-answer-deadline does (the aria-busy row shortens
 # REFLOW_TIMEOUT, the fetch row SEARCH_FETCH_BUDGET). Then the real
 # cmd_reflow runs with case (8) on: expect PASS needs exit 0, an expect
@@ -848,7 +849,9 @@ PY
 # `ONLY <text>` (Replikanti/interviewscam#76) exit 1 with at least one
 # finding (a line that starts with "FAIL: ") and <text> in every finding
 # (an empty <text> is a malformed row; the text is looked for in the whole
-# printed line, so it must be specific enough to name one finding), any
+# printed line, so it must be specific enough to name one finding), an
+# expect `ALL <a> && <b>` (Replikanti/interviewscam#80) exit 1 with every
+# one of the texts in the output (an empty one is a malformed row), any
 # other expect exit 1 with that text in the output. A failing row prints its output, or of more than 12
 # lines the findings per tag, the findings of the rarer tags and the last
 # 12 lines (failure_lines). The rows run four at a time,
@@ -882,7 +885,15 @@ PY
 # records mode does, the base cell and the two wide cells
 # (wide_region_cells True), otherwise as mode region-cells; every other mode
 # passes no_region_cells True. Every mode but region-records passes
-# wide_region_cells False.
+# wide_region_cells False. Mode `revealed` (Replikanti/interviewscam#80; the
+# reflow-revealed rows) runs the four region cells with the script running
+# on Home alone, otherwise as mode region-cells, with
+# REFLOW_REVEALED_OUTSIDE as it ships: while a result section is revealed
+# the regions outside it are checked, and its list holds entries of /a-z/.
+# Every other mode sets that constant to 0 before the row's patch list, so
+# its rows find and cost what they did; a row can set it to 1. The patch
+# BASE_CELL=1 leaves the first region cell alone, for a fail row whose
+# expect names no other cell (a row then takes a fifth of the time).
 # -B: no tools/__pycache__.
 reflow_search_runner() {
   python3 -I -B - "$1" "$2" "$3" "$4" "$5" "${6:-reflow-search}" "${7:-}" <<'PY'
@@ -909,12 +920,15 @@ source, table, base, script, chrome, label, mode = sys.argv[1:8]
 # Mode region-cells (Replikanti/interviewscam#74): the region cells on and
 # everything else off; every other mode leaves them out. Mode
 # region-records (Replikanti/interviewscam#82): records mode's cells, the
-# base cell and the two wide ones, and everything else off.
+# base cell and the two wide ones, and everything else off. Mode revealed
+# (Replikanti/interviewscam#80): the region cells with the script running,
+# on Home alone, with the regions outside a revealed section on.
 no_reveal_cells, no_search, no_style_baseline, no_region_cells, wide_region_cells = {
     "cells": (False, True, True, True, False), "style": (True, True, False, True, False),
     "style-cells": (False, True, False, True, False),
     "region-cells": (True, True, True, False, False),
-    "region-records": (True, True, True, False, True)}.get(
+    "region-records": (True, True, True, False, True),
+    "revealed": (True, True, True, False, False)}.get(
         mode, (True, False, True, True, False))
 style_mode = not no_style_baseline
 pinned_sheet = style_mode or not no_region_cells
@@ -975,8 +989,21 @@ def run_row(row):
     spec = importlib.util.spec_from_file_location("sitecheck", source)
     sitecheck = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sitecheck)
-    for patch in (row[5].split(",") if len(row) == 6 and row[5] else []):
+    # The regions outside a revealed section and the filled lists
+    # (Replikanti/interviewscam#80) run in mode revealed and in the rows whose
+    # patch list asks for them.
+    if mode == "revealed":
+        cells, listed = sitecheck.REFLOW_REGION_CELLS, sitecheck.reflow_pages
+        sitecheck.REFLOW_REGION_CELLS = tuple(cell for cell in cells if cell[2] == 0)
+        sitecheck.reflow_pages = lambda public: [page for page in listed(public)
+                                                 if page[0] == "index.html"]
+    else:
+        sitecheck.REFLOW_REVEALED_OUTSIDE = 0
+    for patch in (row[5].split(",") if len(row) > 5 and row[5] else []):
         key, _, value = patch.partition("=")
+        if patch == "BASE_CELL=1":
+            sitecheck.REFLOW_REGION_CELLS = sitecheck.REFLOW_REGION_CELLS[:1]
+            continue
         setattr(sitecheck, key, float(value) if "." in value else int(value))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "case"
@@ -1070,8 +1097,11 @@ def run_row(row):
     # looked for in the whole printed line, the location included, so it
     # must be specific: a text that every finding holds (": ", "public/")
     # would accept any finding.
+    # ALL <a> && <b> (Replikanti/interviewscam#80): exit 1 and every one of
+    # the texts in the output, for a row that must fail in several cells.
     exit2, only = expect.startswith("EXIT2 "), expect.startswith("ONLY ")
-    text_expect = expect[6:] if exit2 else expect[5:] if only else expect
+    every = expect.startswith("ALL ")
+    text_expect = expect[6:] if exit2 else expect[5:] if only else expect[4:] if every else expect
     shown = output.splitlines()
     found = [line for line in shown if line.startswith("FAIL: ")]
     if expect == "PASS" and rc == 0:
@@ -1080,11 +1110,15 @@ def run_row(row):
         print(f"ok   {label}/{name} (exit 2 as expected: {text_expect})")
     elif only and rc == 1 and found and all(text_expect in line for line in found):
         print(f"ok   {label}/{name} (failed as expected, with no other finding: {text_expect})")
-    elif not exit2 and not only and expect != "PASS" and rc == 1 and expect in output:
+    elif every and rc == 1 and all(text in output for text in text_expect.split(" && ")):
+        print(f"ok   {label}/{name} (failed as expected, with every text: {text_expect})")
+    elif not exit2 and not only and not every and expect != "PASS" and rc == 1 \
+            and expect in output:
         print(f"ok   {label}/{name} (failed as expected: {expect})")
     else:
         want = ("exit 0" if expect == "PASS" else
-                ("exit 2 and " if exit2 else "exit 1 and only " if only else "exit 1 and ")
+                ("exit 2 and " if exit2 else "exit 1 and only " if only else
+                 "exit 1 and all of " if every else "exit 1 and ")
                 + repr(text_expect))
         print(f"FAIL {label}/{name}: expected {want}; got exit {rc}; output:")
         for line in failure_lines(shown):
@@ -1095,7 +1129,10 @@ def run_row(row):
 names, bad, good = set(), 0, []
 for row in rows:
     if len(row) < 5 or (len(row) > 6 and (len(row) - 6) % 3) or not row[0] \
-            or row[0] in names or (row[4].startswith("ONLY ") and not row[4][5:].strip()):
+            or row[0] in names or (row[4].startswith("ONLY ") and not row[4][5:].strip()) \
+            or (row[4].startswith("ALL ")
+                and not all(text.strip() and text.strip().strip("&") == text.strip()
+                            for text in row[4][4:].split(" && "))):
         print(f"FAIL {label}/table: malformed or duplicate row {row!r}")
         bad += 1
         continue
@@ -1191,7 +1228,11 @@ PY
 # reflow-only-expect and reflow-only-empty-text hold the `ONLY <text>`
 # semantics, and reflow-fail-output-short, -long and -cap what a failing row
 # prints of its output (failure_lines), with findings of chosen tags from
-# the stub outcome `many <tag>*<n> ...`.
+# the stub outcome `many <tag>*<n> ...`. reflow-all-expect and
+# reflow-all-empty-text hold `ALL <a> && <b>`, reflow-base-cell the patch
+# BASE_CELL=1 and that REFLOW_REVEALED_OUTSIDE is 0 unless a row sets it, and
+# reflow-revealed-mode mode revealed (Replikanti/interviewscam#80; the stub
+# outcome `cells` prints the cells, the constant and the pages).
 # The runner arguments of Replikanti/interviewscam#61: the label of
 # reflow_search_runner names its rows and table line, its mode cells hands
 # cmd_reflow no_reveal_cells False and no_search True and the default mode
@@ -1237,6 +1278,16 @@ import time
 from pathlib import Path
 
 REFLOW_LAUNCH_TIMEOUT = 1
+# What the runner sets for the revealed state (Replikanti/interviewscam#80):
+# the constant, the region cells it cuts and the pages it keeps.
+REFLOW_REVEALED_OUTSIDE = 1
+REFLOW_REGION_CELLS = ((320, 640, 0), (320, 640, 2), (1280, 800, 0), (1280, 800, 2))
+
+
+def reflow_pages(public):
+    return [("a-z/index.html", "/a-z/"), ("index.html", "/")]
+
+
 # The style modes of reflow_search_runner (Replikanti/interviewscam#63):
 # the pin of the built stylesheet, from pin.txt next to the stub, and the
 # table the runner replaces with its copy.
@@ -1352,6 +1403,10 @@ def cmd_reflow(args):
               f"no_style_baseline {args.no_style_baseline}, "
               f"no_region_cells {args.no_region_cells}, "
               f"wide_region_cells {args.wide_region_cells}")
+        return 1
+    if word == "cells":
+        print(f"FAIL: cells {[f'{w}/{s}' for w, _, s in REFLOW_REGION_CELLS]}, outside "
+              f"{REFLOW_REVEALED_OUTSIDE}, pages {[rel for rel, _ in reflow_pages(args.public)]}")
         return 1
     if word == "style":
         # What the style modes handed over: the SHA-256 of the base's one
@@ -1733,6 +1788,19 @@ PY
   grep -q '^ok   x-records/r1 (failed as expected: ' <<<"$cr_got" \
     || cr_bad+=" swap: $(tr '\n' '|' <<<"$cr_got")"
   cr_row reflow-region-records-mode "$cr_bad"
+  # Mode revealed (Replikanti/interviewscam#80): the region cells on and the
+  # rest off, the pinned stylesheet, Home alone, the cells with the script
+  # running alone, and REFLOW_REVEALED_OUTSIDE as the module has it.
+  printf 'r1\toutcome.txt\tstyle\targs\tno_reveal_cells True, no_search True, no_style_baseline True, no_region_cells False, wide_region_cells False\nr2\toutcome.txt\tstyle\tcells\t%s\n' \
+    "cells ['320/0', '1280/0'], outside 1, pages ['index.html']" >"$cr_tmp/revealed-args.tsv"
+  cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/revealed-args.tsv" -unset "" x-revealed revealed | cut -d' ' -f1-4)"
+  cr_want="$(printf 'ok   x-revealed/r1\nok   x-revealed/r2\nok   x-revealed/table')"
+  cr_bad=""
+  [[ "$cr_got" == "$cr_want" ]] || cr_bad=" output: $(tr '\n' '|' <<<"$cr_got")"
+  cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/region-swap.tsv" -unset "" x-revealed revealed)"
+  grep -q '^ok   x-revealed/r1 (failed as expected: ' <<<"$cr_got" \
+    || cr_bad+=" swap: $(tr '\n' '|' <<<"$cr_got")"
+  cr_row reflow-revealed-mode "$cr_bad"
   printf 'r1\toutcome.txt\t-\t-\tstylesheet ['"'"'%s'"'"'], table '"'"'# chrome: x\\nrow\\n'"'"' pinned True, copy True\n' "${cr_spin:0:12}" >"$cr_tmp/style-swap.tsv"
   cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/style-swap.tsv" -unset "" x-style style)"
   cr_bad=""
@@ -1814,6 +1882,63 @@ FAIL reflow-search/table: 3 rows, 2 malformed
 TXT
 )"
   cr_row reflow-only-empty-text "$(cr_diff "$cr_got" "$cr_want")"
+  # reflow-all-expect (Replikanti/interviewscam#80): `ALL <a> && <b>` needs
+  # exit 1 and every text in the output, wherever it stands; one that starts
+  # with ALL without the space, or holds && without ALL, is a plain expect.
+  printf '%s\toutcome.txt\tpass\t%s\t%s\n' \
+    r1 both 'ALL the wanted text && the wanted text too' \
+    r2 two 'ALL the wanted text && another finding && stub checked' \
+    r3 two 'ALL the wanted text && nowhere' r4 two 'ALL nowhere && the wanted text' \
+    r5 two 'ALL the wanted text' r6 zero 'ALL the wanted text && occlusion' \
+    r7 usagefind 'ALL the wanted text && occlusion' \
+    r8 pass 'ALL stub && checked' r9 fail 'ALLstub finding' \
+    r10 two 'the wanted text && another finding' >"$cr_tmp/all.tsv"
+  cr_got="$(cr_reflow "$cr_tmp/all.tsv" -unset | grep '^ok   \|^FAIL ')"
+  cr_want="$(cat <<'TXT'
+ok   reflow-search/r1 (failed as expected, with every text: the wanted text && the wanted text too)
+ok   reflow-search/r2 (failed as expected, with every text: the wanted text && another finding && stub checked)
+FAIL reflow-search/r3: expected exit 1 and all of 'the wanted text && nowhere'; got exit 1; output:
+FAIL reflow-search/r4: expected exit 1 and all of 'nowhere && the wanted text'; got exit 1; output:
+ok   reflow-search/r5 (failed as expected, with every text: the wanted text)
+FAIL reflow-search/r6: expected exit 1 and all of 'the wanted text && occlusion'; got exit 0; output:
+FAIL reflow-search/r7: expected exit 1 and all of 'the wanted text && occlusion'; got exit 2; output:
+FAIL reflow-search/r8: expected exit 1 and all of 'stub && checked'; got exit 0; output:
+FAIL reflow-search/r9: expected exit 1 and 'ALLstub finding'; got exit 1; output:
+FAIL reflow-search/r10: expected exit 1 and 'the wanted text && another finding'; got exit 1; output:
+ok   reflow-search/table (10 rows)
+TXT
+)"
+  cr_row reflow-all-expect "$(cr_diff "$cr_got" "$cr_want")"
+  # reflow-all-empty-text: a part without a text, which every output holds,
+  # makes the row malformed.
+  printf '%s\toutcome.txt\tpass\tfail\t%s\n' r1 'ALL ' r2 'ALL stub && ' \
+    r3 'ALL  && stub' r4 'ALL stub &&  && finding' r5 'ALL stub &&' >"$cr_tmp/all-empty.tsv"
+  cr_got="$(cr_reflow "$cr_tmp/all-empty.tsv" -unset | grep '^ok   \|^FAIL ')"
+  cr_want="$(cat <<'TXT'
+FAIL reflow-search/table: malformed or duplicate row ['r1', 'outcome.txt', 'pass', 'fail', 'ALL ']
+FAIL reflow-search/table: malformed or duplicate row ['r2', 'outcome.txt', 'pass', 'fail', 'ALL stub && ']
+FAIL reflow-search/table: malformed or duplicate row ['r3', 'outcome.txt', 'pass', 'fail', 'ALL  && stub']
+FAIL reflow-search/table: malformed or duplicate row ['r4', 'outcome.txt', 'pass', 'fail', 'ALL stub &&  && finding']
+FAIL reflow-search/table: malformed or duplicate row ['r5', 'outcome.txt', 'pass', 'fail', 'ALL stub &&']
+FAIL reflow-search/table: 5 rows, 5 malformed
+TXT
+)"
+  cr_row reflow-all-empty-text "$(cr_diff "$cr_got" "$cr_want")"
+  # reflow-base-cell (Replikanti/interviewscam#80): the patch BASE_CELL=1
+  # leaves the first region cell alone, also in a row with further edits
+  # after the patch list; without it every cell stays, and
+  # REFLOW_REVEALED_OUTSIDE is 0 unless the row's patch list sets it.
+  {
+    printf 'r1\toutcome.txt\tpass\tcells\t%s\n' "cells ['320/0', '320/2', '1280/0', '1280/2'], outside 0, pages ['a-z/index.html', 'index.html']"
+    printf 'r2\toutcome.txt\tpass\tcells\t%s\tBASE_CELL=1\n' "cells ['320/0'], outside 0, pages"
+    printf 'r3\tindex.html\tdefer\tdefer x\t%s\tREFLOW_REVEALED_OUTSIDE=1,BASE_CELL=1\toutcome.txt\tpass\tcells\n' "cells ['320/0'], outside 1, pages"
+    printf 'r4\tindex.html\tdefer\tdefer x\t%s\t\toutcome.txt\tpass\tcells\n' "cells ['320/0', '320/2', '1280/0', '1280/2'], outside 0, pages"
+  } >"$cr_tmp/base-cell.tsv"
+  cr_got="$(cr_reflow "$cr_tmp/base-cell.tsv" -unset | cut -d' ' -f1-4)"
+  cr_want="$(printf 'ok   reflow-search/r1\nok   reflow-search/r2\nok   reflow-search/r3\nok   reflow-search/r4\nok   reflow-search/table')"
+  cr_bad=""
+  [[ "$cr_got" == "$cr_want" ]] || cr_bad=" output: $(tr '\n' '|' <<<"$cr_got")"
+  cr_row reflow-base-cell "$cr_bad"
   # cr_lines <tag> <from> <to>: the detail lines of those stub findings.
   cr_lines() {
     local cr_n
@@ -4854,6 +4979,7 @@ def reset(tables=None):
     sc._CONFUSABLES = tables
     sc.skeleton_fold.cache_clear()
     sc.sentence_folds.cache_clear()
+    sc.case_apart.cache_clear()
 
 
 try:
@@ -5686,7 +5812,8 @@ row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {
 # per filler and for two names, the filler for the space, doubled, inside a
 # word plus one for the space (all R1), and next to a space or only inside a
 # word (R0 as before); then a stroke, a Cyrillic and a stroke reading name,
-# and a mark drawn apart for the space. name-hangul-filler-space-cost: two
+# and a mark drawn apart for the space (the Cyrillic name in R2 since
+# Replikanti/interviewscam#97). name-hangul-filler-space-cost: two
 # runs of 100,000 fillers stay linear, because r5_finds takes a run in one
 # step.
 try:
@@ -5706,7 +5833,7 @@ try:
            r5("Riley Placeholder", "Riley\u20d2Placeholder"))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("name-hangul-filler-space", got == ([], 2, 3, 3, 1),
+row("name-hangul-filler-space", got == ([], 2, 2, 3, 1),
     f"got (members read wrong, Latin, Cyrillic, stroke, apart mark) {got!r}")
 try:
     import time
@@ -5788,7 +5915,8 @@ row("name-r5-language", pairs_seen > 0 and hits_seen > 0 and not bad,
 # The search of R5 costs the length of the name times the length of the text
 # and nothing else (r5_finds): each name on whole copies of a text made for it.
 # Names of 200 different digit words and of 1,000 different characters hold
-# that no step scans the text for its word again.
+# that no step scans the text for its word again. The last text is read twice
+# (name_fold, Replikanti/interviewscam#97), so its folds are double as long.
 try:
     m, k = "ミ", "ミ\u3099"
     numbers = " ".join(str(n) for n in range(1000, 1200))
@@ -5806,7 +5934,8 @@ try:
                (numbers + " Smith", numbers + " x " + "\u31641" * 49_500),
                ("".join(han) + " Smith", "".join(han) + " x " + "\u31641" * 49_500),
                (" ".join(han) + " Smith", " ".join(han) + " x " + "\u31641" * 49_000),
-               ("Bodogohom".replace("o", "o\u0329"), "Bodogohom".replace("o", "o" + "\u20d2" * 2_000) + "x "))
+               ("Bodogohom".replace("o", "o\u0329"), "Bodogohom".replace("o", "o" + "\u20d2" * 2_000) + "x "),
+               (numbers + " Smith", numbers + " x " + "10\u02bc " * 24_750))
     got = []
     for name, text in crafted:
         text *= max(1, round(100_000 / len(text)))
@@ -5828,6 +5957,44 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     bad = repr(exc)
 row("name-r5-invisible-end", not bad, f"not read at R0 (name, with it and without): {bad!r}")
+# A name with an invisible is also searched without it past R0
+# (word_variants, Replikanti/interviewscam#98). name-r5-invisible: the reading
+# of R5 and those of name_pattern, which never sees the invisible, per name
+# and text: a selector at each place of a two-character word, before a next
+# word also in the text, then a name that a stroke reading, a drawn one or
+# only V3 finds, a name that only its form as written finds, and a filler,
+# which stays in the name. The last pair is the name's wide case: U+4E00 at
+# its end reads as a space, with a selector after it and without one.
+# name-r5-invisible-classes: every invisible but the four fillers leaves the
+# name with the form it has without it.
+try:
+    VS, RTL = "\U000e0100", "Placeh\u05d5\u05e1der x"
+    cases = [(f"例{VS}示 Page", "例示 P\u0430ge", 1, [1, 2, 3]),
+             (f"例示{VS} Page", "例示 P\u0430ge", 1, [1, 2, 3]),
+             (f"Page 例示{VS}", "P\u0430ge 例示", 1, [1, 2, 3]),
+             (f"Page 健一{VS}", "P\u0430ge 健一 x", 1, [1, 2, 3]),
+             (f"Page 健一{VS}", f"P\u0430ge 健一{VS} x", 1, [1, 2, 3]),
+             (f"例{VS}示 Ivan", "例示 lvan x", 3, [3]),
+             ("Ri\ufe0fley Placeholder", f"Riley {RTL}", 4, [4, 5, 6]),
+             ("Ri\ufe0fley Placeholder", f"R|ley {RTL}", 6, [6]),
+             ("Avery 1\u200b0", "Avery Lo x", 1, []),
+             ("Riley\u3164Example", "RileyEx\u0430mple x", None, [1, 2, 3]),
+             (f"Page 健一{VS}", "P\u0430ge 健 x", 1, [1, 2, 3]),
+             ("Page 健一", "P\u0430ge 健 x", 1, [1, 2, 3])]
+    bad = [(ascii(n), ascii(t), got) for n, t, *want in cases
+           for got in ([r5(n, t), hits(n, t)],) if got != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    cases, bad = [], repr(exc)
+row("name-r5-invisible", bad == [], f"{len(cases)} cases, wrong (name, text, [R5, name_pattern]): {bad!r}")
+try:
+    plain = sc.word_variants("Riley Example", 1, True)
+    held = {cp: plain <= sc.word_variants(f"Ri{chr(cp)}ley Example", 1, True) for cp in sc.INVISIBLE}
+    bad = [f"U+{cp:04X}" for cp in held if held[cp] == (cp in FILLERS)]
+    got = (len(bad), bad[:5], sum(held.values()))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-r5-invisible-classes", isinstance(got, tuple) and got[0] == 0 and got[2] > 0,
+    f"got (members wrong, the first of them, invisibles left out of the name) {got!r}")
 # The names of the pass- rows of records-persona that have a space, each in
 # plain text (R0) and with each filler for its spaces (R1).
 try:
@@ -5891,7 +6058,7 @@ cases = [("Agent 2010 Smith", f"Agent{F}2010{F}Smith", [1, 2, 3], 1),
          ("Avery 10", "Avery10", [], None), ("Avery 10", f"Avery{F}12", [], None),
          ("Agent 10 11", f"Agent{F}10{F}11", [1, 2, 3], 1),
          ("101 Avery", f"Ask 10\u200b1{F}Avery x", [1, 2, 3], 1),
-         ("Avery 10", f"Avery{F}\u4e2810{F}x", [], None),
+         ("Avery 10", f"Avery{F}\u4e2810{F}x", [3], 3),
          ("Avery 10", "Avery lo\u0329 si", [1, 2], 1)]
 try:
     got = [(n, t, found(n, t)) for n, t, *want in cases if found(n, t) != tuple(want)]
@@ -5936,6 +6103,183 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-digit-word-cost", isinstance(got, list) and all(h == (None, []) and s < 5 for h, s in got),
     f"got (found, seconds) {got!r}")
+# The second reading of a text (Replikanti/interviewscam#97, ADR-0004 part 5
+# amendment). name-second-reading: the readings of name_pattern and the one
+# of R5 per name and text; the labelled case has the label after the name
+# and digits next to a modifier letter elsewhere, which stays labelled in
+# both readings. name-second-reading-classes: per member, derived under the
+# running Python, every modifier letter (Lm) that reads as no letter next to
+# "Avery 10" as next to "Avery 42", every invisible but the Hangul fillers on
+# both sides of a digit pair inside a word, and every Greek and Cyrillic
+# capital, doubled, with a filler for the space (U+03F9 only in R5, R3: NFKC
+# turns its small letter into a sigma in the name, while the text reads "c").
+# -only-where-needed: ordinary text is read once. -keeps-first: the second
+# reading only adds to the fold. -cost: the test whether to read twice stays
+# linear. U+0345 and the letters that hold it (U+1FB3, U+1FBC) read as no
+# iota, as in the first reading (fix round 1, review finding 2). The Corin
+# and "BI" cases (fix round 1, QA) hold each filler as a blank, an invisible
+# before the first digit, a capital that makes the digits letters, a text
+# where both readings have one digit run but other digits, and a Cherokee
+# capital, which the case fold keeps and str.lower does not.
+# name-second-reading-longer-name: rule 4 on a page that shows the name of a
+# persona and an alias inside it, each with its label, has no finding; with
+# the name shown bare next to it both are found, and with the alias bare it
+# alone (fix round 1, review finding 1). The names hold digits next to a
+# letter outside ASCII, a right-to-left word, or a letter whose mark the
+# table reads together with it, where also the first reading missed the name,
+# or both ("Riley Ḫanë10"), where each reading needs its own pattern. The
+# same holds with another separator between the words and in another case
+# (fix round 3, QA).
+Z, Q, RTL = "\u200b", "\u02bc", "Riley Placeh\u05d5\u05e1der"
+second = [("Avery 10", f"Avery 10{Q}s", [1, 2, 3], 1), ("Avery 10", f"Avery 10{Q}", [1, 2, 3], 1),
+          ("10 Avery", "\u02bb10 Avery", [1, 2, 3], 1),
+          ("Avery 10", f"Avery {Q}10", [1, 2, 3], None),
+          ("Avery 10", f"Av{F}ery 10{Q}s", [1, 2, 3], 1),
+          ("Avery 10", f"Avery 1{Z}0", [0, 1, 2, 3], 0),
+          ("Avery Lo", "Avery\ufe0f10", [1, 2, 3], 1),
+          ("Лука 42", f"ЛУКА{F}42", [2], 2), ("Αλέξης 42", f"ΑΛΈΞΗΣ{F}42", [2], 2),
+          ("Лука Петров", f"ЛУКА{F}ПЕТРОВ", [0, 2], 2), ("Ян Петров", f"ЯН{F}ПЕТРОВ", [2], 2),
+          ("Лука Петров", f"ЛУКА ПЕТРОВ{Q}s", [2], 2), ("Лука", f"ЛУКА{Q}s", [2], 2),
+          ("Άννα", "Ask Anna x", [], None),
+          ("Billy", f"Bi{Z}11{Z}y", [1, 2, 3], 1), ("Billy", f"Bi{Z}{Z}11{Z}{Z}y", [1, 2, 3], 1),
+          ("Bill", f"Bi{Z}11", [1, 2, 3], 1), ("Lloyd Page", f"11{Z}oyd Page", [1, 2, 3], 1),
+          ("Avery 10 Smith", f"Avery{F}10|Smith", [3], 3),
+          ("Avery 10 Smith", f"Avery{F}10\u01c0Smith", [3], 3),
+          ("Avery 10", f"Avery{F}|10{F}x", [3], 3), ("Avery 10", f"Avery{F}110|Smith", [], None),
+          ("Avery 10", f"Avery Lo{Q}s", [], None), ("Avery 10", f"Avery 110{Q}s", [], None),
+          ("Riley Placeholder 10", f"{RTL} 10{Q}s", [4, 5, 6], 4),
+          ("Avery Li", f"Avery 11{Q}s", [3], 3),
+          (f"Avery 10{Q}s", "Avery lo's x", [1, 2, 3], 1),
+          (f"Riley Placeholder 10{Q}", f"{RTL} lo' x", [4, 5, 6], 4),
+          ("Avery Exampleton", f"Exampleton 10{Q}s Avery", [], None),
+          ("Ali", "Ask Al\u0345 x", [], None), ("Ali", "Ask Al\u0345 Л x", [], None),
+          ("Kai", "Ask K\u1fb3 Л x", [], None), ("Kai", "Ask K\u1fbc x", [], None),
+          *(("Corin 10 Vale", f"Corin{chr(cp)}10|Vale", [3], 3) for cp in FILLERS),
+          ("Corin 10", f"Corin {Z}10{Q}s", [1, 2, 3], 1), ("Bill", f"BI{Z}11", [2, 3], 2),
+          ("Corin 10", f"Corin 10{Q}s and Ke{Z}11", [1, 2, 3], 1),
+          ("\u13a0orin 10", f"\u13a0orin 10{Q}s", [1, 2, 3], 1)]
+try:
+    got = [(n, t, found(n, t)) for n, t, *want in second if found(n, t) != tuple(want)]
+    got += [(n, "labelled", labelled(n, n + L + f" of {Q}10 x")) for n in ("Avery 10", "Лука 42")
+            if labelled(n, n + L + f" of {Q}10 x") != hits(n, n + L + f" of {Q}10 x")]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading", got == [], f"{len(second)} cases, wrong: {got!r}")
+longer = [("Riley Zoë2010", "Riley"), ("Placeholder José01", "Placeholder"),
+          ("Саша Петров1990", "Саша"), ("Riley 山田01", "Riley"), (f"Avery 10{Q}s", "Avery 10"),
+          ("Riley \u05d0\u05d110", "Riley"), ("Лука ガク7", "Лука"), ("Ðorđe Ḫana", "Ðorđe"),
+          ("Riley ガク7", "Riley"), ("Riley Ḫana", "Riley"), ("Riley Ḫanë10", "Riley")]
+try:
+    def flagged(name, alias, more="", shown=None):
+        record = types.SimpleNamespace(
+            section="reports", rel="content/reports/persona-1.md", data={}, artifacts=[],
+            params={"name_type": "persona", "name": name, "aliases": [alias]})
+        page = sc.parse_render_page(f"<!doctype html><html lang=en><head><title>x.</title></head><body>"
+                                    f"<h1>{shown or name}{L}</h1><p>{alias}{L}</p><p>{more}</p></body></html>")
+        return [m[1] for p in sc.persona_label_problems(page, [record])
+                if (m := re.search(r"the params\.(\S+) .* renders without", p))]
+    got = [(n, a, out) for n, a in longer
+           if (out := (flagged(n, a), flagged(n, a, f"Ask {n} x"), flagged(n, a, f"Ask {a} x")))
+           != ([], ["name", "aliases[0]"], ["aliases[0]"])]
+    # The separators and the periods of initials as name_pattern takes them,
+    # and the name in capitals or in small letters.
+    for n, a, texts in (("Quinn José10", "Quinn", ("Quinn-José10", "Quinn.José10", "Quinn_José10", "Quinn, José10",
+                                                   f"Quinn{F}José10", "QUINN-JOSÉ10", "quinn-josé10")),
+                        ("Ḫ. José10 Vale", "Vale", ("Ḫ.José10-Vale",)),
+                        (f"Bi{Z}11{Z}y Петров1990", f"Bi{Z}11{Z}y", (f"BI{Z}11{Z}Y ПЕТРОВ1990",)),
+                        ("İvan Riley Петров1990", "İvan", ("i\u0307van riley.петров1990",)),
+                        (f"Riley Bi{Z}11{Z}y", "Riley", (f"Riley-Bi{Z}11{Z}y",))):
+        for t in texts:
+            out = (flagged(n, a, "", t), flagged(n, a, f"Ask {t} x", t), flagged(n, a, f"Ask {a} x", t))
+            if out != ([], ["name", "aliases[0]"], ["aliases[0]"]):
+                got.append((n, t, out))
+    # Inside a longer word the name is none, so its label covers nothing (with
+    # a Cyrillic o, so R0, which has no further pattern, does not report first;
+    # the period of the title keeps it off the name, which R0 would report
+    # too). As a word of its own the name covers the alias.
+    for before, want in (("Mac", ["aliases[0]"]), ("Mac ", [])):
+        out = flagged("Riley Zoë2010 Smith", "Zoë2010", f"{before}Riley Z\u043eë2010 Smith{L}")
+        if out != want:
+            got.append((before, out))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-longer-name", got == [],
+    f"{len(longer)} pairs, wrong (labelled, name bare, alias bare): {got!r}")
+try:
+    signs = [chr(cp) for cp in range(sys.maxunicode + 1) if unicodedata.category(chr(cp)) == "Lm"
+             and not re.search(r"\w", sc._skeleton(chr(cp), False, True).translate(sc.LM_AS_SPACE))]
+    unseen = [chr(cp) for cp in sorted(sc.INVISIBLE) if cp not in FILLERS]
+    capitals = [chr(cp) for cp in range(0x370, 0x530) if unicodedata.category(chr(cp)) == "Lu"]
+    bad = [c for c in signs if found("Avery 10", f"Avery 10{c}s") != found("Avery 42", f"Avery 42{c}s")]
+    # A sign that reads as another character than a separator may join both
+    # names alike, so the comparison alone would pass with none found.
+    seen = sum(found("Avery 10", f"Avery 10{c}s")[1] is not None for c in signs)
+    bad += [c for c in unseen if found("Billy", f"Bi{c}11{c}y") != ([1, 2, 3], 1)]
+    for c in capitals:
+        reads, at = found((c + c).lower() + " 42", f"{c}{c}{F}42")
+        if at is None or bool(reads) != (c != "\u03f9"):
+            bad.append(c)
+    # U+0345 and the letters that hold it, over all of Unicode: no iota.
+    iotas = [c for c in map(chr, range(sys.maxunicode + 1)) if "\u0345" in unicodedata.normalize("NFD", c)]
+    bad += [c for c in iotas if sc.small_letters(c) != c.lower()]
+    got = ([f"U+{ord(c):04X}" for c in bad], len(signs), seen, len(unseen), len(capitals),
+           len(iotas))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-classes", isinstance(got, tuple) and got[0] == [] and all(got[1:]),
+    f"got (members read wrong, modifier letters, found among them, invisibles, capitals, "
+    f"letters with U+0345) {got!r}")
+try:
+    got = [t for t in ("", "Ke11y", "2026-11-01", "é1 x", "10's", "café 10 – 12",
+                      "Al\u0345", "K\u1fb3")
+           if sc.reads_twice(t, False) or sc.reads_twice(t, True)]
+    got += [r for r, want in ((False, False), (True, True)) if sc.reads_twice("ЛУКА", r) != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-only-where-needed", got == [], f"read wrong {got!r}")
+try:
+    texts = [t for _, t, *_ in second]
+    folds = [(t, r, sc.name_fold(t, r), sc.name_fold(t, r, name=True)) for t in texts for r in R]
+    got = ([(t, r) for t, r, both, one in folds if not both.startswith(one)],
+           sum(both != one for _, _, both, one in folds) > 0)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-keeps-first", got == ([], True), f"got (first fold lost, any read twice) {got!r}")
+try:
+    got = []
+    for text in (Z * 60_000, "é" + "1" * 60_000 + "x", "é" + f"1{Z}" * 3_000 + "x"):
+        start = time.process_time()
+        sc.reads_twice(text, True)
+        got.append(round(time.process_time() - start, 3))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-cost", isinstance(got, list) and all(s < 5 for s in got), f"seconds {got!r}")
+# R18 lets a name that ends in a mark drawn apart stand only where R5 finds it
+# before a next word (r5_past_r0, Replikanti/interviewscam#95). The second
+# reading of that text drops the mark as well, so R18 judges a name as with no
+# second reading at all, but for one in capitals whose small-letter form it
+# lets stand already (" " + U+0344 ends in a mark in R3 only, and R2 finds it).
+try:
+    ends = ("ミガ\u20d2", "ミー\u20d2", "カ\u309b", "Zoe\u20d2", "Zoe \u20d2", "Zoe\u02cc\u20d2",
+            "ガ\u309a", "ͺ\u20d2", "\ufe31\u20d2", "一\u20d2", "10\u20d2", f"10{Q}\u20d2",
+            "Zoe \u0344")
+    names = [h + e for h in ("", "Page ", "ЛУКА ", "ЛУКА", "ΆΝΝΑ ", "ЛУКА 10 ", f"10{Q}", f"Bi{Z}11{Z}y ",
+                             "דוד 10 ", "ЯН דוד ") for e in ends]
+    twice = sum(sc.reads_twice(n + " x", True) for n in names)
+    found_past = [sc.r5_past_r0(n) for n in names]
+    keep = sc.reads_twice
+    sc.reads_twice = lambda text, capital_i: False
+    try:
+        alone = [sc.r5_past_r0(n) for n in names]
+        small = [sc.r5_past_r0(sc.small_letters(n)) for n in names]
+    finally:
+        sc.reads_twice = keep
+    got = ([ascii(n) for n, a, b, c in zip(names, found_past, alone, small) if a != b and not (a and c)],
+           twice, sum(found_past), len(names) - sum(found_past), sum(found_past) - sum(alone))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-second-reading-r18", isinstance(got, tuple) and got[0] == [] and all(got[1:]),
+    f"got (names judged differently, read twice, found, not found, found as their small letters) {got!r}")
 # The verdict phrases (R14, render rule 5; Replikanti/interviewscam#71): each
 # of BLANKS draws as a blank and is no whitespace, so between two words of a
 # phrase it reads as a space and inside a word as nothing. verdict-blanks:
@@ -6505,7 +6849,8 @@ row("visual-spans", got == (f"x {O}בא{C} y", f"{O}ב{C}א{O}c{C}",
 # U+10CA5, the one capital of CAPITAL_L that R2 reads as neither "i" nor
 # "l", tells R3 (from R1) from a fold of R2.
 texts = ["Riley Placehוסder", "RΙLEY |nfo", "plain text", "Mоrgan א",
-         "\U00010ca5ay", "Ali|א \ue002", "Avery\u4e28Exampleton \u2f01 \ue003 RlLEY 2026-11-01"]
+         "\U00010ca5ay", "Ali|א \ue002", "Avery\u4e28Exampleton \u2f01 \ue003 RlLEY 2026-11-01",
+         "Avery 10\u02bc", "Bi\u200b11\u200by", "ЛУКА\u316442", "Placehוסder 10\u02bcs ЛУКА"]
 drawn = [sc.visual_order(t) for t in texts]
 memo = {}
 bad = [r for r in R if sc.reading_folds(texts, drawn, r, memo, 2)
@@ -13669,6 +14014,41 @@ PY
     fi
   fi
 
+  if selftest_wants reflow-revealed; then
+    # reflow-revealed/<row> (Replikanti/interviewscam#80, CI only): the
+    # pinned regions outside a revealed result section and the entries of its
+    # list, row by row from tests/fixtures/reflow/revealed-cases.tsv on a copy
+    # of reflow/pass-search with the pinned built stylesheet
+    # (reflow_search_runner, mode revealed), counted with the reflow
+    # fixtures.
+    local revealed_rows revealed_chrome
+    revealed_rows="$(grep -cv '^#\|^$' "$FIXTURES/reflow/revealed-cases.tsv")"
+    reflow_total=$((reflow_total + revealed_rows))
+    if in_github_actions; then
+      if revealed_chrome="$(command -v google-chrome || command -v google-chrome-stable)"; then
+        reflow_search_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
+          "$FIXTURES/reflow/revealed-cases.tsv" "$FIXTURES/reflow/pass-search" \
+          "$SELFTEST_ROOT/assets/js/search.js" "$revealed_chrome" \
+          reflow-revealed revealed >"$out" 2>&1
+        sed -n '/^ok   \|^FAIL /p; /^     | /p' "$out"
+        n_passed=$((n_passed + $(grep -c '^ok   ' "$out")))
+        n_failed=$((n_failed + $(grep -c '^FAIL ' "$out")))
+        reflow_run=$((reflow_run + $(grep '^\(ok   \|FAIL \)reflow-revealed/' "$out" \
+          | grep -cv '^\(ok   \|FAIL \)reflow-revealed/table')))
+        if ! grep -qE '^(ok   |FAIL )reflow-revealed/table' "$out"; then
+          echo "FAIL reflow-revealed: the runner did not finish; output:"
+          sed 's/^/     | /' "$out"
+          n_failed=$((n_failed + 1))
+        fi
+      else
+        echo "FAIL reflow-revealed: Google Chrome not found; in CI the revealed state must run"
+        n_failed=$((n_failed + 1))
+      fi
+    else
+      echo "NOT RUN reflow-revealed/* ($revealed_rows rows, CI only)"
+    fi
+  fi
+
   if selftest_wants reflow-region-records; then
     # reflow-region-records/<row> (Replikanti/interviewscam#82, CI only):
     # records mode's cells (the base cell and 1280 x 800 CSS px in both
@@ -13836,11 +14216,11 @@ PY
 
   # The closing invariants hold for the suites that ran: the html pair when
   # html is selected, the reflow pair when reflow, reflow-search,
-  # reflow-cells, reflow-region-cells, reflow-region-records, reflow-style or
-  # reflow-style-cells is.
+  # reflow-cells, reflow-region-cells, reflow-revealed, reflow-region-records,
+  # reflow-style or reflow-style-cells is.
   local want_reflow=0
   selftest_wants reflow reflow-search reflow-cells reflow-region-cells \
-    reflow-region-records reflow-style reflow-style-cells && want_reflow=1
+    reflow-revealed reflow-region-records reflow-style reflow-style-cells && want_reflow=1
   if selftest_wants html && [[ $html_total -eq 0 ]]; then
     echo "FAIL: no html fixtures found"
     n_failed=$((n_failed + 1))

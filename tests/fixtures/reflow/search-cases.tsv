@@ -231,3 +231,6 @@ astral-cut-below-partial-min	feed.json	"aliases":[],"artifacts":{"domains":["cal
 # The word step (Replikanti/interviewscam#81) on a revealed section: the
 # entries of the answer without a size.
 words-result-entry	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}#search-answer .index-list a{font-size:0}	(words) a revealed result section
+# A rule that covers the title, the lead and the form while an answer shows
+# (Replikanti/interviewscam#80), at case (8)'s 412 CSS px.
+revealed-cover-412	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}#search-none h2{outline:400px solid var(--color-ground)}#search-none .no-report{position:relative}	ALL (case (8), search), #search-none for && (occlusion) the pixels of the search form	REFLOW_REVEALED_OUTSIDE=1

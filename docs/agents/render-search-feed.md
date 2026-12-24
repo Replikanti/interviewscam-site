@@ -257,7 +257,8 @@ Findings name the query defanged:
   its accent or between Hangul jamo for every composed character of the feed (the fixture records
   carry `Frontco Café`, a Hangul alias and a persona with two aliases);
 - (8f) after the first exact, partial and none answer, cases (1) to (3) at 320 × 640 on the page as
-  it stands, and the hit test and paint check of that revealed section;
+  it stands, and the hit test and paint check of that revealed section and of the pinned regions
+  outside it (Replikanti/interviewscam#80, not in records mode);
 - (8g) gzip (level 6) of `feed.json` plus `a-z/index.html` above `SEARCH_FETCH_BUDGET` (385,655
   bytes).
 
@@ -283,12 +284,15 @@ the `reflow-search/<row>` lines (M4 PR 4, CI only, counted with the reflow fixtu
 `integrity` on Home recomputed), applies its one replacement to the script or a file of the tree (a
 find string that is absent or occurs twice fails the row), optionally patches module constants
 through `importlib` (`REFLOW_TIMEOUT` for the `aria-busy` row, `SEARCH_FETCH_BUDGET` for the fetch
-row), and runs the real `cmd_reflow` with case (8) on, four rows at a time, each in a forked process
+row, `REFLOW_REVEALED_OUTSIDE=1` for `revealed-cover-412`; the runner sets that constant to 0 for
+every other row), and runs the real `cmd_reflow` with case (8) on, four rows at a time, each in a forked process
 with its own Chrome: one row per finding (a) to (g), per kind of wrong answer (extra, missing, wrong
 order, over the cap, no section, two sections, the box hidden, the persona label dropped, the
 section changed, the empty query revealing), per pinned region kind of the hit test (the search
 form, a revealed section, the `/a-z/` entries, a no-report block) and of the paint check, plus the
-PASS rows of the real script and of a feed entry `/a-z/` does not show (handed over);
+PASS rows of the real script and of a feed entry `/a-z/` does not show (handed over); an expect
+`ALL <a> && <b>` wants exit 1 and every one of its texts in the output, and an empty text is a
+malformed row (Replikanti/interviewscam#80);
 
 `search-oracle/tables` (local and CI) proves the oracle's tables equal to sitecheck's and to
 `search.js`'s, member by member, and (fix round 1) `SEARCH_FETCH_BUDGET`, `SEARCH_GZIP_LEVEL`,

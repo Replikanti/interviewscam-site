@@ -139,7 +139,11 @@ sentences, so U+0307 on an `i` and "José" for "Jose" match),
 a text holding a name when any reading of it holds that reading of the name, the token structure,
 initials and letter counts always from R0's fold (`name_pattern(name, reading)`; past R0 with the
 combining marks dropped after the case fold, fix round 3, so U+0130 in "İvan" no longer splits the
-token; fixtures `render/fail-persona-name-dotted-capital-i`, `-hidden`,
+token; that fold also drops the invisibles of a name, so none reaches a pattern that searches for a name
+(the pattern of `label_covers` keeps them) and a name with a variation selector is found in a text
+without it, row
+`render-persona/hidden-alias-selector-look-alike`, Replikanti/interviewscam#98; fixtures
+`render/fail-persona-name-dotted-capital-i`, `-hidden`,
 `fail-hidden-name-dotted-capital-i`, `fail-feed-persona-name-dotted-capital-i`,
 `pass-persona-dotted-capital-i`; so the skeleton's `rn` for `m` neither joins "Tim" nor drops an
 initial's period), and the first reading that finds a field reports it: an R0 message is the message
@@ -153,8 +157,21 @@ false positive is "Ian" in "LAN"), a written `l` in a word of Latin capitals wit
 maps to it are a stroke (`STROKE_CJK`), a run of 2 or more ASCII digits that no letter or digit
 touches stays digits (`DIGIT_RUN`, so a date's "11" is no alias "Il", while "Ke11y Br00ks" is read
 as "Kelly Brooks", fix round 4; fixtures `render/fail-persona-name-digit-run-in-word`,
-`fail-hidden-name-digit-run-in-word` and `-hidden`, `fail-feed-persona-name-digit-run-in-word`), R5
-folds the name as `name_pattern` does (`r5_patterns`, `confusables/name-pairs`);
+`fail-hidden-name-digit-run-in-word` and `-hidden`, `fail-feed-persona-name-digit-run-in-word`; a
+text with 2 or more digits next to any letter or digit outside ASCII ("Zoë2010", "10º", "2026年11月",
+a modifier letter, a stroke that is a letter, a Hangul filler) or with an invisible in or next to
+them that hides an ASCII neighbour, or in R2 and V2 with any capital the table reads differently
+from its small letter (many Greek and Cyrillic ones, also Latin, Armenian and others), is folded a
+second time after ` 0 `, with digits kept unless an ASCII letter or digit touches them and in R2 and
+V2 case-folded (`small_letters`, all but the iota subscript U+0345), `name_fold`, `reads_twice`,
+Replikanti/interviewscam#97, rows `confusables/name-second-reading*`), R5 folds the name as
+`name_pattern` does (`r5_patterns`, `confusables/name-pairs`);
+
+rule 4: the label of a longer name covers a shorter one inside it ("Riley" in a labelled "Riley
+Zoë2010"), and the longer one is then looked for with `name_pattern` and as the page writes it, in
+both readings of a text, with the separators of `name_pattern` between the words and also in small
+and in capital letters (`label_covers`; it only covers and finds no name; rows
+`render-persona/*alias-inside-longer-*`, `confusables/name-second-reading-longer-name`);
 
 the label after a name is read with the same reading (`label_pattern`), so each reading finds a case
 alone (rows `label-r1-only`, `-r2-only`, `-v1-only`, `-v2-only`, `*-times-for-space*` for R0,

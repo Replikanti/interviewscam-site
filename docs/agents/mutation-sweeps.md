@@ -131,7 +131,8 @@ no tap after it, so going on to the next query fails a row instead of only costi
 **Suite selection** ([ADR-0008](../adr/0008-mutation-sweeps.md) part 4,
 Replikanti/interviewscam#40). `selftest.sh --only SUITE[,SUITE...]` runs only the named suites; a
 suite is the first path segment of the rows it prints (the token after `ok   ` or `FAIL ` up to `/`,
-a space or `:`, 74 on 2026-12-16 with `reflow-region-records` (Replikanti/interviewscam#82),
+a space or `:`, 75 on 2026-12-24 with `reflow-revealed` (Replikanti/interviewscam#80),
+`reflow-region-records` (Replikanti/interviewscam#82),
 `reflow-region-cells` (Replikanti/interviewscam#74), `site-element-state`
 (Replikanti/interviewscam#73), `reflow-style` and `reflow-style-cells`
 (Replikanti/interviewscam#63), `site-css-state` and `reflow-cells` (Replikanti/interviewscam#61),
@@ -161,7 +162,8 @@ After the blocks the log is checked (`selftest_selection_check`): a row of an un
 detail lines are no rows.
 
 The html and reflow invariants hold only when `html`, or `reflow`, `reflow-search`, `reflow-cells`,
-`reflow-style` or `reflow-style-cells`, is selected. The last line reads `selftest (only a,b): N
+`reflow-region-cells`, `reflow-revealed`, `reflow-region-records`, `reflow-style` or
+`reflow-style-cells`, is selected. The last line reads `selftest (only a,b): N
 passed, M failed, html fixtures run: x of y, reflow fixtures run: u of v`.
 
 Usage errors exit 2 before any tool is fetched: a missing value, an empty list or name, a duplicate,
