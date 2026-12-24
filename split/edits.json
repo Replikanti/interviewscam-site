@@ -1,0 +1,7 @@
+[
+{"file": "docs/SPEC.md", "find": "A change goes through a PR that edits this file.", "replace": "A change goes through a PR that edits this file or one of the files it lists."},
+{"file": "docs/adr/0002-check-toolchain.md", "find": "- `docs/SPEC.md` and the long ADRs are over the 32,768 bytes and are not checked. They are read by section.\n", "replace": ""},
+{"file": "docs/adr/0002-check-toolchain.md", "find": "`check_main` runs it on the repo root as the step `instruction files (sizes, map)`, right after the guard.", "replace": "`check_main` runs it on the repo root as the step `instruction files (sizes, map)`, right after the guard, together with `docs_check`, which holds every file of `docs/` ([ADR-0012](0012-document-files.md))."},
+{"file": "docs/adr/0003-browser-checks.md", "find": "([ADR-0003](adr/0003-browser-checks.md) part 2)", "replace": "([ADR-0003](0003-browser-checks.md) part 2)"},
+{"file": "docs/adr/0007-repo-split.md", "find": "a split SPEC (the D-rules bind records and checks together)", "replace": "a SPEC split across the two repos (the D-rules bind records and checks together)"}
+]

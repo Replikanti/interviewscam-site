@@ -1,0 +1,73 @@
+# file	key	label	start of the first line
+docs/SPEC.md	sections-05-08	Sections 5 to 8	## 5. Content model
+docs/SPEC.md	sections-09-12	Sections 9 to 12	## 9. Security and operations
+docs/adr/0002-check-toolchain.md	status	Status and Context	*Amended 2026-11-26 (Replikanti/interviewscam#41
+docs/adr/0002-check-toolchain.md	parts-01-07	Parts 1 to 7	## Decision
+docs/adr/0002-check-toolchain.md	parts-08-09	Parts 8 and 9	### 8. Download retries
+docs/adr/0002-check-toolchain.md	numbers	Numbers	## Numbers
+docs/adr/0002-check-toolchain.md	consequences	Consequences	## Consequences
+docs/adr/0003-browser-checks.md	status	Status and Context	*Amended 2026-11-08 (M3 PR 10 under #4
+docs/adr/0003-browser-checks.md	parts-01-05	Parts 1 to 5	## Decision
+docs/adr/0003-browser-checks.md	part-06a	Part 6, file a	### 6. Reflow at 320 CSS px
+docs/adr/0003-browser-checks.md	part-06b	Part 6, file b	*Amended in M3 PR 10 (#4; the CSS family
+docs/adr/0003-browser-checks.md	part-06c	Part 6, file c	*Amended 2026-11-28 (Replikanti/interviewscam#73, decided by the planner under the operator's standing rule for this project): the element states
+docs/adr/0003-browser-checks.md	part-06d	Part 6, file d	*Amended 2026-12-01 (Replikanti/interviewscam#74, decided by the planner under the operator's standing rule for this project): the region checks
+docs/adr/0003-browser-checks.md	part-07	Part 7	### 7. Node and Chrome
+docs/adr/0003-browser-checks.md	numbers-a	Numbers, file a	## Numbers
+docs/adr/0003-browser-checks.md	numbers-b	Numbers, file b	| Two script-absent states
+docs/adr/0003-browser-checks.md	numbers-c	Numbers, file c	| The 5 scopes of case (7)
+docs/adr/0003-browser-checks.md	consequences	Consequences	## Consequences
+docs/adr/0004-record-model.md	status	Status and Context	*Amended 2026-11-06 (operator, #23 STOP 2; plan
+docs/adr/0004-record-model.md	parts-01-04	Parts 1 to 4	## Decision
+docs/adr/0004-record-model.md	part-05a	Part 5, file a	### 5. The person-name switch
+docs/adr/0004-record-model.md	part-05b	Part 5, file b	*Amended in Replikanti/interviewscam#49 (plan decisions D1 and D2)
+docs/adr/0004-record-model.md	part-05c	Part 5, file c	*Amended in Replikanti/interviewscam#68
+docs/adr/0004-record-model.md	part-05d	Part 5, file d	*Amended in Replikanti/interviewscam#90
+docs/adr/0004-record-model.md	part-05e	Part 5, file e	*Amended in Replikanti/interviewscam#95
+docs/adr/0004-record-model.md	part-05f	Part 5, file f	*Amended in Replikanti/interviewscam#28 PR 3
+docs/adr/0004-record-model.md	parts-06-09	Parts 6 to 9	### 6. Campaign links
+docs/adr/0004-record-model.md	parts-10-12	Parts 10 to 12	### 10. A fixture build
+docs/adr/0004-record-model.md	part-13a	Part 13, file a	### 13. Fixed copy lives
+docs/adr/0004-record-model.md	part-13b	Part 13, file b	*What the closed world leaves
+docs/adr/0004-record-model.md	part-14	Part 14	### 14. Visibility
+docs/adr/0004-record-model.md	record-rules-a	Record rules R4 to R15, file a	### Record rules R4 to R15
+docs/adr/0004-record-model.md	record-rules-b	Record rules R4 to R15, file b	*Amended in Replikanti/interviewscam#71
+docs/adr/0004-record-model.md	numbers-a	Numbers, file a	## Numbers
+docs/adr/0004-record-model.md	timeouts-a	Numbers, the check.sh workflow timeouts, file a	### `check.sh` workflow timeouts
+docs/adr/0004-record-model.md	timeouts-b	Numbers, the check.sh workflow timeouts, file b	**Re-derived in Replikanti/interviewscam#40 PR 2
+docs/adr/0004-record-model.md	numbers-b	Numbers, file b	| Unbreakable monospace token
+docs/adr/0004-record-model.md	numbers-c	Numbers, file c	| Readings R0, R1, R2
+docs/adr/0004-record-model.md	consequences	Consequences	## Consequences
+docs/adr/0005-search.md	status	Status and Context	*Amended DATE (Replikanti/interviewscam#100
+docs/adr/0005-search.md	parts-01-05	Parts 1 to 5	## Decision
+docs/adr/0005-search.md	part-06a	Part 6, file a	### 6. Checks
+docs/adr/0005-search.md	part-06b	Part 6, file b	- *Amendment, 2026-11-24 (Replikanti/interviewscam#39)
+docs/adr/0005-search.md	part-06c	Part 6, file c	- *Amendment, 2026-11-24 (Replikanti/interviewscam#58)
+docs/adr/0005-search.md	part-06d	Part 6, file d	- *Amendment, 2026-12-22 (Replikanti/interviewscam#77
+docs/adr/0005-search.md	numbers	Numbers	## Numbers
+docs/adr/0005-search.md	consequences	Consequences	## Consequences
+docs/adr/0006-intake-form.md	status	Status	*Amended 2026-11-14 (M5b PR 4a
+docs/adr/0006-intake-form.md	context	Context	## Context
+docs/adr/0006-intake-form.md	parts-01-04	Parts 1 to 4	## Decision
+docs/adr/0006-intake-form.md	parts-05-09	Parts 5 to 9	### 5. Fields per channel
+docs/adr/0006-intake-form.md	part-10	Part 10	### 10. Source, pinning and deploy
+docs/adr/0006-intake-form.md	parts-11-13	Parts 11 to 13	### 11. Privacy and logs
+docs/adr/0006-intake-form.md	numbers-a	Numbers, file a	## Numbers
+docs/adr/0006-intake-form.md	numbers-b	Numbers, file b	| CPU threshold
+docs/adr/0006-intake-form.md	consequences	Consequences	## Consequences
+docs/adr/0007-repo-split.md	status	Status and Context	Amended 2026-11-18 (Replikanti/interviewscam#38 PR E)
+docs/adr/0007-repo-split.md	part-01	Part 1	## Decision
+docs/adr/0007-repo-split.md	parts-02-05	Parts 2 to 5	### 2. Fresh public history
+docs/adr/0007-repo-split.md	parts-06-07	Parts 6 and 7	### 6. Private CI budget
+docs/adr/0007-repo-split.md	numbers	Numbers	## Numbers
+docs/adr/0007-repo-split.md	consequences	Consequences	## Consequences
+docs/adr/0008-mutation-sweeps.md	status	Status and Context	*Amended DATE (Replikanti/interviewscam#100
+docs/adr/0008-mutation-sweeps.md	parts-01-05	Parts 1 to 5	## Decision
+docs/adr/0008-mutation-sweeps.md	parts-06-09	Parts 6 to 9	### 6. Sharding
+docs/adr/0008-mutation-sweeps.md	numbers	Numbers	## Numbers
+docs/adr/0008-mutation-sweeps.md	consequences	Consequences	## Consequences
+docs/adr/0009-link-preview-cards.md	status	Status and Context	*Amended DATE (Replikanti/interviewscam#100
+docs/adr/0009-link-preview-cards.md	parts-01-04	Parts 1 to 4	## Decision
+docs/adr/0009-link-preview-cards.md	parts-05-08	Parts 5 to 8	### 5. The font
+docs/adr/0009-link-preview-cards.md	numbers	Numbers	## Numbers
+docs/adr/0009-link-preview-cards.md	consequences	Consequences	## Consequences
