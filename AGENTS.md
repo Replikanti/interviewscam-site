@@ -147,9 +147,10 @@ A page directly in `content/` has rules in several files: `guard.md` (PT2a, PT2b
 `not_sent`), `intake.md` (rule 18 (e): the length of its URL) and `render-markup.md` (rule 20: the
 elements it may hold).
 
-`docs/SPEC.md` and ADR-0003 to ADR-0009 are too long to read whole, on purpose. Find the section
-with `grep -n '^#' <file>` and read that range of lines; one table row of ADR-0004 alone has 36 KB,
-so cut long lines.
+Every file under `docs/` loads whole. `docs/SPEC.md` and ADR-0002 to ADR-0009 are split: the file at
+the known path is the entry. It lists its parts and, under each, the sections, amendments and rows
+of "Numbers" it holds. Read the entry first, then the part you need. A citation names a part or a
+row, never a file.
 
 ## Load-bearing names
 
@@ -168,7 +169,8 @@ list is short, not complete: read `docs/agents/load-bearing-names.md` before any
 - Checks: the `FIXTURE_*` arrays, `public-fixtures/`, `.records-site/`, `--records`, `RECORDS_*`,
   `PUBLIC_REPO`, `ACTIONS_APP_ID`, the private checkout paths `site` and `records`, the
   `RECORDS PASS` lines, the self-test's suite names, `SELFTEST_STOP_AT_FIRST_FAIL`.
-- Instructions: `AGENTS.md`, `CLAUDE.md`, `docs/agents/`.
+- Instructions: `AGENTS.md`, `CLAUDE.md`, `docs/agents/`; the paths and numbers of the files in
+  `docs/adr/`, and the dot in a part's name.
 
 ## Where new instruction text goes
 
@@ -179,6 +181,9 @@ list is short, not complete: read `docs/agents/load-bearing-names.md` before any
   fails otherwise ([ADR-0002](docs/adr/0002-check-toolchain.md) part 9).
 - Do not write an at-sign in front of a path outside backticks here: Claude Code loads that file
   into every request.
+- New text for the SPEC or an ADR goes where [docs/adr/README.md](docs/adr/README.md) says ("Long
+  documents"). `check.sh` fails on a file under `docs/` over 32,768 bytes and on a part its entry
+  does not link ([ADR-0012](docs/adr/0012-document-files.md)).
 - Reasons and numbers go into an ADR. The record of a finished issue goes into neither place; it
   stays in the issue and the PR.
 

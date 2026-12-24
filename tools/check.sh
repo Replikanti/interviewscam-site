@@ -66,7 +66,8 @@ FIXTURE_SKIP=(.git .github .gitignore .hugo_build.lock .tools .fixture-site
 # The size limits of the instruction files in bytes (ADR-0002 part 9 and
 # Numbers): AGENTS.md, which an agent gets on every request, and each file
 # of docs/agents/, which it reads whole when a task needs it. Over a limit
-# an agent gets part of the file without a word.
+# an agent gets part of the file without a word. INSTRUCTIONS_DOC_MAX is
+# also the limit of every other file under docs/ (docs_check, ADR-0012).
 INSTRUCTIONS_ENTRY_MAX=16384
 INSTRUCTIONS_DOC_MAX=32768
 # Records mode (ADR-0007 part 5): the assembled source tree of the
@@ -677,7 +678,127 @@ instructions_check() {
   return $rc
 }
 
-step_instructions() { instructions_check "$CHECK_ROOT"; }
+# docs_check <root>: every file under docs/ loads whole and is found
+# (ADR-0012). Each entry of docs/ that is not a directory is a regular file
+# within INSTRUCTIONS_DOC_MAX bytes, whatever its name. A file with a dot
+# before its suffix is a part: the file named up to the first dot, next to
+# it, links to it. A link from an entry or a part to a file of the same
+# document leads to a file. An ADR is linked from docs/adr/README.md, every
+# other file from AGENTS.md, except in docs/licenses/ and in docs/agents/,
+# whose names instructions_check holds. docs/adr/ has no folders, and no two
+# ADRs share a number, because tests read an ADR by it. Links are read by
+# docs_links. Prints one FAIL line per finding, or the counts.
+docs_check() {
+  local root="$1" rc=0 n_parts=0 rel name dir stem size by link targets number
+  local -a files
+  local -A adr_first=() adr_twice=()
+  docs_fail() {
+    echo "FAIL: docs files: $1 (ADR-0012)" >&2
+    rc=1
+  }
+  # docs_links <file>: the files its links name, as paths from the root, one
+  # a line: the targets of inline links and of reference definitions, in
+  # angle brackets or not, without title and fragment. A definition starts
+  # its line, after the marks of quotes and list items, and nothing follows
+  # it; an inline link is closed on its line. A link in a code span does not
+  # count (instructions_unquoted), nor does a URL, an absolute path or one
+  # that leaves the root. A symlink or a missing file has none.
+  local link_start='^([[:space:]>]|[-*+][[:space:]]|[0-9]+[.)][[:space:]])*\[[^]]+\]:'
+  local link_target='[[:space:]]*(<[^<>]*>|[^()<>[:space:]]+)'
+  link_target+='([[:space:]]+("([^"\]|\\.)*"|'"'([^'\\]|\\\\.)*'"'|\(([^()\]|\\.)*\)))?[[:space:]]*'
+  docs_links() {
+    [[ -f "$root/$1" && ! -L "$root/$1" ]] || return 0
+    instructions_unquoted "$root/$1" \
+      | LC_ALL=C grep -aoE "\]\($link_target\)|$link_start$link_target\$" \
+      | LC_ALL=C sed -E 's/^(\]\(|[^]]*\]:)[[:space:]]*(<([^<>]*)>|([^<[:space:])][^[:space:])]*)).*$/\3\4/; s/#.*$//' \
+      | LC_ALL=C awk -v dir="$(dirname "$1")" '
+          /^\// || /^[A-Za-z][A-Za-z0-9+.-]*:/ { next }
+          {
+            n = split(dir "/" $0, seg, "/")
+            depth = 0
+            for (i = 1; i <= n; i++) {
+              if (seg[i] == "" || seg[i] == ".") continue
+              if (seg[i] != "..") out[++depth] = seg[i]
+              else if (--depth < 0) next
+            }
+            path = ""
+            for (i = 1; i <= depth; i++) path = path (i > 1 ? "/" : "") out[i]
+            print path
+          }'
+  }
+  if [[ -L "$root/docs" || ! -d "$root/docs" ]]; then
+    docs_fail "docs/ is missing or not a directory"
+    return 1
+  fi
+  # Every file, and the folders of docs/adr/, which has none.
+  mapfile -d '' -t files < <(set -o pipefail; cd "$root" \
+    && find docs -mindepth 1 \( ! -type d -o -path 'docs/adr/*' \) -print0 | LC_ALL=C sort -z)
+  wait $! || docs_fail "docs/ cannot be read"
+  [[ ${#files[@]} -gt 0 ]] || docs_fail "docs/ is empty"
+  for rel in "${files[@]}"; do
+    name="${rel##*/}" dir="${rel%/*}"
+    if [[ -d "$root/$rel" && ! -L "$root/$rel" ]]; then
+      docs_fail "${rel@Q} is a folder; the files of an ADR stand in docs/adr/ itself"
+      continue
+    fi
+    if [[ -L "$root/$rel" || ! -f "$root/$rel" ]]; then
+      docs_fail "${rel@Q} is not a regular file"
+      continue
+    fi
+    if ! size="$(wc -c <"$root/$rel")"; then
+      docs_fail "${rel@Q} cannot be read"
+      continue
+    fi
+    if [[ ! "$size" -le $INSTRUCTIONS_DOC_MAX ]]; then
+      docs_fail "${rel@Q} has $size bytes, over the limit of $INSTRUCTIONS_DOC_MAX; move text into a new part"
+    fi
+    case "$dir/" in
+      docs/agents/* | docs/licenses/* | docs/adr/?*) continue ;;
+    esac
+    # by: the file that has to link to this one; the ADR index needs none.
+    stem="${name%%.*}" by=AGENTS.md
+    if [[ "${name%.*}" == *.* ]]; then
+      by="$dir/$stem.md" n_parts=$((n_parts + 1))
+    elif [[ "$rel" == docs/adr/README.md ]]; then
+      by=""
+    elif [[ "$dir" == docs/adr ]]; then
+      by=docs/adr/README.md
+      if [[ "$name" =~ ^([0-9]{4})- ]]; then
+        number="${BASH_REMATCH[1]}"
+        if [[ -z "${adr_first[$number]:-}" ]]; then
+          adr_first[$number]="$name"
+        elif [[ -z "${adr_twice[$number]:-}" ]]; then
+          adr_twice[$number]=1
+          docs_fail "ADR number $number is taken twice, by ${adr_first[$number]@Q} and ${name@Q}"
+        fi
+      fi
+    fi
+    # No link holds a line break, and grep would read such a name as two.
+    if [[ -n "$by" ]] && { [[ "$rel" == *$'\n'* ]] \
+        || ! grep -qxF -- "$rel" <<<"$(docs_links "$by")"; }; then
+      docs_fail "${rel@Q} has no link in $by, so no agent finds it"
+    fi
+    # Every file of its own document it links to is there.
+    targets="$(docs_links "$rel" | LC_ALL=C sort -u)"
+    while IFS= read -r link; do
+      [[ "$link" == "$dir/$stem."* ]] || continue
+      [[ -f "$root/$link" ]] || docs_fail "${rel@Q} links to ${link@Q}, which does not exist"
+    done <<<"$targets"
+  done
+  [[ $rc -eq 0 ]] && echo "docs files: ${#files[@]} files of at most $INSTRUCTIONS_DOC_MAX bytes, $n_parts of them parts"
+  return $rc
+}
+
+# step_instructions: the files an agent loads, AGENTS.md with docs/agents/
+# (instructions_check) and all of docs/ (docs_check, ADR-0012). Both run,
+# whatever the first one finds.
+step_instructions() {
+  local rc=0
+  instructions_check "$CHECK_ROOT"
+  rc=$?
+  docs_check "$CHECK_ROOT" || rc=1
+  return $rc
+}
 
 step_selftest() { bash "$CHECK_ROOT/tools/selftest.sh"; }
 
