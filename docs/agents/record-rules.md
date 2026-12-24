@@ -104,7 +104,8 @@ a fail fixture under `tests/fixtures/records/` or, when it needs its own policy 
   `name-hangul-<cp>-for-space-in-body`, `name-hangul-filler-*-for-space`,
   `alias-hangul-filler-after-*`); and past R0 a name that holds an invisible (`UNSEEN`, a variation
   selector for one) is searched as written and without it, so a text that leaves it out is found
-  with a look-alike or a filler too (Replikanti/interviewscam#98; rows `alias-selector-*`,
+  with a look-alike or a filler too, but not one that keeps one invisible the name needs and leaves
+  out another (Replikanti/interviewscam#98, known limit in ADR-0004; rows `alias-selector-*`,
   `pass-alias-selector-*`, `confusables/name-r5-invisible`, `name-r5-invisible-classes`).
 
 - R6: `params.hide_name` only with `name_type = "persona"`.

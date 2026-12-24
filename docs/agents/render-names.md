@@ -139,8 +139,9 @@ sentences, so U+0307 on an `i` and "José" for "Jose" match),
 a text holding a name when any reading of it holds that reading of the name, the token structure,
 initials and letter counts always from R0's fold (`name_pattern(name, reading)`; past R0 with the
 combining marks dropped after the case fold, fix round 3, so U+0130 in "İvan" no longer splits the
-token; that fold also drops the invisibles of a name, so none reaches a pattern and a name with a
-variation selector is found in a text without it, row
+token; that fold also drops the invisibles of a name, so none reaches a pattern that searches for a name
+(the pattern of `label_covers` keeps them) and a name with a variation selector is found in a text
+without it, row
 `render-persona/hidden-alias-selector-look-alike`, Replikanti/interviewscam#98; fixtures
 `render/fail-persona-name-dotted-capital-i`, `-hidden`,
 `fail-hidden-name-dotted-capital-i`, `fail-feed-persona-name-dotted-capital-i`,
