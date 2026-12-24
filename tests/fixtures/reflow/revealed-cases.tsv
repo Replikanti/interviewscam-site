@@ -1,0 +1,15 @@
+# The revealed state of the region cells (Replikanti/interviewscam#80, ADR-0003
+# part 6 amendment): while a result section is revealed, every pinned region
+# outside it is checked as well, and the section's list holds the first five
+# entries of the tree's own /a-z/. Home of a copy of reflow/pass-search with
+# today's assets/js/search.js and the pinned built stylesheet, at 320, 341 and
+# 385 x 640 CSS px and at 1280 x 800 with the script running
+# (reflow_search_runner in tools/selftest.sh, mode revealed; CI only). Each
+# edit is a rule that acts in the revealed state alone, so the unrevealed
+# page and the section itself stay clean. Columns as in search-cases.tsv; an
+# expect ALL <a> && <b> wants every one of its texts in the output.
+pass-real-stylesheet	search.js	-	-	PASS
+none-cover	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}#search-none h2{outline:400px solid var(--color-ground)}#search-none .no-report{position:relative}	ALL public/index.html, #search-none revealed: (occlusion) the pixels of the search form && public/index.html at 341 x 640 CSS px with the script running, #search-none revealed: (occlusion) the pixels of the search form && public/index.html at 385 x 640 CSS px with the script running, #search-none revealed: (occlusion) the pixels of the search form && public/index.html at 1280 x 800 CSS px with the script running, #search-none revealed: (occlusion) the pixels of the search form && revealed state: 36 regions outside the sections, 5 entries in each list
+entry-cover	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}#search-answer .index-list li{outline:400px solid var(--color-ground)}#search-answer .panel-warn{position:relative}	ALL public/index.html, #search-answer revealed: (occlusion) the pixels of the search form && public/index.html at 341 x 640 CSS px with the script running, #search-answer revealed: (occlusion) the pixels of the search form && public/index.html at 385 x 640 CSS px with the script running, #search-answer revealed: (occlusion) the pixels of the search form && public/index.html at 1280 x 800 CSS px with the script running, #search-answer revealed: (occlusion) the pixels of the search form
+fifth-entry-cover	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}#search-partial .index-list li:nth-child(5){outline:900px solid var(--color-ground)}	#search-partial revealed: (occlusion) the pixels of the search form
+lead-hidden-when-revealed	css/site.min.f259b2c984cca324d27710468a5df55c21e474a7ef38c7225c5ce0aa37d9a932.css	.search-out[hidden]{display:none!important}	.search-out[hidden]{display:none!important}main:has(#search-none:not([hidden])) .lead{display:none}	#search-none revealed: (shown) a pinned line

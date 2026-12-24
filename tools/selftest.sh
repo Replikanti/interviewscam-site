@@ -31,7 +31,7 @@ FIXTURES="$SELFTEST_ROOT/tests/fixtures"
 # reflow-isolation/case-pin. A PR that adds or removes a case there updates
 # its count in the same diff; removing a module or a case is then an edit
 # under tools/ (a safety-net change), not a quiet deletion.
-REFLOW_ISOLATION_CASES=(test_cells:15 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:22 test_page_load:20 test_region_cells:58 test_region_words:34 test_search_stop:7 test_stacking:4 test_style:56)
+REFLOW_ISOLATION_CASES=(test_cells:15 test_css_states:10 test_element_states:22 test_hover_rules:59 test_isolation:116 test_legibility:22 test_page_load:20 test_region_cells:70 test_region_words:34 test_search_stop:7 test_stacking:4 test_style:56)
 # The version the synthetic Lighthouse reports in tests/fixtures/lighthouse/
 # carry. Fixed, not the pin, so a Lighthouse upgrade does not touch them.
 LIGHTHOUSE_FIXTURE_VERSION=13.6.0
@@ -839,7 +839,8 @@ PY
 # script; file `search.js` edits that script, any other file is a path in
 # the tree. The find string must occur exactly once (a row never turns
 # into a no-op), `-` as find leaves the file as it is and `*` deletes it. The patch list
-# (NAME=number, comma-separated) sets module constants through importlib,
+# (NAME=number, comma-separated; it is read with and without triples after
+# it) sets module constants through importlib,
 # as reflow-launch/first-answer-deadline does (the aria-busy row shortens
 # REFLOW_TIMEOUT, the fetch row SEARCH_FETCH_BUDGET). Then the real
 # cmd_reflow runs with case (8) on: expect PASS needs exit 0, an expect
@@ -848,7 +849,9 @@ PY
 # `ONLY <text>` (Replikanti/interviewscam#76) exit 1 with at least one
 # finding (a line that starts with "FAIL: ") and <text> in every finding
 # (an empty <text> is a malformed row; the text is looked for in the whole
-# printed line, so it must be specific enough to name one finding), any
+# printed line, so it must be specific enough to name one finding), an
+# expect `ALL <a> && <b>` (Replikanti/interviewscam#80) exit 1 with every
+# one of the texts in the output (an empty one is a malformed row), any
 # other expect exit 1 with that text in the output. A failing row prints its output, or of more than 12
 # lines the findings per tag, the findings of the rarer tags and the last
 # 12 lines (failure_lines). The rows run four at a time,
@@ -882,7 +885,15 @@ PY
 # records mode does, the base cell and the two wide cells
 # (wide_region_cells True), otherwise as mode region-cells; every other mode
 # passes no_region_cells True. Every mode but region-records passes
-# wide_region_cells False.
+# wide_region_cells False. Mode `revealed` (Replikanti/interviewscam#80; the
+# reflow-revealed rows) runs the four region cells with the script running
+# on Home alone, otherwise as mode region-cells, with
+# REFLOW_REVEALED_OUTSIDE as it ships: while a result section is revealed
+# the regions outside it are checked, and its list holds entries of /a-z/.
+# Every other mode sets that constant to 0 before the row's patch list, so
+# its rows find and cost what they did; a row can set it to 1. The patch
+# BASE_CELL=1 leaves the first region cell alone, for a fail row whose
+# expect names no other cell (a row then takes a fifth of the time).
 # -B: no tools/__pycache__.
 reflow_search_runner() {
   python3 -I -B - "$1" "$2" "$3" "$4" "$5" "${6:-reflow-search}" "${7:-}" <<'PY'
@@ -909,12 +920,15 @@ source, table, base, script, chrome, label, mode = sys.argv[1:8]
 # Mode region-cells (Replikanti/interviewscam#74): the region cells on and
 # everything else off; every other mode leaves them out. Mode
 # region-records (Replikanti/interviewscam#82): records mode's cells, the
-# base cell and the two wide ones, and everything else off.
+# base cell and the two wide ones, and everything else off. Mode revealed
+# (Replikanti/interviewscam#80): the region cells with the script running,
+# on Home alone, with the regions outside a revealed section on.
 no_reveal_cells, no_search, no_style_baseline, no_region_cells, wide_region_cells = {
     "cells": (False, True, True, True, False), "style": (True, True, False, True, False),
     "style-cells": (False, True, False, True, False),
     "region-cells": (True, True, True, False, False),
-    "region-records": (True, True, True, False, True)}.get(
+    "region-records": (True, True, True, False, True),
+    "revealed": (True, True, True, False, False)}.get(
         mode, (True, False, True, True, False))
 style_mode = not no_style_baseline
 pinned_sheet = style_mode or not no_region_cells
@@ -975,8 +989,21 @@ def run_row(row):
     spec = importlib.util.spec_from_file_location("sitecheck", source)
     sitecheck = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sitecheck)
-    for patch in (row[5].split(",") if len(row) == 6 and row[5] else []):
+    # The regions outside a revealed section and the filled lists
+    # (Replikanti/interviewscam#80) run in mode revealed and in the rows whose
+    # patch list asks for them.
+    if mode == "revealed":
+        cells, listed = sitecheck.REFLOW_REGION_CELLS, sitecheck.reflow_pages
+        sitecheck.REFLOW_REGION_CELLS = tuple(cell for cell in cells if cell[2] == 0)
+        sitecheck.reflow_pages = lambda public: [page for page in listed(public)
+                                                 if page[0] == "index.html"]
+    else:
+        sitecheck.REFLOW_REVEALED_OUTSIDE = 0
+    for patch in (row[5].split(",") if len(row) > 5 and row[5] else []):
         key, _, value = patch.partition("=")
+        if patch == "BASE_CELL=1":
+            sitecheck.REFLOW_REGION_CELLS = sitecheck.REFLOW_REGION_CELLS[:1]
+            continue
         setattr(sitecheck, key, float(value) if "." in value else int(value))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "case"
@@ -1070,8 +1097,11 @@ def run_row(row):
     # looked for in the whole printed line, the location included, so it
     # must be specific: a text that every finding holds (": ", "public/")
     # would accept any finding.
+    # ALL <a> && <b> (Replikanti/interviewscam#80): exit 1 and every one of
+    # the texts in the output, for a row that must fail in several cells.
     exit2, only = expect.startswith("EXIT2 "), expect.startswith("ONLY ")
-    text_expect = expect[6:] if exit2 else expect[5:] if only else expect
+    every = expect.startswith("ALL ")
+    text_expect = expect[6:] if exit2 else expect[5:] if only else expect[4:] if every else expect
     shown = output.splitlines()
     found = [line for line in shown if line.startswith("FAIL: ")]
     if expect == "PASS" and rc == 0:
@@ -1080,11 +1110,15 @@ def run_row(row):
         print(f"ok   {label}/{name} (exit 2 as expected: {text_expect})")
     elif only and rc == 1 and found and all(text_expect in line for line in found):
         print(f"ok   {label}/{name} (failed as expected, with no other finding: {text_expect})")
-    elif not exit2 and not only and expect != "PASS" and rc == 1 and expect in output:
+    elif every and rc == 1 and all(text in output for text in text_expect.split(" && ")):
+        print(f"ok   {label}/{name} (failed as expected, with every text: {text_expect})")
+    elif not exit2 and not only and not every and expect != "PASS" and rc == 1 \
+            and expect in output:
         print(f"ok   {label}/{name} (failed as expected: {expect})")
     else:
         want = ("exit 0" if expect == "PASS" else
-                ("exit 2 and " if exit2 else "exit 1 and only " if only else "exit 1 and ")
+                ("exit 2 and " if exit2 else "exit 1 and only " if only else
+                 "exit 1 and all of " if every else "exit 1 and ")
                 + repr(text_expect))
         print(f"FAIL {label}/{name}: expected {want}; got exit {rc}; output:")
         for line in failure_lines(shown):
@@ -1095,7 +1129,10 @@ def run_row(row):
 names, bad, good = set(), 0, []
 for row in rows:
     if len(row) < 5 or (len(row) > 6 and (len(row) - 6) % 3) or not row[0] \
-            or row[0] in names or (row[4].startswith("ONLY ") and not row[4][5:].strip()):
+            or row[0] in names or (row[4].startswith("ONLY ") and not row[4][5:].strip()) \
+            or (row[4].startswith("ALL ")
+                and not all(text.strip() and text.strip().strip("&") == text.strip()
+                            for text in row[4][4:].split(" && "))):
         print(f"FAIL {label}/table: malformed or duplicate row {row!r}")
         bad += 1
         continue
@@ -1191,7 +1228,11 @@ PY
 # reflow-only-expect and reflow-only-empty-text hold the `ONLY <text>`
 # semantics, and reflow-fail-output-short, -long and -cap what a failing row
 # prints of its output (failure_lines), with findings of chosen tags from
-# the stub outcome `many <tag>*<n> ...`.
+# the stub outcome `many <tag>*<n> ...`. reflow-all-expect and
+# reflow-all-empty-text hold `ALL <a> && <b>`, reflow-base-cell the patch
+# BASE_CELL=1 and that REFLOW_REVEALED_OUTSIDE is 0 unless a row sets it, and
+# reflow-revealed-mode mode revealed (Replikanti/interviewscam#80; the stub
+# outcome `cells` prints the cells, the constant and the pages).
 # The runner arguments of Replikanti/interviewscam#61: the label of
 # reflow_search_runner names its rows and table line, its mode cells hands
 # cmd_reflow no_reveal_cells False and no_search True and the default mode
@@ -1237,6 +1278,16 @@ import time
 from pathlib import Path
 
 REFLOW_LAUNCH_TIMEOUT = 1
+# What the runner sets for the revealed state (Replikanti/interviewscam#80):
+# the constant, the region cells it cuts and the pages it keeps.
+REFLOW_REVEALED_OUTSIDE = 1
+REFLOW_REGION_CELLS = ((320, 640, 0), (320, 640, 2), (1280, 800, 0), (1280, 800, 2))
+
+
+def reflow_pages(public):
+    return [("a-z/index.html", "/a-z/"), ("index.html", "/")]
+
+
 # The style modes of reflow_search_runner (Replikanti/interviewscam#63):
 # the pin of the built stylesheet, from pin.txt next to the stub, and the
 # table the runner replaces with its copy.
@@ -1352,6 +1403,10 @@ def cmd_reflow(args):
               f"no_style_baseline {args.no_style_baseline}, "
               f"no_region_cells {args.no_region_cells}, "
               f"wide_region_cells {args.wide_region_cells}")
+        return 1
+    if word == "cells":
+        print(f"FAIL: cells {[f'{w}/{s}' for w, _, s in REFLOW_REGION_CELLS]}, outside "
+              f"{REFLOW_REVEALED_OUTSIDE}, pages {[rel for rel, _ in reflow_pages(args.public)]}")
         return 1
     if word == "style":
         # What the style modes handed over: the SHA-256 of the base's one
@@ -1733,6 +1788,19 @@ PY
   grep -q '^ok   x-records/r1 (failed as expected: ' <<<"$cr_got" \
     || cr_bad+=" swap: $(tr '\n' '|' <<<"$cr_got")"
   cr_row reflow-region-records-mode "$cr_bad"
+  # Mode revealed (Replikanti/interviewscam#80): the region cells on and the
+  # rest off, the pinned stylesheet, Home alone, the cells with the script
+  # running alone, and REFLOW_REVEALED_OUTSIDE as the module has it.
+  printf 'r1\toutcome.txt\tstyle\targs\tno_reveal_cells True, no_search True, no_style_baseline True, no_region_cells False, wide_region_cells False\nr2\toutcome.txt\tstyle\tcells\t%s\n' \
+    "cells ['320/0', '1280/0'], outside 1, pages ['index.html']" >"$cr_tmp/revealed-args.tsv"
+  cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/revealed-args.tsv" -unset "" x-revealed revealed | cut -d' ' -f1-4)"
+  cr_want="$(printf 'ok   x-revealed/r1\nok   x-revealed/r2\nok   x-revealed/table')"
+  cr_bad=""
+  [[ "$cr_got" == "$cr_want" ]] || cr_bad=" output: $(tr '\n' '|' <<<"$cr_got")"
+  cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/region-swap.tsv" -unset "" x-revealed revealed)"
+  grep -q '^ok   x-revealed/r1 (failed as expected: ' <<<"$cr_got" \
+    || cr_bad+=" swap: $(tr '\n' '|' <<<"$cr_got")"
+  cr_row reflow-revealed-mode "$cr_bad"
   printf 'r1\toutcome.txt\t-\t-\tstylesheet ['"'"'%s'"'"'], table '"'"'# chrome: x\\nrow\\n'"'"' pinned True, copy True\n' "${cr_spin:0:12}" >"$cr_tmp/style-swap.tsv"
   cr_got="$(cr_stub="$cr_sroot/tools/stub.py" cr_base="$cr_tmp/style-base" cr_reflow "$cr_tmp/style-swap.tsv" -unset "" x-style style)"
   cr_bad=""
@@ -1814,6 +1882,63 @@ FAIL reflow-search/table: 3 rows, 2 malformed
 TXT
 )"
   cr_row reflow-only-empty-text "$(cr_diff "$cr_got" "$cr_want")"
+  # reflow-all-expect (Replikanti/interviewscam#80): `ALL <a> && <b>` needs
+  # exit 1 and every text in the output, wherever it stands; one that starts
+  # with ALL without the space, or holds && without ALL, is a plain expect.
+  printf '%s\toutcome.txt\tpass\t%s\t%s\n' \
+    r1 both 'ALL the wanted text && the wanted text too' \
+    r2 two 'ALL the wanted text && another finding && stub checked' \
+    r3 two 'ALL the wanted text && nowhere' r4 two 'ALL nowhere && the wanted text' \
+    r5 two 'ALL the wanted text' r6 zero 'ALL the wanted text && occlusion' \
+    r7 usagefind 'ALL the wanted text && occlusion' \
+    r8 pass 'ALL stub && checked' r9 fail 'ALLstub finding' \
+    r10 two 'the wanted text && another finding' >"$cr_tmp/all.tsv"
+  cr_got="$(cr_reflow "$cr_tmp/all.tsv" -unset | grep '^ok   \|^FAIL ')"
+  cr_want="$(cat <<'TXT'
+ok   reflow-search/r1 (failed as expected, with every text: the wanted text && the wanted text too)
+ok   reflow-search/r2 (failed as expected, with every text: the wanted text && another finding && stub checked)
+FAIL reflow-search/r3: expected exit 1 and all of 'the wanted text && nowhere'; got exit 1; output:
+FAIL reflow-search/r4: expected exit 1 and all of 'nowhere && the wanted text'; got exit 1; output:
+ok   reflow-search/r5 (failed as expected, with every text: the wanted text)
+FAIL reflow-search/r6: expected exit 1 and all of 'the wanted text && occlusion'; got exit 0; output:
+FAIL reflow-search/r7: expected exit 1 and all of 'the wanted text && occlusion'; got exit 2; output:
+FAIL reflow-search/r8: expected exit 1 and all of 'stub && checked'; got exit 0; output:
+FAIL reflow-search/r9: expected exit 1 and 'ALLstub finding'; got exit 1; output:
+FAIL reflow-search/r10: expected exit 1 and 'the wanted text && another finding'; got exit 1; output:
+ok   reflow-search/table (10 rows)
+TXT
+)"
+  cr_row reflow-all-expect "$(cr_diff "$cr_got" "$cr_want")"
+  # reflow-all-empty-text: a part without a text, which every output holds,
+  # makes the row malformed.
+  printf '%s\toutcome.txt\tpass\tfail\t%s\n' r1 'ALL ' r2 'ALL stub && ' \
+    r3 'ALL  && stub' r4 'ALL stub &&  && finding' r5 'ALL stub &&' >"$cr_tmp/all-empty.tsv"
+  cr_got="$(cr_reflow "$cr_tmp/all-empty.tsv" -unset | grep '^ok   \|^FAIL ')"
+  cr_want="$(cat <<'TXT'
+FAIL reflow-search/table: malformed or duplicate row ['r1', 'outcome.txt', 'pass', 'fail', 'ALL ']
+FAIL reflow-search/table: malformed or duplicate row ['r2', 'outcome.txt', 'pass', 'fail', 'ALL stub && ']
+FAIL reflow-search/table: malformed or duplicate row ['r3', 'outcome.txt', 'pass', 'fail', 'ALL  && stub']
+FAIL reflow-search/table: malformed or duplicate row ['r4', 'outcome.txt', 'pass', 'fail', 'ALL stub &&  && finding']
+FAIL reflow-search/table: malformed or duplicate row ['r5', 'outcome.txt', 'pass', 'fail', 'ALL stub &&']
+FAIL reflow-search/table: 5 rows, 5 malformed
+TXT
+)"
+  cr_row reflow-all-empty-text "$(cr_diff "$cr_got" "$cr_want")"
+  # reflow-base-cell (Replikanti/interviewscam#80): the patch BASE_CELL=1
+  # leaves the first region cell alone, also in a row with further edits
+  # after the patch list; without it every cell stays, and
+  # REFLOW_REVEALED_OUTSIDE is 0 unless the row's patch list sets it.
+  {
+    printf 'r1\toutcome.txt\tpass\tcells\t%s\n' "cells ['320/0', '320/2', '1280/0', '1280/2'], outside 0, pages ['a-z/index.html', 'index.html']"
+    printf 'r2\toutcome.txt\tpass\tcells\t%s\tBASE_CELL=1\n' "cells ['320/0'], outside 0, pages"
+    printf 'r3\tindex.html\tdefer\tdefer x\t%s\tREFLOW_REVEALED_OUTSIDE=1,BASE_CELL=1\toutcome.txt\tpass\tcells\n' "cells ['320/0'], outside 1, pages"
+    printf 'r4\tindex.html\tdefer\tdefer x\t%s\t\toutcome.txt\tpass\tcells\n' "cells ['320/0', '320/2', '1280/0', '1280/2'], outside 0, pages"
+  } >"$cr_tmp/base-cell.tsv"
+  cr_got="$(cr_reflow "$cr_tmp/base-cell.tsv" -unset | cut -d' ' -f1-4)"
+  cr_want="$(printf 'ok   reflow-search/r1\nok   reflow-search/r2\nok   reflow-search/r3\nok   reflow-search/r4\nok   reflow-search/table')"
+  cr_bad=""
+  [[ "$cr_got" == "$cr_want" ]] || cr_bad=" output: $(tr '\n' '|' <<<"$cr_got")"
+  cr_row reflow-base-cell "$cr_bad"
   # cr_lines <tag> <from> <to>: the detail lines of those stub findings.
   cr_lines() {
     local cr_n
@@ -13304,6 +13429,41 @@ PY
     fi
   fi
 
+  if selftest_wants reflow-revealed; then
+    # reflow-revealed/<row> (Replikanti/interviewscam#80, CI only): the
+    # pinned regions outside a revealed result section and the entries of its
+    # list, row by row from tests/fixtures/reflow/revealed-cases.tsv on a copy
+    # of reflow/pass-search with the pinned built stylesheet
+    # (reflow_search_runner, mode revealed), counted with the reflow
+    # fixtures.
+    local revealed_rows revealed_chrome
+    revealed_rows="$(grep -cv '^#\|^$' "$FIXTURES/reflow/revealed-cases.tsv")"
+    reflow_total=$((reflow_total + revealed_rows))
+    if in_github_actions; then
+      if revealed_chrome="$(command -v google-chrome || command -v google-chrome-stable)"; then
+        reflow_search_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
+          "$FIXTURES/reflow/revealed-cases.tsv" "$FIXTURES/reflow/pass-search" \
+          "$SELFTEST_ROOT/assets/js/search.js" "$revealed_chrome" \
+          reflow-revealed revealed >"$out" 2>&1
+        sed -n '/^ok   \|^FAIL /p; /^     | /p' "$out"
+        n_passed=$((n_passed + $(grep -c '^ok   ' "$out")))
+        n_failed=$((n_failed + $(grep -c '^FAIL ' "$out")))
+        reflow_run=$((reflow_run + $(grep '^\(ok   \|FAIL \)reflow-revealed/' "$out" \
+          | grep -cv '^\(ok   \|FAIL \)reflow-revealed/table')))
+        if ! grep -qE '^(ok   |FAIL )reflow-revealed/table' "$out"; then
+          echo "FAIL reflow-revealed: the runner did not finish; output:"
+          sed 's/^/     | /' "$out"
+          n_failed=$((n_failed + 1))
+        fi
+      else
+        echo "FAIL reflow-revealed: Google Chrome not found; in CI the revealed state must run"
+        n_failed=$((n_failed + 1))
+      fi
+    else
+      echo "NOT RUN reflow-revealed/* ($revealed_rows rows, CI only)"
+    fi
+  fi
+
   if selftest_wants reflow-region-records; then
     # reflow-region-records/<row> (Replikanti/interviewscam#82, CI only):
     # records mode's cells (the base cell and 1280 x 800 CSS px in both
@@ -13471,11 +13631,11 @@ PY
 
   # The closing invariants hold for the suites that ran: the html pair when
   # html is selected, the reflow pair when reflow, reflow-search,
-  # reflow-cells, reflow-region-cells, reflow-region-records, reflow-style or
-  # reflow-style-cells is.
+  # reflow-cells, reflow-region-cells, reflow-revealed, reflow-region-records,
+  # reflow-style or reflow-style-cells is.
   local want_reflow=0
   selftest_wants reflow reflow-search reflow-cells reflow-region-cells \
-    reflow-region-records reflow-style reflow-style-cells && want_reflow=1
+    reflow-revealed reflow-region-records reflow-style reflow-style-cells && want_reflow=1
   if selftest_wants html && [[ $html_total -eq 0 ]]; then
     echo "FAIL: no html fixtures found"
     n_failed=$((n_failed + 1))

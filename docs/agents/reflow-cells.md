@@ -28,8 +28,8 @@ The region cells (Replikanti/interviewscam#74, `REFLOW_REGION_CELLS`, `region_ce
 (7)'s cells, every page is loaded afresh in seven more cells (341, 385 and 320 x 640 as in case (7),
 and 1280 x 800, each with the script running and with scripting off), and in each run the page width
 (a wider page is a "(1)" finding and that cell's checks do not run), the cell proof, case (6), case
-(10) and the pinned regions, with the script running also each revealed search section (in the base
-cell too); the summary says
+(10) and the pinned regions, with the script running also each revealed search section and the
+regions outside it (in the base cell too; "The revealed state" below); the summary says
 `region cells: C of N measured (…): regions R, honeypots without a box H`, stderr
 `reflow: region checks: X s in the base cell, Y s in N more cells, word step W s`.
 
@@ -49,6 +49,21 @@ with the script running and with scripting off
 The region captures are read by `png_rows_bulk` through a 9-image cache (`region_png_rows`); case
 (7) compares its captures with `png_rows`, the path Replikanti/interviewscam#79 measured, and
 joining the two decoders is a change of its own.
+
+## The revealed state
+
+While a result section is revealed, every pinned region outside `#search-results` is checked with it
+(Replikanti/interviewscam#80, ADR-0003 part 6 amendment; `REFLOW_REVEALED_OUTSIDE`, `outside` in
+`reflow_hits`): in the four region cells with the script running and in case (8) at 412 px, never
+with scripting off, where nothing is revealed. A rule such as `#search-none h2{outline:…}` can cover
+the title or the form in that state alone.
+
+In the region cells the shown section's list holds the first five entries of the tree's own `/a-z/`
+(`REFLOW_REVEALED_ENTRIES`, `revealed_entries`), none on the production tree; `/a-z/` not loading,
+without its list or with another number of entries than its file is a finding. The summary says
+`revealed state: R regions outside the sections, E entries in each list`, in records mode, where
+both are left out, `revealed state: sections alone (--wide-region-cells)`; stderr has their seconds
+per cell (`reflow: revealed state: 320 x 640 S s, …, case (8) S s`).
 
 ## The word step
 
@@ -227,7 +242,14 @@ box of a listed class, a `::marker`, a new element of a listed class), a region 
 honeypot and the Copy buttons per cell, a revealed section covered, a page wider than its cell, a
 cell that does not apply (exit 2), and from Replikanti/interviewscam#81 the `words-*` rows (words
 without a size, a box, room, ink or contrast, with a drawing in the colour of their letters, or on
-each other, per cell and per kind, and the `pass-words-*` side of a bound);
+each other, per cell and per kind, and the `pass-words-*` side of a bound); a fail row whose expect
+names no other cell has the patch `BASE_CELL=1` and runs in the base cell alone;
+
+the `reflow-revealed/<row>` lines (Replikanti/interviewscam#80, CI only, counted with the reflow
+fixtures) run `tests/fixtures/reflow/revealed-cases.tsv` the same way with mode `revealed`: Home of
+`reflow/pass-search`, the four cells with the script running, `REFLOW_REVEALED_OUTSIDE` as it ships.
+Every other mode sets it to 0 unless the row's patch list sets it to 1
+(`reflow-search/revealed-cover-412`, `reflow-region-cells/pass-real-stylesheet-revealed`);
 
 the reflow fixtures `fail-hit-report-panel-covered` (a `<dialog open>` over a report page's panel),
 `fail-paint-report-state-covered` (one over its state sentence) and `fail-document-quirks-mode`
