@@ -18,8 +18,8 @@ jobs:
     # ADR-0004 Numbers, "check.sh workflow timeouts": derived from the job
     # duration, which timeout-minutes counts, on a bucketed base (M5b PR 2
     # fix rounds 9 and 10, Replikanti/interviewscam#13; last re-derived in
-    # Replikanti/interviewscam#80): the slowest green job, 10479 s (ci.yml
-    # check, run 51511442668), plus 46 s of drift, rounded up to the next
+    # Replikanti/interviewscam#80): the slowest green job, 10540 s (ci.yml
+    # check, run 51517840187), plus 46 s of drift, rounded up to the next
     # 5-minute step, 10800 s, sets both terms.
     # Cap >= max(2 x 10800 s = 21600 s, 10800 s + 2 x 75 s
     # (REFLOW_LAUNCH_TIMEOUT) + 70 s = 11020 s), so 360 min. This is the

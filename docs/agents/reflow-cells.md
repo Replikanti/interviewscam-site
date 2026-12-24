@@ -60,8 +60,11 @@ the title or the form in that state alone.
 
 In the region cells the shown section's list holds the first five entries of the tree's own `/a-z/`
 (`REFLOW_REVEALED_ENTRIES`, `revealed_entries`), none on the production tree; `/a-z/` not loading,
-without its list or with another number of entries than its file is a finding. The summary says
-`revealed state: R regions outside the sections, E entries in each list`, in records mode, where
+without its list or with another number of entries than its file is a finding. After the three
+sections `#search-answer` shows once more with the first entry alone (`… #search-answer revealed with
+one entry`), as most exact answers do: a rule on `li:last-child`, or on an entry that is first and
+last, then draws nearest to the form. The summary says `revealed state: R regions outside the
+sections, E entries in each list, #search-answer also with 1`, in records mode, where
 both are left out, `revealed state: sections alone (--wide-region-cells)`; stderr has their seconds
 per cell (`reflow: revealed state: 320 x 640 S s, …, case (8) S s`).
 

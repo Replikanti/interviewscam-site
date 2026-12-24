@@ -16313,7 +16313,7 @@ REFLOW_HEIGHT = 640
 # 20, image 20261101), so it is absorbed whether a killed Chrome keeps its
 # progress, the stall lies outside the VM, or only a fresh Chrome helps.
 # Upper bound: the 360-minute workflow cap (derived from the job duration
-# on a bucketed base of 10800 s, the slowest green job, 10479 s, plus
+# on a bucketed base of 10800 s, the slowest green job, 10540 s, plus
 # 46 s of drift, rounded up to the next 5 minutes; M5b PR 2 fix rounds 9 and
 # 10, last re-derived in Replikanti/interviewscam#80, ADR-0004 Numbers) holds
 # the base, a fully used window (2 x L) and one more 70 s stall, so L is at
@@ -20223,14 +20223,15 @@ def region_words_summary(tally, words):
 def revealed_state_summary(tally, entries, outside, wide):
     """The summary segment of the revealed state (Replikanti/interviewscam#80):
     the regions checked outside a revealed section, over every cell and case
-    (8), and the entries each result list held in the region cells; or why
-    the sections were checked alone."""
+    (8), and the entries each result list held in the region cells, with
+    #search-answer once more at one entry (revealed_section_hits); or why the
+    sections were checked alone."""
     if not outside:
         return ("revealed state: sections alone "
                 + ("(--wide-region-cells)" if wide else "(REFLOW_REVEALED_OUTSIDE is 0)"))
     regions = sum(count for count, _ in tally["outside"].values())
     return (f"revealed state: {regions} regions outside the sections, {entries} entries in "
-            "each list")
+            "each list" + (f", #{SEARCH_SECTIONS[0][0]} also with 1" if entries > 1 else ""))
 
 
 def revealed_state_times(tally):
@@ -20560,7 +20561,8 @@ def reflow_emulate(tools, session, width, height):
 # part 6 amendment and Numbers). REFLOW_REVEALED_OUTSIDE 1: while a result
 # section is revealed, every pinned region outside it is checked too, and the
 # result lists hold the first REFLOW_REVEALED_ENTRIES entries of the tree's own
-# /a-z/, the most the partial answer shows. 0 is for the self-test's rows of
+# /a-z/, the most the partial answer shows; #search-answer shows once more
+# with one entry (revealed_section_hits). 0 is for the self-test's rows of
 # other rules; records mode leaves both out (ADR-0007 part 1).
 REFLOW_REVEALED_OUTSIDE = 1
 REFLOW_REVEALED_ENTRIES = SEARCH_PARTIAL_CAP
@@ -20649,11 +20651,17 @@ def revealed_section_hits(tools, session, findings, where, words=True, tally=Non
     """reflow_hits on each search result section, revealed in turn
     (Replikanti/interviewscam#74; case (8) captures them at 412 CSS px
     only). words, tally and outside as there; entries: what the shown list
-    holds. Returns the number of regions checked."""
+    holds. With more than one, #search-answer shows once more with the first
+    alone: an exact answer has one entry for most names, and there a rule on
+    :last-child, or on an entry that is first and last, draws nearest to the
+    regions outside. Returns the number of regions checked."""
     count = 0
-    for sid, _ in SEARCH_SECTIONS:
-        cell = f"{where}, #{sid} revealed"
-        reflow_value(tools, session, reflow_section_script(sid, entries), cell)
+    reveals = [(sid, entries, "") for sid, _ in SEARCH_SECTIONS]
+    if len(entries) > 1:
+        reveals.append((SEARCH_SECTIONS[0][0], entries[:1], " with one entry"))
+    for sid, held, note in reveals:
+        cell = f"{where}, #{sid} revealed{note}"
+        reflow_value(tools, session, reflow_section_script(sid, held), cell)
         count += reflow_hits(tools, session, findings, cell, revealed=sid, words=words,
                              tally=tally, outside=outside)
     reflow_value(tools, session, reflow_section_script(None), where)

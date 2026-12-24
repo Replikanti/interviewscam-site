@@ -722,12 +722,46 @@ class Outside(unittest.TestCase):
                     f"{k.arg}={ast.unparse(k.value)}" for k in calls[0].keywords]
                 self.assertEqual(given[-len(want):], want)
 
+    def test_one_entry_reveal(self):
+        # An answer of one entry once more after the three sections, with the
+        # regions outside; the list holds the first entry alone. Not when the
+        # list already holds one entry or none (the production tree, records
+        # mode), where it would be the same page again.
+        ids = [sid for sid, _ in sitecheck.SEARCH_SECTIONS]
+        for count, extra in ((5, True), (2, True), (1, False), (0, False)):
+            with self.subTest(count=count):
+                entries, seen, scripts = self.items(count), [], []
+
+                def spy(*args, revealed=None, words=True, tally=None, outside=False):
+                    seen.append((args[3], revealed, words, tally, outside))
+                    return 4
+
+                with mock.patch.object(sitecheck, "reflow_hits", spy), \
+                        mock.patch.object(sitecheck, "reflow_value",
+                                          lambda t, s, expression, *a, **k:
+                                          scripts.append(expression) or {}):
+                    got = sitecheck.revealed_section_hits(None, "s", None, "w", False, "t",
+                                                          True, entries)
+                want = [(f"w, #{sid} revealed", sid, False, "t", True) for sid in ids]
+                shown = [sitecheck.reflow_section_script(sid, entries) for sid in ids]
+                if extra:
+                    want.append(("w, #search-answer revealed with one entry", "search-answer",
+                                 False, "t", True))
+                    shown.append(sitecheck.reflow_section_script("search-answer", entries[:1]))
+                self.assertEqual(seen, want)
+                self.assertEqual(scripts, [*shown, sitecheck.reflow_section_script(None)])
+                self.assertEqual(got, 4 * len(want))
+
     def test_revealed_state_summary(self):
         tally = sitecheck.word_tally()
         tally["outside"] = {320: [9, 1.0], 1280: [9, 2.5], 412: [3, 0.75]}
         self.assertEqual(sitecheck.revealed_state_summary(tally, 5, True, False),
                          "revealed state: 21 regions outside the sections, 5 entries in each "
-                         "list")
+                         "list, #search-answer also with 1")
+        for entries in (0, 1):
+            self.assertEqual(sitecheck.revealed_state_summary(tally, entries, True, False),
+                             f"revealed state: 21 regions outside the sections, {entries} "
+                             "entries in each list")
         self.assertEqual(sitecheck.revealed_state_summary(tally, 0, False, True),
                          "revealed state: sections alone (--wide-region-cells)")
         self.assertEqual(sitecheck.revealed_state_summary(tally, 0, False, False),
