@@ -18,7 +18,8 @@ HERE = Path(__file__).resolve().parent
 LIMIT, OPEN, CLOSED = 32768, 21504, 30720
 TABLE = re.compile(r"^\|")
 HEAD = re.compile(r"^#{2,4} ")
-AMEND = re.compile(r"^\s*(?:- )?\*(?:Amend|Added|Fix round)")
+AMEND = re.compile(r"^\s*(?:- )?\*(?:Amend|Added|Fix round|What the closed world leaves|T1 and T2)"
+                   r"|^\*\*Amendment ")
 
 AMENDED = ("\n*Amended DATE (Replikanti/interviewscam#100, decided by the planner under the operator's standing "
            "rule for this project):* split into files of at most 32,768 bytes "
@@ -92,6 +93,7 @@ def row_title(line):
 
 
 def opener(line):
+    line = re.sub(r"^\*\*(Amendment .*?)\*\*.*", r"\1", line)  # a bold lead is the title
     text = plain(re.sub(r"^\s*(?:- )?", "", line))
     text = re.sub(r"[,;]? ?(?:plan )?(?:decisions? [^;:)]*?taken|decisions? taken|decided) by the planner "
                   r"under the operator's (?:standing rule|rule of 2026-11-20) for this project", "", text)
