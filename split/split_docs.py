@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 LIMIT, OPEN, CLOSED = 32768, 21504, 30720
 TABLE = re.compile(r"^\|")
 HEAD = re.compile(r"^#{2,4} ")
-AMEND = re.compile(r"^\s*(?:- )?\*(?:Amend|Added|Fix round|What the closed world leaves|T1 and T2)"
+AMEND = re.compile(r"^\s*(?:- )?\*(?:Amend|Added|Corrected|Fix round|What the closed world leaves|T1 and T2)"
                    r"|^\*\*Amendment ")
 
 AMENDED = ("\n*Amended DATE (Replikanti/interviewscam#100, decided by the planner under the operator's standing "

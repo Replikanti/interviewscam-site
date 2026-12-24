@@ -12,6 +12,7 @@ docs/adr/0003-browser-checks.md	part-06a	Part 6, file a	### 6. Reflow at 320 CSS
 docs/adr/0003-browser-checks.md	part-06b	Part 6, file b	*Amended in M3 PR 10 (#4; the CSS family
 docs/adr/0003-browser-checks.md	part-06c	Part 6, file c	*Amended 2026-11-28 (Replikanti/interviewscam#73, decided by the planner under the operator's standing rule for this project): the element states
 docs/adr/0003-browser-checks.md	part-06d	Part 6, file d	*Amended 2026-12-01 (Replikanti/interviewscam#74, decided by the planner under the operator's standing rule for this project): the region checks
+docs/adr/0003-browser-checks.md	part-06e	Part 6, file e	*Amended 2026-12-22 (Replikanti/interviewscam#78, decided by the planner under the operator's standing rule for this project): the checker
 docs/adr/0003-browser-checks.md	part-07	Part 7	### 7. Node and Chrome
 docs/adr/0003-browser-checks.md	numbers-a	Numbers, file a	## Numbers
 docs/adr/0003-browser-checks.md	numbers-b	Numbers, file b	| Two script-absent states
