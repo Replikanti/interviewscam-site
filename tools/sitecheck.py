@@ -5646,15 +5646,15 @@ GAP = f"[{APART}{KANA_MARK}]*"
 # there ("O'Neil", "van 't", "P'"; name_pattern, Replikanti/interviewscam#101):
 # U+0027 or U+2019, the two ordinary ones; past R0 the table reads every
 # look-alike as U+0027. After it any separators (APOSTROPHE_RUN), so
-# "O' Neil" and "O''Neil" are found. Before it only backslashes, a broken
+# "O' Neil", "O'_Neil" and "O''Neil" are found. Before it only backslashes, a broken
 # escape, unless the name itself has something else there ("van 't"): then any
 # separators but an apostrophe (APOSTROPHE_FREE). No stroke is in a run: under
 # R3 and V3 a stroke is also the next letter of "I'Anson", and a run that could
 # take it would make the search quadratic, as would two runs that both take an
 # apostrophe or both an APART.
 APOSTROPHE = "['\u2019]"
-APOSTROPHE_RUN = f"{APOSTROPHE}[^\\w{STROKES}]*"
-APOSTROPHE_FREE = f"[^\\w'\u2019{STROKES}]*"
+APOSTROPHE_RUN = f"{APOSTROPHE}(?:[^\\w{STROKES}]|_)*"
+APOSTROPHE_FREE = f"(?:[^\\w'\u2019{STROKES}]|_)*"
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
                                 KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays

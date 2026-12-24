@@ -84,10 +84,11 @@ initial (one letter plus only marks) matches only with a period right after it (
 never "a page"), and a lone letter that an apostrophe of the name touches on either side ("O'Neil",
 "Te'o", "van 't", "'t" first or "P'" last in the name; not the "K." of "Vasil' K.") also with that
 apostrophe in place of the period, one of the two for a letter with one on each side ("Rock 'n'
-Roll"): U+0027 or U+2019 in the text, then any separators but a stroke (`APOSTROPHE_RUN`), before it
-only backslashes, or any separators where the name has some there (`APOSTROPHE_FREE`), and in the
-name U+0027 and the 19 characters of `apostrophes()` (Replikanti/interviewscam#101); "Sean O Neil",
-"Sean O 'Neil" and "Sean ONeil" stay unread for "Sean O'Neil" (rows `confusables/name-apostrophe*`,
+Roll"): U+0027 or U+2019 in the text, then any separators, the underscore too, but no stroke
+(`APOSTROPHE_RUN`), before it only backslashes, or any separators where the name has some there
+(`APOSTROPHE_FREE`), and in the name U+0027 and the 19 characters of `apostrophes()`
+(Replikanti/interviewscam#101); "Sean O Neil", "Sean O 'Neil" and "Sean ONeil" stay unread for "Sean
+O'Neil" (rows `confusables/name-apostrophe*`,
 `render-persona/*alias-apostrophe-*`, `pass-alias-inside-longer-apostrophe*`,
 `pass-hidden-alias-apostrophe-*`,
 `pass-hidden-alias-initial-no-apostrophe`, `records-persona/*labelled-artifacts-apostrophe*`,
