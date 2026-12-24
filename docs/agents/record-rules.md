@@ -102,7 +102,11 @@ a fail fixture under `tests/fixtures/records/` or, when it needs its own policy 
   or the space; past R0 a space of the name also matches a Hangul filler or a mark drawn apart
   (`APART`) written in its place (Replikanti/interviewscam#90; rows
   `name-hangul-<cp>-for-space-in-body`, `name-hangul-filler-*-for-space`,
-  `alias-hangul-filler-after-*`).
+  `alias-hangul-filler-after-*`); and past R0 a name that holds an invisible (`UNSEEN`, a variation
+  selector for one) is searched as written and without it, so a text that leaves it out is found
+  with a look-alike or a filler too, but not one that keeps one invisible the name needs and leaves
+  out another (Replikanti/interviewscam#98, known limit in ADR-0004; rows `alias-selector-*`,
+  `pass-alias-selector-*`, `confusables/name-r5-invisible`, `name-r5-invisible-classes`).
 
 - R6: `params.hide_name` only with `name_type = "persona"`.
 - R7, references: `params.campaign.slug` names a campaign record; `params.campaign.source` and every
@@ -236,10 +240,11 @@ one finding each, as written or entity-decoded:
 - a fold that ends in a space and a mark drawn apart (after a voiced kana, U+30FC, another modifier
   letter or a written space), unless another reading past R0 finds the name before a next word.
 
-The invisibles are left out for the last two, so a name that ends in a variation selector passes;
-there is no bound on words, because the search of R5 (`r5_finds`) needs none. Its cost is bounded
-because the text is looked through once per different character of the name, never once per word:
-keep it so (`confusables/name-r5-cost`).
+The invisibles are left out for the last two, so a name that ends in a variation selector passes (R5
+finds it with and without the selector, past R0 too, Replikanti/interviewscam#98; row
+`alias-selector-space-end-look-alike`); there is no bound on words, because the search of R5
+(`r5_finds`) needs none. Its cost is bounded because the text is looked through once per different
+character of the name, never once per word: keep it so (`confusables/name-r5-cost`).
 
 Rows `alias-hangul-filler-*`, `name-hangul-filler-3164`, `alias-leading-mark-*`,
 `name-leading-mark-0947`, `alias-*-apart-end*`, `alias-twenty-words-fillers-in-body` (R5 finds a

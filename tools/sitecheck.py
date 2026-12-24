@@ -1128,8 +1128,13 @@ def word_variants(text, reading=0, name=False):
     collapsed (R5); with a reading other than R0, each variant under
     that reading of NAME_READINGS instead (R5, Replikanti/interviewscam#28
     PR 2). With name, the text is a persona name, which V1 to V3 read in
-    its drawn order whether or not that differs from the stored one."""
+    its drawn order whether or not that differs from the stored one, and
+    past R0 each variant stands next to its form without the invisibles
+    that draw nothing (UNSEEN), because the fold keeps many of them as APART
+    and a text can leave them out (Replikanti/interviewscam#98)."""
     variants = written_variants(text)
+    if reading and name:
+        variants |= {re.sub(UNSEEN, "", v) for v in variants}
     if reading and name and not NAME_READING_FORMS[reading][1]:
         # As name_pattern: only the stroke readings keep the name's case.
         variants = {unicodedata.normalize("NFKC", v).casefold() for v in variants}
@@ -1484,8 +1489,9 @@ def blank_name_problems(record):
     follows, unless another reading finds the name there ("ミカ" + U+309B in
     R3). The invisibles are left out for the last two: a variation
     selector at the end of a name ("例 健一" + U+E0100) draws nothing, and R5
-    finds that name at R0 with and without it. The length of a name has no
-    bound, because the search of R5 needs none (r5_finds)."""
+    finds that name with and without it, past R0 too (word_variants,
+    Replikanti/interviewscam#98). The length of a name has no bound, because
+    the search of R5 needs none (r5_finds)."""
     if not is_persona(record):
         return []
     names = [("params.name", record.params.get("name"))]
