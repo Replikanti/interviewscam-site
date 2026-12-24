@@ -2654,7 +2654,7 @@ reflow_isolation_case_pin_rows() {
   rm -rf "$cp_tmp"
 }
 
-# search_oracle_tables <sitecheck.py> <search.js> <ADR-0005> (M4 PR 4, the amendment's
+# search_oracle_tables <sitecheck.py> <search.js> <files of ADR-0005>... (M4 PR 4, the amendment's
 # item 4): the tables of search_expect, the oracle of reflow case (8), are
 # its own copies taken from ADR-0005; this line proves each equal to
 # sitecheck's table (DEFAULT_IGNORABLE, DOT_CHARS, DEFANGS plus hxxp) and to
@@ -2662,7 +2662,7 @@ reflow_isolation_case_pin_rows() {
 # SCHEMES, VALUE_LISTS, OBJECT_FIELDS, PARTIAL_MIN, PARTIAL_CAP), and names
 # every member that differs. Runs locally and in CI.
 search_oracle_tables() {
-  python3 -I -B - "$1" "$2" "$3" <<'PY'
+  python3 -I -B - "$@" <<'PY'
 import importlib.util
 import json
 import re
@@ -2718,13 +2718,17 @@ compare("PARTIAL_MIN (search.js)", [sc.SEARCH_PARTIAL_MIN], [js_value("PARTIAL_M
 compare("PARTIAL_CAP (search.js)", [sc.SEARCH_PARTIAL_CAP], [js_value("PARTIAL_CAP")])
 # The ADR's numbers (fix round 1, QA): SEARCH_FETCH_BUDGET, the gzip level,
 # the partial minimum and cap, and the viewport, read from the ADR-0005
-# Numbers table, so a changed constant without its derivation fails.
-adr = Path(sys.argv[3]).read_text(encoding="utf-8")
+# Numbers table, so a changed constant without its derivation fails. The
+# ADR may be several files (ADR-0012), read here as one text, and each
+# number stands in it exactly once: a second row elsewhere is a finding.
+adr = "\n".join(Path(p).read_text(encoding="utf-8") for p in sys.argv[3:])
 
 
 def adr_number(pattern):
-    m = re.search(pattern, adr)
-    return [int(m.group(1).replace(",", ""))] if m else ["missing in ADR-0005"]
+    found = re.findall(pattern, adr)
+    if len(found) != 1:
+        return [f"{len(found)} matches in ADR-0005, expected 1"]
+    return [int(found[0].replace(",", ""))]
 
 
 compare("SEARCH_FETCH_BUDGET (ADR-0005 Numbers)", [sc.SEARCH_FETCH_BUDGET],
@@ -8726,10 +8730,11 @@ PY
   fi
   fetch_row retry-after-bound "$problem" "Retry-After 3600: 1 request, $(awk '$1 == "took:" { print $2 }' "$out") s, $(awk '$1 == "exit:" { print $2 }' "$out" | sed 's/^/exit /')"
 
-  # fetch/retry-values: the ADR-0002 Numbers row holds the options.
+  # fetch/retry-values: the ADR-0002 Numbers row holds the options. A second
+  # row in any file of the ADR (ADR-0012) gives a second line, which differs.
   local adr_options
   # shellcheck disable=SC2016 # the backticks are the ADR's Markdown
-  adr_options="$(sed -n 's/^| Download retry options `\([^`]*\)` .*/\1/p' "$SELFTEST_ROOT/docs/adr/0002-check-toolchain.md")"
+  adr_options="$(sed -n 's/^| Download retry options `\([^`]*\)` .*/\1/p' "$SELFTEST_ROOT"/docs/adr/0002-*.md)"
   printf 'FETCH_RETRY_ARGS: %s\nADR-0002: %s\n' "${FETCH_RETRY_ARGS[*]}" "$adr_options" >"$out"
   problem=""
   if [[ -z "$adr_options" ]]; then
@@ -9715,6 +9720,234 @@ instructions_rows() {
   ir_row two-findings 2 "AGENTS.md has 16385 bytes, over the limit of 16384" \
     "AGENTS.md does not name docs/agents/b.md"
   rm -rf "$ir_tmp"
+}
+
+# docs_files_rows: docs_check of tools/check.sh (ADR-0012), one row per case,
+# each on a small tree built in a temp directory, for the reason given at
+# instructions_rows. Sizes are literal numbers, not the constant of check.sh.
+# A fail row names the number of its findings and their text, and the whole
+# output is one line per finding.
+docs_files_rows() {
+  local df_tmp df_root df_out df_rc df_n df_bad df_text df_form
+  local df_pass="docs files: 7 files of at most 32768 bytes, 2 of them parts"
+  df_tmp="$(mktemp -d)"
+  df_root="$df_tmp/root"
+  # df_new: a valid tree with every kind of file: an entry with a part in
+  # docs/ and in docs/adr/, the ADR index, an agent file and a licence.
+  df_new() {
+    rm -rf "$df_root"
+    mkdir -p "$df_root/docs/adr" "$df_root/docs/agents" "$df_root/docs/licenses" "$df_root/docs/x"
+    printf '# Rules\n\nSee [the SPEC](docs/SPEC.md).\n' >"$df_root/AGENTS.md"
+    printf '# SPEC\n\n- [Part a](SPEC.a.md)\n' >"$df_root/docs/SPEC.md"
+    printf '# SPEC: part a\n' >"$df_root/docs/SPEC.a.md"
+    printf '# ADRs\n\n| [0001](0001-a.md) | A |\n' >"$df_root/docs/adr/README.md"
+    printf '# ADR-0001\n\n- [Part 1](0001-a.part-1.md)\n' >"$df_root/docs/adr/0001-a.md"
+    printf '# ADR-0001: part 1\n' >"$df_root/docs/adr/0001-a.part-1.md"
+    printf '# A\n' >"$df_root/docs/agents/a.md"
+    printf 'Licence\n' >"$df_root/docs/licenses/L.txt"
+  }
+  # df_pad <file> <n>: append x until the file, new or not, has n bytes.
+  df_pad() {
+    mkdir -p "$(dirname "$df_root/$1")"
+    : >>"$df_root/$1"
+    df_n="$(wc -c <"$df_root/$1")"
+    printf '%*s' "$(($2 - df_n))" '' | tr ' ' x >>"$df_root/$1"
+  }
+  # df_row <case> <n findings> <text>...: judge the tree in $df_root. 0
+  # findings is a pass, whose whole output is the one text.
+  df_row() {
+    local row="$1" want_n="$2"
+    shift 2
+    df_out="$(docs_check "$df_root" 2>&1)"
+    df_rc=$?
+    df_bad=""
+    if [[ $want_n -eq 0 ]]; then
+      [[ $df_rc -eq 0 ]] || df_bad="exit $df_rc, expected a pass"
+      [[ "$df_out" == "$1" ]] || df_bad+=" expected exactly '$1'"
+    else
+      [[ $df_rc -eq 1 ]] || df_bad="exit $df_rc, expected 1"
+      df_n="$(grep -c '^FAIL: docs files: .* (ADR-0012)$' <<<"$df_out")"
+      [[ $df_n -eq $want_n ]] || df_bad+=" $df_n finding(s), expected $want_n"
+      df_n="$(wc -l <<<"$df_out")"
+      [[ $df_n -eq $want_n ]] || df_bad+=" $df_n line(s), expected $want_n"
+      for df_text in "$@"; do
+        [[ "$df_out" == *"$df_text"* ]] || df_bad+=" without '$df_text'"
+      done
+    fi
+    if [[ -z "$df_bad" ]]; then
+      echo "ok   docs-files/$row ($([[ $want_n -eq 0 ]] && echo "passed" || echo "failed as expected"): $1)"
+      n_passed=$((n_passed + 1))
+    else
+      echo "FAIL docs-files/$row: $df_bad; output:"
+      # shellcheck disable=SC2001 # every line gets the prefix
+      sed 's/^/     | /' <<<"$df_out"
+      n_failed=$((n_failed + 1))
+    fi
+  }
+
+  df_new
+  df_row minimal 0 "$df_pass"
+
+  # The limit counts bytes, and the limit itself is allowed.
+  df_new
+  df_pad docs/adr/0001-a.part-1.md 32768
+  df_row at-limit 0 "$df_pass"
+  df_new
+  df_pad docs/adr/0001-a.part-1.md 32769
+  df_row over-limit 1 "'docs/adr/0001-a.part-1.md' has 32769 bytes, over the limit of 32768"
+  # 32,768 characters, the last one U+00E9 (two bytes). The locale is set,
+  # because in the C locale a count of characters is a count of bytes.
+  df_new
+  df_pad docs/adr/0001-a.part-1.md 32767
+  printf '\303\251' >>"$df_root/docs/adr/0001-a.part-1.md"
+  LC_ALL=C.UTF-8 df_row over-limit-multibyte 1 \
+    "'docs/adr/0001-a.part-1.md' has 32769 bytes, over the limit of 32768"
+
+  # Every file under docs/ is held, whatever its kind, folder or name.
+  df_new
+  df_pad docs/SPEC.md 32769
+  df_row over-limit-entry 1 "'docs/SPEC.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/adr/README.md 32769
+  df_row over-limit-readme 1 "'docs/adr/README.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/agents/a.md 32769
+  df_row over-limit-agents 1 "'docs/agents/a.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/licenses/L.txt 32769
+  df_row over-limit-other 1 "'docs/licenses/L.txt' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/x/y/z.md 32769
+  df_row over-limit-nested 1 "'docs/x/y/z.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/x/.y/z.md 32769
+  df_row over-limit-dot-folder 1 "'docs/x/.y/z.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/x/.z 32769
+  df_row over-limit-dotfile 1 "'docs/x/.z' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad 'docs/x/a b.md' 32769
+  df_row over-limit-space 1 "'docs/x/a b.md' has 32769 bytes, over the limit of 32768"
+  for df_form in z.MD z.Md z.markdown z.mdx z.txt z; do
+    df_new
+    df_pad "docs/x/$df_form" 32769
+    df_row "over-limit-suffix/$df_form" 1 \
+      "'docs/x/$df_form' has 32769 bytes, over the limit of 32768"
+  done
+
+  # What is not a directory is a regular file.
+  df_new
+  ln -s ../adr/0001-a.md "$df_root/docs/x/l.md"
+  df_row symlink-file 1 "'docs/x/l.md' is not a regular file"
+  df_new
+  ln -s ../adr "$df_root/docs/x/d"
+  df_row symlink-folder 1 "'docs/x/d' is not a regular file"
+  df_new
+  ln -s none.md "$df_root/docs/x/g.md"
+  df_row symlink-dangling 1 "'docs/x/g.md' is not a regular file"
+  df_new
+  mkfifo "$df_root/docs/x/p"
+  df_row fifo 1 "'docs/x/p' is not a regular file"
+
+  # A tree that cannot be read whole is a finding, never an empty pass.
+  df_new
+  rm -r "$df_root/docs"
+  df_row docs-missing 1 "docs/ is missing or not a directory"
+  mkdir "$df_root/docs"
+  df_row docs-empty 1 "docs/ is empty"
+  df_new
+  mv "$df_root/docs" "$df_root/real"
+  ln -s real "$df_root/docs"
+  df_row docs-symlink 1 "docs/ is missing or not a directory"
+  df_new
+  find() { command find "$@"; return 1; }
+  df_row docs-unreadable 1 "docs/ cannot be read"
+  unset -f find
+  # A file that cannot be opened has no size; each of the 7 is a finding.
+  df_new
+  wc() { [[ "$1" == -l ]] && command wc "$@"; }
+  df_row file-unreadable 7 "'docs/adr/0001-a.part-1.md' cannot be read"
+  unset -f wc
+
+  # A part is linked from its own entry, by its whole name.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  df_row part-unlisted 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf -- '- `[Part 2](0001-a.part-2.md)`\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row part-in-code-span 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  printf '# ADR-0002\n\n- [Part 2](0001-a.part-2.md)\n' >"$df_root/docs/adr/0002-b.md"
+  printf '| [0002](0002-b.md) | B |\n' >>"$df_root/docs/adr/README.md"
+  df_row part-in-other-entry 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  df_new
+  printf '# Ten\n' >"$df_root/docs/adr/0001-a.part-10.md"
+  df_row part-prefix 1 "'docs/adr/0001-a.part-10.md' has no link in docs/adr/0001-a.md"
+  # A link to a file of that name in another folder is another file.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  printf -- '- [Part 2](../x/0001-a.part-2.md)\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row part-in-longer-link 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  # The dot of a name is a dot, not any character.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  printf -- '- [Part 2](0001-a-part-2.md)\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row part-dot-literal 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  df_new
+  printf '# One\n' >"$df_root/docs/adr/0002-b.part-1.md"
+  df_row part-without-entry 1 "'docs/adr/0002-b.part-1.md' has no link in docs/adr/0002-b.md"
+  # A symlink is no entry, although the file behind it links to the part.
+  df_new
+  mv "$df_root/docs/adr/0001-a.md" "$df_root/docs/x/real.md"
+  ln -s ../x/real.md "$df_root/docs/adr/0001-a.md"
+  df_row entry-symlink 2 "'docs/adr/0001-a.md' is not a regular file" \
+    "'docs/adr/0001-a.part-1.md' has no link in docs/adr/0001-a.md"
+  # The first line of the name is a part that is linked.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-1.md"$'\n'"b.md"
+  df_row name-newline 1 "\$'docs/adr/0001-a.part-1.md\\nb.md' has no link in docs/adr/0001-a.md"
+  # docs/agents/ has its own map in AGENTS.md (instructions_check).
+  df_new
+  printf '# A b\n' >"$df_root/docs/agents/a.b.md"
+  df_row agents-dotted 0 "docs files: 8 files of at most 32768 bytes, 2 of them parts"
+
+  # Every part an entry lists is a file. A name linked twice is one
+  # finding.
+  df_new
+  printf -- '- [Part 2](0001-a.part-2.md)\n- [Two](0001-a.part-2.md)\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row listed-missing 1 "'docs/adr/0001-a.md' links to '0001-a.part-2.md', which does not exist"
+  mkdir "$df_root/docs/adr/0001-a.part-2.md"
+  df_row listed-is-folder 1 "'docs/adr/0001-a.md' links to '0001-a.part-2.md', which does not exist"
+  # A part that names a file of its document is held to it too.
+  df_new
+  printf -- '\nAs in [part 2](0001-a.part-2.md).\n' >>"$df_root/docs/adr/0001-a.part-1.md"
+  df_row part-links-missing 1 \
+    "'docs/adr/0001-a.part-1.md' links to '0001-a.part-2.md', which does not exist"
+  df_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf -- 'A part is written `[Part 2](0001-a.part-2.md)`.\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row listed-in-code-span 0 "$df_pass"
+  df_new
+  printf '# ADR-0001\n\n- [Numbers](0001-a.part-1.md#numbers)\n' >"$df_root/docs/adr/0001-a.md"
+  df_row listed-with-fragment 0 "$df_pass"
+
+  # An ADR is in the index and a file of docs/ in AGENTS.md, so a part named
+  # with a hyphen in place of the dot is found too.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a-part-2.md"
+  df_row adr-unlisted 1 "'docs/adr/0001-a-part-2.md' has no link in docs/adr/README.md"
+  df_new
+  printf '# B\n' >"$df_root/docs/SPEC-b.md"
+  df_row spec-unlisted 1 "'docs/SPEC-b.md' has no link in AGENTS.md"
+
+  # Every finding is printed, not only the first one.
+  df_new
+  df_pad docs/SPEC.a.md 32769
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  df_row two-findings 2 "'docs/SPEC.a.md' has 32769 bytes, over the limit of 32768" \
+    "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  rm -rf "$df_tmp"
 }
 
 selftest_main() {
@@ -12349,6 +12582,10 @@ PY
     instructions_rows
   fi
 
+  if selftest_wants docs-files; then
+    docs_files_rows
+  fi
+
   if selftest_wants fetch; then
     fetch_rows
   fi
@@ -13185,7 +13422,7 @@ PY
     # search-oracle/tables (M4 PR 4): the oracle's own tables against
     # sitecheck's and the script's, member by member (search_oracle_tables).
     search_oracle_tables "$SELFTEST_ROOT/tools/sitecheck.py" \
-      "$SELFTEST_ROOT/assets/js/search.js" "$SELFTEST_ROOT/docs/adr/0005-search.md" >"$out" 2>&1
+      "$SELFTEST_ROOT/assets/js/search.js" "$SELFTEST_ROOT"/docs/adr/0005-*.md >"$out" 2>&1
     sed -n '/^ok   \|^FAIL /p' "$out"
     n_passed=$((n_passed + $(grep -c '^ok   ' "$out")))
     n_failed=$((n_failed + $(grep -c '^FAIL ' "$out")))

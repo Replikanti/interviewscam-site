@@ -279,7 +279,8 @@ class Summary(unittest.TestCase):
 
 class Constants(unittest.TestCase):
     def test_constants_match_adr(self):
-        adr = (ROOT / "docs" / "adr" / "0003-browser-checks.md").read_text(encoding="utf-8")
+        adr = "\n".join(p.read_text(encoding="utf-8")
+                        for p in sorted((ROOT / "docs" / "adr").glob("0003-*.md")))
         cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
         for name, text in (("REFLOW_TEXT_MIN_PIXELS", str(sitecheck.REFLOW_TEXT_MIN_PIXELS)),
                            ("REFLOW_TEXT_CONTRAST", f"{sitecheck.REFLOW_TEXT_CONTRAST:g}")):

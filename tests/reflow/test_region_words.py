@@ -699,7 +699,8 @@ class Drawing(unittest.TestCase):
 
 class Numbers(unittest.TestCase):
     def test_constants_match_adr(self):
-        adr = (ROOT / "docs" / "adr" / "0003-browser-checks.md").read_text(encoding="utf-8")
+        adr = "\n".join(p.read_text(encoding="utf-8")
+                        for p in sorted((ROOT / "docs" / "adr").glob("0003-*.md")))
         cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
         for name, want in (("REFLOW_WORD_MIN_FONT", 13), ("REFLOW_WORD_MIN_WIDTH", 0.9),
                            ("REFLOW_WORD_MIN_INK", 0.73), ("REFLOW_SYMBOL_MIN_INK", 0.5),

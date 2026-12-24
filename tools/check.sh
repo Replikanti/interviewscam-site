@@ -66,7 +66,8 @@ FIXTURE_SKIP=(.git .github .gitignore .hugo_build.lock .tools .fixture-site
 # The size limits of the instruction files in bytes (ADR-0002 part 9 and
 # Numbers): AGENTS.md, which an agent gets on every request, and each file
 # of docs/agents/, which it reads whole when a task needs it. Over a limit
-# an agent gets part of the file without a word.
+# an agent gets part of the file without a word. INSTRUCTIONS_DOC_MAX is
+# also the limit of every other file under docs/ (docs_check, ADR-0012).
 INSTRUCTIONS_ENTRY_MAX=16384
 INSTRUCTIONS_DOC_MAX=32768
 # Records mode (ADR-0007 part 5): the assembled source tree of the
@@ -674,6 +675,77 @@ instructions_check() {
     instructions_fail "AGENTS.md names $line, which does not exist"
   done <<<"$map"
   [[ $rc -eq 0 ]] && echo "instruction files: AGENTS.md $entry_size of $INSTRUCTIONS_ENTRY_MAX bytes, $n files in docs/agents/"
+  return $rc
+}
+
+# docs_check <root>: every file under docs/ loads whole and is found
+# (ADR-0012). Each entry of docs/ that is not a directory is a regular file
+# within INSTRUCTIONS_DOC_MAX bytes, whatever its name. A file with a dot
+# before its suffix is a part: the file named up to the first dot, next to
+# it, links to it. A link from an entry or a part to a file of the same
+# document leads to a file. An ADR is linked from docs/adr/README.md, a file
+# directly in docs/ from AGENTS.md; the names in docs/agents/ are held by
+# instructions_check. A link in a code span does not count
+# (instructions_unquoted). Prints one FAIL line per finding, or the counts.
+# Only the self-test calls it until the long documents are split
+# (Replikanti/interviewscam#100).
+docs_check() {
+  local root="$1" rc=0 n_parts=0 rel name dir stem size by link targets
+  local -a files
+  docs_fail() {
+    echo "FAIL: docs files: $1 (ADR-0012)" >&2
+    rc=1
+  }
+  # docs_links <file>: the targets of its links, one a line, without their
+  # fragments. A symlink or a missing file has none.
+  docs_links() {
+    [[ -f "$root/$1" && ! -L "$root/$1" ]] || return 0
+    instructions_unquoted "$root/$1" | LC_ALL=C grep -aoE '\]\([^()[:space:]]+\)' \
+      | sed -E 's/^\]\(//; s/\)$//; s/#.*$//'
+  }
+  if [[ -L "$root/docs" || ! -d "$root/docs" ]]; then
+    docs_fail "docs/ is missing or not a directory"
+    return 1
+  fi
+  mapfile -d '' -t files < <(set -o pipefail; find "$root/docs" -mindepth 1 ! -type d -printf 'docs/%P\0' | LC_ALL=C sort -z)
+  wait $! || docs_fail "docs/ cannot be read"
+  [[ ${#files[@]} -gt 0 ]] || docs_fail "docs/ is empty"
+  for rel in "${files[@]}"; do
+    name="${rel##*/}" dir="${rel%/*}"
+    if [[ -L "$root/$rel" || ! -f "$root/$rel" ]]; then
+      docs_fail "${rel@Q} is not a regular file"
+      continue
+    fi
+    if ! size="$(wc -c <"$root/$rel")"; then
+      docs_fail "${rel@Q} cannot be read"
+      continue
+    fi
+    if [[ ! "$size" -le $INSTRUCTIONS_DOC_MAX ]]; then
+      docs_fail "${rel@Q} has $size bytes, over the limit of $INSTRUCTIONS_DOC_MAX; move text into a new part"
+    fi
+    [[ "$dir" == docs/agents ]] && continue
+    # by: the file that has to link to this one, and link: as what.
+    stem="${name%%.*}" by="" link="$name"
+    if [[ "${name%.*}" == *.* ]]; then
+      by="$dir/$stem.md" n_parts=$((n_parts + 1))
+    elif [[ "$dir" == docs/adr && "$name" != README.md ]]; then
+      by=docs/adr/README.md
+    elif [[ "$dir" == docs ]]; then
+      by=AGENTS.md link="docs/$name"
+    fi
+    # No link holds a line break, and grep would read such a name as two.
+    if [[ -n "$by" ]] && { [[ "$link" == *$'\n'* ]] \
+        || ! grep -qxF -- "$link" <<<"$(docs_links "$by")"; }; then
+      docs_fail "${rel@Q} has no link in $by, so no agent finds it"
+    fi
+    # Every file of its own document it links to is there.
+    targets="$(docs_links "$rel" | LC_ALL=C sort -u)"
+    while IFS= read -r link; do
+      [[ "$link" == "$stem."* ]] || continue
+      [[ -f "$root/$dir/$link" ]] || docs_fail "${rel@Q} links to ${link@Q}, which does not exist"
+    done <<<"$targets"
+  done
+  [[ $rc -eq 0 ]] && echo "docs files: ${#files[@]} files of at most $INSTRUCTIONS_DOC_MAX bytes, $n_parts of them parts"
   return $rc
 }
 

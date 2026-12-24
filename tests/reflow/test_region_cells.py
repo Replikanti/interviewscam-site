@@ -120,7 +120,8 @@ class Constants(unittest.TestCase):
         self.assertGreater(wide, tokens["layout"]["container_max"])
 
     def test_constants_match_adr(self):
-        adr = (ROOT / "docs" / "adr" / "0003-browser-checks.md").read_text(encoding="utf-8")
+        adr = "\n".join(p.read_text(encoding="utf-8")
+                        for p in sorted((ROOT / "docs" / "adr").glob("0003-*.md")))
         cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
         for name, text in (("REFLOW_REGION_CELLS", "1280 x 800"),
                            ("region_png_rows", str(
@@ -140,7 +141,8 @@ class Constants(unittest.TestCase):
                              set(sitecheck.REFLOW_REGION_CELLS[1:]))
 
     def test_records_cells_match_adr(self):
-        adr = (ROOT / "docs" / "adr" / "0007-repo-split.md").read_text(encoding="utf-8")
+        adr = "\n".join(p.read_text(encoding="utf-8")
+                        for p in sorted((ROOT / "docs" / "adr").glob("0007-*.md")))
         cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
         rows = [cell for cell in cells if "`REFLOW_WIDE_REGION_CELLS`" in cell]
         self.assertEqual(len(rows), 1, f"{len(rows)} Numbers rows name REFLOW_WIDE_REGION_CELLS")
