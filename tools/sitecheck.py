@@ -1134,9 +1134,9 @@ def word_variants(text, reading=0, name=False):
         # As name_pattern: only the stroke readings keep the name's case.
         variants = {unicodedata.normalize("NFKC", v).casefold() for v in variants}
     if reading and name and NAME_READING_FORMS[reading][2]:
-        return {name_fold(visual_order(v), reading, drawn=True) for v in variants}
+        return {name_fold(visual_order(v), reading, drawn=True, name=True) for v in variants}
     if reading:
-        return {name_fold(v, reading) for v in variants}
+        return {name_fold(v, reading, name=name) for v in variants}
     # R0 moves the marks a name's end run would not take after the ones it
     # takes, as rules 4, 9 and 12 do (Replikanti/interviewscam#56 D3).
     return {defer_apart_marks(" ".join(unicodedata.normalize("NFKC", v).translate(INVISIBLE)
@@ -5635,10 +5635,32 @@ STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "
 # The lookahead refuses a digit too, so "011ie" is not cut back to a held
 # "01" (delta review 3 finding 1). A Hangul filler is a letter here (Lo), so
 # a run next to one is not held, and stroke_pattern reads it both ways from
-# the name's side (Replikanti/interviewscam#94).
+# the name's side (Replikanti/interviewscam#94). A modifier letter (Lm) and
+# U+4E28 are letters here too, and an invisible is none: where a reader sees
+# the digits differently, name_fold reads the text a second time with
+# SEEN_DIGIT_RUN instead (Replikanti/interviewscam#97).
 DIGIT_RUN = re.compile(r"(?<![^\W_])[0-9]{2,}(?![^\W_])")
 DIGIT_HOLD = str.maketrans({str(d): chr(0xE010 + d) for d in range(10)})
 DIGIT_RELEASE = str.maketrans({chr(0xE010 + d): str(d) for d in range(10)})
+# The digit run of the second reading of a text (name_fold, hold_digits;
+# Replikanti/interviewscam#97): only an ASCII letter or digit next to the run
+# makes it letters, and the invisibles that draw nothing (UNSEEN) are looked
+# through, between the digits too. The Hangul fillers are not in UNSEEN,
+# because they draw a blank and separate. The lookbehind for UNSEEN lets a
+# match start only at the head of a run of invisibles, so the scan stays
+# linear, and the quantifiers are possessive, so a run is never cut back.
+UNSEEN = mark_class(sorted(set(INVISIBLE) - set(HANGUL_FILLERS)))
+SEEN_DIGIT_RUN = re.compile(rf"(?<![0-9A-Za-z])(?<!{UNSEEN}){UNSEEN}*+[0-9](?:{UNSEEN}*+[0-9])++"
+                            rf"{UNSEEN}*+(?![0-9A-Za-z])")
+# What stands between the two readings of a text: the table reads "0" as
+# "o", so no name written in letters and digits folds to a lone "0", and
+# none runs from the first reading into the second.
+SECOND_READING = " 0 "
+# U+0345 and every letter that holds it, all in the Greek Extended block
+# (confusables/name-second-reading-classes). str.casefold turns the mark into
+# the letter iota, while _skeleton reads it as a mark and drops it.
+IOTA_SUBSCRIPT = mark_class([0x345] + [cp for cp in range(0x1F00, 0x2000)
+                                       if "\u0345" in unicodedata.normalize("NFD", chr(cp))])
 # Rule (a) of caps_l: a written "l" next to a Latin capital, also with
 # invisibles between them (INVISIBLE, the Hangul fillers included), which
 # draw no gap or a blank the readings past R0 read through
@@ -6197,8 +6219,38 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
                      "or the fold changed (ADR-0004 Numbers)")
 
 
+def hold_digits(text, seen=False):
+    """text with the digits of every DIGIT_RUN held (DIGIT_HOLD); with
+    seen, of every SEEN_DIGIT_RUN."""
+    return (SEEN_DIGIT_RUN if seen else DIGIT_RUN).sub(
+        lambda m: m.group().translate(DIGIT_HOLD), text)
+
+
+def small_letters(text):
+    """text case-folded as a name is, but for IOTA_SUBSCRIPT, which only
+    takes its small letter: "Al" + U+0345 is not the name "Ali"."""
+    return "".join(part.lower() if i % 2 else part.casefold()
+                   for i, part in enumerate(re.split(f"({IOTA_SUBSCRIPT})", text)))
+
+
+@functools.cache
+def case_apart(c):
+    """c is a capital that the R2 table reads differently from its small
+    letter, as it does many Greek and Cyrillic ones ("Л" and "л")."""
+    low = small_letters(c)
+    return low != c and _skeleton(c, True, True) != _skeleton(low, True, True)
+
+
+def reads_twice(text, capital_i):
+    """name_fold reads text a second time: a digit run is held in only one
+    of the two readings, or, under R2 and V2 (capital_i), a capital is
+    case_apart. ASCII text never is."""
+    return not text.isascii() and (hold_digits(text) != hold_digits(text, True)
+                                   or (capital_i and any(map(case_apart, set(text)))))
+
+
 @functools.lru_cache(maxsize=8192)
-def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
+def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False):
     """Reading R1 of a name (R2 with capital_i, the stroke reading R3 with
     stroke, V1 to V3 with visual): the skeleton loop with the combining
     marks handled as for the state sentences (fix round 1 of PR 2, review
@@ -6216,9 +6268,13 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False):
     space of a name, so a pattern search over a run of them would take
     quadratic time, and the length stays, so a name that holds separators
     of its own meets as many as before. name_fold
-    matches the persona names with it (Replikanti/interviewscam#28 PR 2)."""
-    text = DIGIT_RUN.sub(lambda m: m.group().translate(DIGIT_HOLD),
-                         text.translate(STROKE_FORGERY))
+    matches the persona names with it (Replikanti/interviewscam#28 PR 2).
+    With seen, the second reading of a text (Replikanti/interviewscam#97):
+    the digits a reader sees apart are held (SEEN_DIGIT_RUN), and with
+    capital_i the text is case-folded first, as the name is (small_letters)."""
+    text = hold_digits(text.translate(STROKE_FORGERY), seen)
+    if seen and capital_i:
+        text = small_letters(text)
     if stroke:
         text = caps_l(text)
     folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
@@ -6277,22 +6333,32 @@ def reading_note(reading):
     return DRAWN_NOTE if NAME_READING_FORMS[reading][2] else LOOKALIKE_NOTE
 
 
-def name_fold(text, reading, drawn=False, cache=True):
+def name_fold(text, reading, drawn=False, cache=True, name=False):
     """text under one reading of NAME_READINGS. With drawn, text is
     already in the order a browser draws it (visual_spans, or a name
     token), so V1 to V3 do not reorder it again; without it, V1 to V3 give
     "" for a text that draws as stored, which R1 to R3 read. Without cache,
     the fold bypasses the caches: rules 4 and 9 fold whole pages and files
-    once each, and a cache of them only holds memory."""
+    once each, and a cache of them only holds memory. Past R0 a text whose
+    digits or capitals a reader sees differently (reads_twice) gives its
+    fold, SECOND_READING and its fold with seen (skeleton_fold), so a search
+    finds all it found in the first (Replikanti/interviewscam#97). With name,
+    text is a persona name or a token of one, which is read once: its second
+    reading would only match a text that has one too."""
     if reading == 0:
         return defer_apart_marks(fold_words(text))
     capital_i, stroke, visual = NAME_READING_FORMS[reading]
+    shown = text
     if visual and not drawn:
         order = visual_order if cache else visual_order.__wrapped__
-        if order(text) == text:
+        shown = order(text)
+        if shown == text:
             return ""
     fold = skeleton_fold if cache else skeleton_fold.__wrapped__
-    return fold(text, capital_i, visual and not drawn, stroke)
+    folded = fold(text, capital_i, visual and not drawn, stroke)
+    if name or not reads_twice(shown, capital_i):
+        return folded
+    return folded + SECOND_READING + fold(shown, capital_i, False, stroke, True)
 
 
 def reading_folds(texts, drawn, reading, memo, uncached):
@@ -6357,9 +6423,11 @@ def stroke_pattern(text, reading):
     A word of two or more digits in a folded name is a held one (DIGIT_RUN):
     the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
     to DIGIT_RUN, so a text that puts one next to the digits reads them as
-    the letters of the table. Past R0 a digit word with a "0" or a "1"
-    therefore also matches as those letters (Replikanti/interviewscam#94),
-    only where an APART stands right before it, or inside or right after it,
+    the letters of the table, in its first reading; the second one
+    (name_fold, Replikanti/interviewscam#97) holds them, but one name can need
+    both ("Bi", "11", "y" and "10" with fillers for "Billy 10"). Past R0 a
+    digit word with a "0" or a "1" therefore also matches as those letters
+    (Replikanti/interviewscam#94), only where an APART stands right before it, or inside or right after it,
     so "Avery Lo" is not the name "Avery 10". A stroke right before or after
     the letters refuses them: a stroke also stands for a space of the name,
     so "110" between fillers would read as a separator and "10"."""
@@ -6772,7 +6840,7 @@ def lookup_urls(record):
 
 
 @functools.lru_cache(maxsize=4096)
-def name_pattern(name, reading=0):
+def name_pattern(name, reading=0, seen=None):
     """A name as whole words under one reading of NAME_READINGS (rules 4, 9
     and 12): its alphanumeric tokens in order, with a run of other
     characters between them (or none, when every token has
@@ -6790,7 +6858,11 @@ def name_pattern(name, reading=0):
     Tokens carry their combining marks in every reading, so an initial is
     one letter plus only marks, and a match extends over the marks right
     after its end before the whole-word bound, so it never ends between a
-    letter and its mark (Replikanti/interviewscam#49)."""
+    letter and its mark (Replikanti/interviewscam#49).
+
+    With seen (False or True), a pattern for label_covers only: each token is
+    folded as it is written, with its case, marks and invisibles, as the text
+    of a page is in its first or its second reading (skeleton_fold)."""
     visual = reading != 0 and NAME_READING_FORMS[reading][2]
     source = visual_order(name) if visual else name
     # Not defer_apart_marks here: under R0 each token's text comes from
@@ -6830,17 +6902,24 @@ def name_pattern(name, reading=0):
     # case-folded tokens stand in where the name as written tokenises
     # differently (a combining mark of its own between two letters).
     cased = None
-    if reading and NAME_READING_FORMS[reading][1]:
+    if seen is not None:
+        cased = re.findall(rf"[^\W_](?:[^\W_]|{combining_marks()}|{UNSEEN})*", source)
+    elif reading and NAME_READING_FORMS[reading][1]:
         cased = name_token().findall(unicodedata.normalize("NFKC", source).translate(INVISIBLE))
-        if len(cased) != len(tokens):
-            cased = None
+    if cased and len(cased) != len(tokens):
+        cased = None
     joinable = all(sum(c.isalpha() for c in tok) >= JOIN_MIN_LETTERS for tok in tokens)
 
     def initial(tok):
         return tok[0].isalpha() and len(tok.translate(MARKS_DROPPED)) == 1
     parts = []
     for i, tok in enumerate(tokens):
-        text = name_fold(cased[i] if cased else tok, reading, drawn=True)
+        tok = cased[i] if cased else tok
+        if seen is None:
+            text = name_fold(tok, reading, drawn=True, name=True)
+        else:
+            capital_i, stroke, _ = NAME_READING_FORMS[reading]
+            text = skeleton_fold(tok, capital_i, False, stroke, seen)
         if not text:
             return NEVER
         if i:
@@ -6855,9 +6934,28 @@ def name_pattern(name, reading=0):
         gap = GAP if reading else ""
         if reading and re.search(f" {KANA_MARK}{APART}*$", text):
             gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
-        period = rf"{gap}\." if initial(tok) else ""
+        period = rf"{gap}\." if initial(tokens[i]) else ""
         parts.append(stroke_pattern(text, reading) + period)
     return re.compile(f"{before}{''.join(parts)}{after}")
+
+
+@functools.lru_cache(maxsize=4096)
+def label_covers(name, reading):
+    """The patterns of a name whose label covers a shorter one inside it
+    (rule 4): name_pattern, and past R0 the name as a page writes it, folded
+    as the page is, once for each reading of a text (name_fold). name_pattern
+    reads the name once and without its marks, so it misses "Riley Zoë2010"
+    in the second reading, which holds the digits, and "Riley Ḫana" in both,
+    where the table reads the letter with its mark (Replikanti/interviewscam#97
+    fix round 1). The words may stand apart and the initials take their
+    period as in name_pattern, so "Riley-Zoë2010" covers too, and the name
+    may stand in small or capital letters, which only R2 and V2 read alike
+    (fix round 3). These patterns only cover; no rule finds a name with them."""
+    patterns = [name_pattern(name, reading)]
+    if reading:
+        patterns += [name_pattern(form, reading, seen) for form in (name, name.casefold(), name.upper())
+                     for seen in (False, True)]
+    return list(dict.fromkeys(patterns))
 
 
 def document_titles(page):
@@ -7534,7 +7632,7 @@ def persona_label_problems(page, personas, own=None):
             # A shorter name inside a labelled longer one (an alias that
             # is part of the name) is covered by that label.
             covered = [(m.start(), m.end()) for _, other in names
-                       for m in name_pattern(other, reading).finditer(text)
+                       for cover in label_covers(other, reading) for m in cover.finditer(text)
                        if label.match(text, m.end())]
             # The span exemption applies to the joined texts only:
             # attribute values and JSON-LD strings get none, so a marker
