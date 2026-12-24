@@ -16306,14 +16306,14 @@ REFLOW_HEIGHT = 640
 # attempt alone outlasts the longest stall seen, at most 70.3 s (PR 5 job
 # 20, image 20261101), so it is absorbed whether a killed Chrome keeps its
 # progress, the stall lies outside the VM, or only a fresh Chrome helps.
-# Upper bound: the 350-minute workflow cap (derived from the job duration
-# on a bucketed base of 10500 s, the slowest complete job, 10297 s, plus
+# Upper bound: the 360-minute workflow cap (derived from the job duration
+# on a bucketed base of 10800 s, the slowest green job, 10479 s, plus
 # 46 s of drift, rounded up to the next 5 minutes; M5b PR 2 fix rounds 9 and
-# 10, last re-derived in Replikanti/interviewscam#81, ADR-0004 Numbers) holds
+# 10, last re-derived in Replikanti/interviewscam#80, ADR-0004 Numbers) holds
 # the base, a fully used window (2 x L) and one more 70 s stall, so L is at
-# most 5215 s; 75 s leaves 10280 s of the cap. Below 71 s job 20's shape
-# depends on a restart helping again; above 5215 s an absorbed window plus
-# a second stall is cancelled at 350 minutes.
+# most 5365 s; 75 s leaves 10580 s of the cap. Below 71 s job 20's shape
+# depends on a restart helping again; above 5365 s an absorbed window plus
+# a second stall is cancelled at 360 minutes.
 REFLOW_LAUNCH_TIMEOUT = 75
 # The budget of every later answer (ADR-0003 Numbers). A 23-page call makes
 # about 70 page-level calls in 1.9 to 2.8 s on the runner, and no later call
