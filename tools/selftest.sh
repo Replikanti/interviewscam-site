@@ -6337,6 +6337,7 @@ row("name-second-reading-cost", isinstance(got, list) and all(s < 5 for s in got
 # the same in a right-to-left name, whose drawn order turns the side around; a
 # letter with an apostrophe on each side needs one of them in the text ("Rock n'
 # Roll"), and a name with one of each kind is found with both or with a period;
+# an underscore is a separator next to the apostrophe as between other words;
 # an apostrophe at its end is read in V1 to V3 where the text around it is
 # right to left too, and in R0 to R3 everywhere. The other rows have cases of
 # these forms; in -none a quote before a word is no apostrophe of the name, and
@@ -6386,6 +6387,9 @@ other_side += [("'t Example", "Riley van 't Example", STORED, 0),
                *(("Rock 'n' Roll", t, STORED, None) for t in ("Rock n' Roll", "Rock 'n Roll", f"Rock n{C} Roll")),
                ("Rock 'n' Roll", "Rock 'n' Roll", STORED, 0), ("'n' Example", "n' Example", STORED, None),
                ("Sean O'Neil 'n Co", f"Sean O{C}Neil {C}n Co", STORED, 1), ("Te'o 'n Co", "Te'o N. Co", STORED, None),
+               ("Sean O'Neil", "sean_o'_neil", STORED, None), ("Sean O'Neil", f"Sean O{C}_ _Neil", STORED, None),
+               ("Riley van 't Example", "riley_van_'t_example", STORED, None),
+               ("'t Example", "'_t_example", STORED, None),
                ("Sean O'Neil", "Sean O\\'Neil", STORED, 0), ("Te'o Smith", "Te\\'o Smith", STORED, 0),
                (f"{HD}' {HW}", f"{HD}' {HW}", ALL, 0), (f"{HW} '{HD} {HW}", f"{HW} '{HD} {HW}", ALL, 0),
                (f"{HW} {HD}'", f"{HS} {HW} {HD}' {HS}", ALL, 0), (f"'{HD} {HW}", f"{HS} '{HD} {HW} {HS}", ALL, 0),
@@ -6466,7 +6470,11 @@ try:
                        ("Riley van 't Example", "Riley van" + "'" * 50_000),
                        ("Riley van 't Example", "Riley van " + "' " * 25_000),
                        ("Riley van 't Example", "Riley van" + "\\" * 50_000), ("'t Example", "'" + " " * 50_000),
-                       ("'t Example", "' " * 25_000), ("'t Example", "'t " * 17_000),
+                       ("'t Example", "' " * 25_000),
+                       ("Sean O'Neil", "Sean O'" + "_" * 50_000), ("Sean O'Neil", "Sean O" + "'_" * 25_000),
+                       ("Riley van 't Example", "Riley van" + "_" * 50_000),
+                       ("Riley van 't Example", "Riley van" + "_'" * 25_000),
+                       ("'t Example", "'_" * 25_000), ("'t Example", "'t " * 17_000),
                        ("'I Example", "'" + "|" * 50_000),
                        ("Riley P'", "Riley P" + "\\" * 50_000), ("Riley P'", "Riley P" + "\u20d2" * 50_000)):
         folds = [sc.name_fold(text, r) for r in R]
