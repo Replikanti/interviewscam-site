@@ -139,7 +139,8 @@ a space or `:`, 75 on 2026-12-24 with `reflow-revealed` (Replikanti/interviewsca
 `case-runner` (Replikanti/interviewscam#47), `site-preview`, `render-preview`, `records-meta`,
 `preview-wrap`, `preview-image`, `preview-png` and `preview-fit`, `render-feed` added on 2026-11-25,
 `fetch` on 2026-11-26, `site-charref` and `render-charref` on 2026-11-27, `site-legacyref` and
-`render-legacyref` on 2026-11-27, plus `selftest-only`).
+`render-legacyref` on 2026-11-27, `docs-files` (Replikanti/interviewscam#100) on 2026-12-24, plus
+`selftest-only`).
 
 Each fixture case and each block of rows after the fixture loop (`selftest_blocks`) is guarded by
 `selftest_wants` with its suite; the three runners whose rows belong to two suites (guard-public and

@@ -105,3 +105,13 @@ each one and what a rename changes with it. The class hooks that `render` reads 
   files, and `RECORDS_TOP` and `RECORDS_TOP_FILES` admit both names in the records repo. A file of
   `docs/agents/` that is renamed changes its row in the map of `AGENTS.md` and every reference to it
   in the same PR.
+
+- The files of `docs/SPEC.md` and `docs/adr/` ([ADR-0012](../adr/0012-document-files.md)). The entry
+  paths (`docs/SPEC.md`, `docs/adr/NNNN-slug.md`) are what citations, links and the records repo's
+  URLs open, so an entry never moves. The dot in front of the key marks a part (`<entry>.<key>.md`):
+  `docs_check` in `tools/check.sh` finds the entry by the name up to the first dot. The number at
+  the start names all files of an ADR: `fetch/retry-values` reads `0002-*.md`, the tests of
+  `tests/reflow/` `0003-*.md` and `0007-*.md` (`reflow-isolation/adr-rows` and
+  `adr-second-rows/<form>` hold them), and `search-oracle/tables` `0005-*.md`, each as one text with
+  exactly one table row for each constant. A part that is renamed changes its line in the entry in
+  the same PR.

@@ -42,7 +42,9 @@ The `fetch/<row>` self-test lines prove it offline:
 - `retry-schedule` (the real curl against a loopback server answering 504, 404, an empty reply, 504
   and 200: 5 requests, every gap at least 2.5 s),
 - `retry-after-bound` (a 503 with `Retry-After: 3600`: one request, done within 10 s, no file)
-- and `retry-values` (`FETCH_RETRY_ARGS` equals the ADR-0002 Numbers row "Download retry options").
+- and `retry-values` (`FETCH_RETRY_ARGS` equals the ADR-0002 Numbers row "Download retry options";
+  `retry-values-second-row/<form>`: a second row that names the options fails, however it starts, also in a file that is not the
+  Numbers file).
 
 ## What runs only in CI
 
@@ -64,7 +66,8 @@ a missing Docker image or Google Chrome is FAIL. The reflow check never looks fo
 ## Steps
 
 Steps, in order: fetch and verify the toolchain, shellcheck `tools/*.sh` (prints `shellcheck OK`;
-required under `CI=true`), `sitecheck guard`, the instruction files (`instructions_check`, below),
+required under `CI=true`), `sitecheck guard`, the instruction files (`instructions_check` and
+`docs_check`, below),
 the `worker` step (`docs/agents/intake.md`), `sitecheck records`, `sitecheck tokens`,
 `sitecheck literals`, the Hugo build into `public/` with `--panicOnWarning`, `sitecheck site` on
 `public/`, `sitecheck render` on `public/` (with the fixture-leak check and the feed rules), the
@@ -75,7 +78,8 @@ Checker on both trees (CI only), lychee on `public/` (online with `--external`),
 `public-fixtures/` (always offline: fixture sources and lookups are placeholders), and the
 self-test. Every step runs even after a failure, and the summary lists each result.
 
-The `instruction files` step runs `instructions_check` on this checkout right after the guard
+The `instruction files` step runs `instructions_check` and `docs_check` on this checkout right after
+the guard, the second also when the first one fails (`docs-files/step-*`). `instructions_check`
 ([ADR-0002](../adr/0002-check-toolchain.md) part 9): `AGENTS.md` at most 16,384 bytes, `CLAUDE.md`
 exactly the line `@AGENTS.md`, `docs/agents/` only regular `*.md` files of at most 32,768 bytes,
 `AGENTS.md` naming exactly those files, and no at-sign path in `AGENTS.md` outside backticks. It
@@ -83,6 +87,16 @@ prints every finding, and on success the size of `AGENTS.md` and the number of f
 self-test's `instructions/<case>` lines hold it, one case per condition on a small tree built in a
 temporary directory; `wiring/instructions-step` fails when `check_main` no longer runs it on
 `$CHECK_ROOT`.
+
+`docs_check` ([ADR-0012](../adr/0012-document-files.md) part 3) holds every file under `docs/`: a
+regular file of at most 32,768 bytes; a file with a dot before its suffix is a part and linked from
+its entry; no link of an entry or a part to a file of its own document that does not exist; every
+ADR linked from `docs/adr/README.md` and every other file from `AGENTS.md` (`docs/agents/` and
+`docs/licenses/` are exempt from the links); no folder in `docs/adr/` and no ADR number twice. It
+prints every finding, and on success the number of files and of parts. The self-test's
+`docs-files/<case>` lines hold it, among them `listed-missing-form/<form>` (the forms of a link it
+reads) and `part-in-no-link/<form>` (text that is none). Where new text goes when a file is full is
+in `docs/adr/README.md`, "Long documents".
 
 ## Fixture build
 

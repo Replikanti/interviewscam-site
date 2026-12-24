@@ -2779,15 +2779,72 @@ reflow_isolation_case_pin_rows() {
   rm -rf "$cp_tmp"
 }
 
-# search_oracle_tables <sitecheck.py> <search.js> <ADR-0005> (M4 PR 4, the amendment's
-# item 4): the tables of search_expect, the oracle of reflow case (8), are
+# reflow_adr_rows (Replikanti/interviewscam#100, ADR-0012 part 5): the six
+# tests of tests/reflow/ that compare constants with the Numbers rows of
+# ADR-0003 and ADR-0007 count the rows of all files of the ADR. Run on a copy
+# of tests/reflow/ next to links to what the tests read:
+#   adr-rows: the documents as they are, and the six tests pass;
+#   adr-second-rows/<form>: one more file of each ADR with a second row for
+#     each constant, with each start of a row that Markdown allows. Each
+#     constant is one finding, "2 Numbers rows", and there is no other.
+# Called by selftest_blocks, whose counters it updates.
+reflow_adr_rows() {
+  local ra_tmp ra_form ra_name ra_out ra_bad ra_n
+  local -a ra_names=(REFLOW_REVEAL_CELLS REFLOW_ROOT_FONT_PX REFLOW_TEXT_MIN_PIXELS
+    REFLOW_TEXT_CONTRAST REFLOW_REGION_CELLS REFLOW_REVEALED_ENTRIES region_png_rows
+    REFLOW_WORD_MIN_FONT REFLOW_WORD_MIN_WIDTH REFLOW_WORD_MIN_INK REFLOW_SYMBOL_MIN_INK REFLOW_WORD_MIN_PITCH
+    REFLOW_WORD_BAND SKIP_LINK_STYLE_SCOPES SKIP_LINK_STYLE_ALLOWED SKIP_LINK_STYLE_TOLERANCE)
+  ra_tmp="$(mktemp -d)" || { echo "FAIL reflow-isolation/adr-setup: mktemp failed"; n_failed=$((n_failed + 1)); return; }
+  mkdir -p "$ra_tmp/tests/reflow" "$ra_tmp/docs/adr"
+  cp "$SELFTEST_ROOT"/tests/reflow/*.py "$ra_tmp/tests/reflow/"
+  ln -s "$SELFTEST_ROOT/tests/fixtures" "$ra_tmp/tests/fixtures"
+  ln -s "$SELFTEST_ROOT"/{tools,data,assets,layouts} "$ra_tmp/"
+  ln -s "$SELFTEST_ROOT"/docs/adr/*.md "$ra_tmp/docs/adr/"
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  for ra_form in rows= 'second-rows/plain=| ' 'second-rows/no-space=|' 'second-rows/indented=   | '; do
+    ra_bad=""
+    if [[ -n "${ra_form#*=}" ]]; then
+      for ra_name in "${ra_names[@]}"; do
+        printf '%s`%s` 1,000 | second | none |\n' "${ra_form#*=}" "$ra_name"
+      done >"$ra_tmp/docs/adr/0003-x.md"
+      printf '%s`REFLOW_WIDE_REGION_CELLS` 1,000 | second | none |\n' "${ra_form#*=}" >"$ra_tmp/docs/adr/0007-x.md"
+    fi
+    ra_out="$(cd "$ra_tmp" && python3 -I -B -m unittest discover -s tests/reflow -t tests/reflow \
+      -p 'test_*.py' -k test_constants_match_adr -k test_records_cells_match_adr 2>&1)"
+    grep -q '^Ran 6 tests ' <<<"$ra_out" || ra_bad+=" not 6 tests;"
+    ra_n="$(grep -c '^AssertionError: ' <<<"$ra_out")"
+    if [[ -z "${ra_form#*=}" ]]; then
+      grep -qx OK <<<"$ra_out" || ra_bad+=" the tests fail;"
+    else
+      [[ $ra_n -eq $((${#ra_names[@]} + 1)) ]] || ra_bad+=" $ra_n findings, expected $((${#ra_names[@]} + 1));"
+      for ra_name in "${ra_names[@]}"; do
+        grep -q "^AssertionError: 2 != 1 : $ra_name: 2 Numbers rows name it$" <<<"$ra_out" \
+          || ra_bad+=" the second row of $ra_name is not seen;"
+      done
+      grep -q '^AssertionError: 2 != 1 : 2 Numbers rows name REFLOW_WIDE_REGION_CELLS$' <<<"$ra_out" \
+        || ra_bad+=" the second row of REFLOW_WIDE_REGION_CELLS is not seen;"
+    fi
+    if [[ -z "$ra_bad" ]]; then
+      echo "ok   reflow-isolation/adr-${ra_form%%=*} (6 tests, $ra_n findings as expected)"
+      n_passed=$((n_passed + 1))
+    else
+      echo "FAIL reflow-isolation/adr-${ra_form%%=*}:$ra_bad output:"
+      tail -n 12 <<<"$ra_out" | sed 's/^/     | /'
+      n_failed=$((n_failed + 1))
+    fi
+  done
+  rm -rf "$ra_tmp"
+}
+
+# search_oracle_tables <sitecheck.py> <search.js> <folder of ADR-0005>
+# (M4 PR 4, the amendment's item 4): the tables of search_expect, the oracle of reflow case (8), are
 # its own copies taken from ADR-0005; this line proves each equal to
 # sitecheck's table (DEFAULT_IGNORABLE, DOT_CHARS, DEFANGS plus hxxp) and to
 # the script's (IGNORABLE, DOTS, DEFANGS, SPACES against str.isspace,
 # SCHEMES, VALUE_LISTS, OBJECT_FIELDS, PARTIAL_MIN, PARTIAL_CAP), and names
 # every member that differs. Runs locally and in CI.
 search_oracle_tables() {
-  python3 -I -B - "$1" "$2" "$3" <<'PY'
+  python3 -I -B - "$1" "$2" "$3"/0005-*.md <<'PY'
 import importlib.util
 import json
 import re
@@ -2843,13 +2900,17 @@ compare("PARTIAL_MIN (search.js)", [sc.SEARCH_PARTIAL_MIN], [js_value("PARTIAL_M
 compare("PARTIAL_CAP (search.js)", [sc.SEARCH_PARTIAL_CAP], [js_value("PARTIAL_CAP")])
 # The ADR's numbers (fix round 1, QA): SEARCH_FETCH_BUDGET, the gzip level,
 # the partial minimum and cap, and the viewport, read from the ADR-0005
-# Numbers table, so a changed constant without its derivation fails.
-adr = Path(sys.argv[3]).read_text(encoding="utf-8")
+# Numbers table, so a changed constant without its derivation fails. The
+# ADR may be several files (ADR-0012), read here as one text, and each
+# number stands in it exactly once: a second row elsewhere is a finding.
+adr = "\n".join(Path(p).read_text(encoding="utf-8") for p in sys.argv[3:])
 
 
 def adr_number(pattern):
-    m = re.search(pattern, adr)
-    return [int(m.group(1).replace(",", ""))] if m else ["missing in ADR-0005"]
+    found = re.findall(pattern, adr)
+    if len(found) != 1:
+        return [f"{len(found)} matches in ADR-0005, expected 1"]
+    return [int(found[0].replace(",", ""))]
 
 
 compare("SEARCH_FETCH_BUDGET (ADR-0005 Numbers)", [sc.SEARCH_FETCH_BUDGET],
@@ -2868,6 +2929,15 @@ compare("SEARCH_PARK_X (ADR-0005 Numbers)", [sc.SEARCH_PARK_X],
         adr_number(r"\| `SEARCH_PARK_X`, `SEARCH_PARK_Y` (-?[0-9]+), -?[0-9]+ "))
 compare("SEARCH_PARK_Y (ADR-0005 Numbers)", [sc.SEARCH_PARK_Y],
         adr_number(r"\| `SEARCH_PARK_X`, `SEARCH_PARK_Y` -?[0-9]+, (-?[0-9]+) "))
+# The patterns above read one wording. So the rows whose first cell names
+# the constant are counted as well, whatever value they give, as the reflow
+# tests do. The gzip level has no row of its own.
+first_cells = [line.split("|")[1] for line in adr.splitlines() if line.lstrip().startswith("|")]
+for name in ("SEARCH_FETCH_BUDGET", "SEARCH_PARTIAL_MIN", "SEARCH_PARTIAL_CAP",
+             "SEARCH_VIEWPORT", "SEARCH_PARK_X", "SEARCH_PARK_Y"):
+    rows = sum(f"`{name}`" in cell for cell in first_cells)
+    if rows != 1:
+        problems.append(f"{name}: {rows} Numbers rows of ADR-0005 name it, expected 1")
 for problem in problems:
     print(f"FAIL search-oracle/tables: {problem}")
 if not problems:
@@ -8778,6 +8848,25 @@ fetch_row() {
   fi
 }
 
+# fetch_retry_problem <folder of ADR-0002>: why FETCH_RETRY_ARGS and the
+# Numbers row "Download retry options" do not match, or nothing. The ADR may
+# be several files (ADR-0012), and the rows whose first cell names the
+# options are counted over all of them, whatever value they give.
+fetch_retry_problem() {
+  local rows options
+  # shellcheck disable=SC2016 # the backticks are the ADR's Markdown
+  rows="$(cat "$1"/0002-*.md | grep -ciE '^[[:space:]]*\|[^|]*(download retry options|`FETCH_RETRY_ARGS`)')"
+  # shellcheck disable=SC2016 # the same
+  options="$(sed -n 's/^| Download retry options `\([^`]*\)` .*/\1/p' "$1"/0002-*.md)"
+  if [[ "$rows" -gt 1 ]]; then
+    echo "$rows rows of the ADR-0002 Numbers table name the download retry options, expected 1"
+  elif [[ -z "$options" ]]; then
+    echo "no row 'Download retry options' with the options in backticks in the ADR-0002 Numbers table"
+  elif [[ "${FETCH_RETRY_ARGS[*]}" != "$options" ]]; then
+    echo "FETCH_RETRY_ARGS '${FETCH_RETRY_ARGS[*]}' differs from the ADR-0002 Numbers row '$options'"
+  fi
+}
+
 # fetch_rows (Replikanti/interviewscam#41, ADR-0002 part 8): the downloads
 # and the Nu Html Checker pull of tools/fetch-tools.sh, offline. The
 # behaviour rows come before the values row, so a changed schedule fails a
@@ -8807,7 +8896,7 @@ fetch_row() {
 #     --retry-max-time; without it curl waits the hour).
 #   retry-values: FETCH_RETRY_ARGS equals the ADR-0002 Numbers row
 #     "Download retry options", so a value never changes without its
-#     derivation.
+#     derivation; retry-values-second-row/<form>: a second row fails.
 fetch_rows() {
   local fx body sha archive problem calls url rc
   fx="$(mktemp -d)" || { echo "FAIL fetch/setup: mktemp failed"; n_failed=$((n_failed + 1)); return; }
@@ -9071,18 +9160,28 @@ PY
   fi
   fetch_row retry-after-bound "$problem" "Retry-After 3600: 1 request, $(awk '$1 == "took:" { print $2 }' "$out") s, $(awk '$1 == "exit:" { print $2 }' "$out" | sed 's/^/exit /')"
 
-  # fetch/retry-values: the ADR-0002 Numbers row holds the options.
-  local adr_options
-  # shellcheck disable=SC2016 # the backticks are the ADR's Markdown
-  adr_options="$(sed -n 's/^| Download retry options `\([^`]*\)` .*/\1/p' "$SELFTEST_ROOT/docs/adr/0002-check-toolchain.md")"
-  printf 'FETCH_RETRY_ARGS: %s\nADR-0002: %s\n' "${FETCH_RETRY_ARGS[*]}" "$adr_options" >"$out"
-  problem=""
-  if [[ -z "$adr_options" ]]; then
-    problem="no row 'Download retry options' with the options in backticks in the ADR-0002 Numbers table"
-  elif [[ "${FETCH_RETRY_ARGS[*]}" != "$adr_options" ]]; then
-    problem="FETCH_RETRY_ARGS differs from the ADR-0002 Numbers row"
-  fi
+  # fetch/retry-values: the ADR-0002 Numbers row holds the options, and no
+  # other row names them (fetch_retry_problem).
+  problem="$(fetch_retry_problem "$SELFTEST_ROOT/docs/adr")"
+  printf 'problem: %s\n' "$problem" >"$out"
   fetch_row retry-values "$problem" "${FETCH_RETRY_ARGS[*]}"
+  # fetch/retry-values-second-row/<form>: one more file of the ADR with a
+  # second row, in words the options pattern does not read, or written as
+  # Markdown allows it too (indented, no space after the pipe). The file is
+  # no Numbers file, so a reader that takes only those misses its row.
+  mkdir "$fx/adr"
+  cp "$SELFTEST_ROOT"/docs/adr/0002-*.md "$fx/adr/"
+  local form want="2 rows of the ADR-0002 Numbers table name the download retry options, expected 1"
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  for form in 'title=| Download retry options, 5 tries' 'lower-case=| The download retry options' \
+      'constant=| `FETCH_RETRY_ARGS` 5 tries' 'no-space=|Download retry options' \
+      'indented=   | Download retry options'; do
+    printf '%s | second | none |\n' "${form#*=}" >"$fx/adr/0002-x.md"
+    problem="$(fetch_retry_problem "$fx/adr")"
+    printf 'problem: %s\n' "$problem" >"$out"
+    [[ "$problem" == "$want" ]] && problem="" || problem="expected '$want'"
+    fetch_row "retry-values-second-row/${form%%=*}" "$problem" "failed as expected: $want"
+  done
   rm -rf "$fx"
 }
 
@@ -10060,6 +10159,368 @@ instructions_rows() {
   ir_row two-findings 2 "AGENTS.md has 16385 bytes, over the limit of 16384" \
     "AGENTS.md does not name docs/agents/b.md"
   rm -rf "$ir_tmp"
+}
+
+# docs_files_rows: docs_check of tools/check.sh (ADR-0012), one row per case,
+# each on a small tree built in a temp directory, for the reason given at
+# instructions_rows. Sizes are literal numbers, not the constant of check.sh.
+# A fail row names the number of its findings and their text, and the whole
+# output is one line per finding.
+docs_files_rows() {
+  local df_tmp df_root df_out df_rc df_n df_bad df_text df_form
+  local df_pass="docs files: 7 files of at most 32768 bytes, 2 of them parts"
+  df_tmp="$(mktemp -d)"
+  df_root="$df_tmp/root"
+  # df_new: a valid tree with every kind of file: an entry with a part in
+  # docs/ and in docs/adr/, the ADR index, an agent file and a licence.
+  df_new() {
+    rm -rf "$df_root"
+    mkdir -p "$df_root/docs/adr" "$df_root/docs/agents" "$df_root/docs/licenses" "$df_root/docs/x"
+    printf '# Rules\n\nSee [the SPEC](docs/SPEC.md).\n' >"$df_root/AGENTS.md"
+    printf '# SPEC\n\n- [Part a](SPEC.a.md)\n' >"$df_root/docs/SPEC.md"
+    printf '# SPEC: part a\n' >"$df_root/docs/SPEC.a.md"
+    printf '# ADRs\n\n| [0001](0001-a.md) | A |\n' >"$df_root/docs/adr/README.md"
+    printf '# ADR-0001\n\n- [Part 1](0001-a.part-1.md)\n' >"$df_root/docs/adr/0001-a.md"
+    printf '# ADR-0001: part 1\n' >"$df_root/docs/adr/0001-a.part-1.md"
+    printf '# A\n' >"$df_root/docs/agents/a.md"
+    printf 'Licence\n' >"$df_root/docs/licenses/L.txt"
+  }
+  # df_pad <file> <n>: append x until the file, new or not, has n bytes.
+  df_pad() {
+    mkdir -p "$(dirname "$df_root/$1")"
+    : >>"$df_root/$1"
+    df_n="$(wc -c <"$df_root/$1")"
+    printf '%*s' "$(($2 - df_n))" '' | tr ' ' x >>"$df_root/$1"
+  }
+  # df_link <file>: AGENTS.md links to it, as it has to for a file in a
+  # folder of its own.
+  df_link() { printf -- '- [x](<%s>)\n' "$1" >>"$df_root/AGENTS.md"; }
+  # df_row <case> <n findings> <text>...: judge the tree in $df_root. 0
+  # findings is a pass, whose whole output is the one text.
+  df_row() {
+    local row="$1" want_n="$2"
+    shift 2
+    df_out="$(docs_check "$df_root" 2>&1)"
+    df_rc=$?
+    df_bad=""
+    if [[ $want_n -eq 0 ]]; then
+      [[ $df_rc -eq 0 ]] || df_bad="exit $df_rc, expected a pass"
+      [[ "$df_out" == "$1" ]] || df_bad+=" expected exactly '$1'"
+    else
+      [[ $df_rc -eq 1 ]] || df_bad="exit $df_rc, expected 1"
+      df_n="$(grep -c '^FAIL: docs files: .* (ADR-0012)$' <<<"$df_out")"
+      [[ $df_n -eq $want_n ]] || df_bad+=" $df_n finding(s), expected $want_n"
+      df_n="$(wc -l <<<"$df_out")"
+      [[ $df_n -eq $want_n ]] || df_bad+=" $df_n line(s), expected $want_n"
+      for df_text in "$@"; do
+        [[ "$df_out" == *"$df_text"* ]] || df_bad+=" without '$df_text'"
+      done
+    fi
+    if [[ -z "$df_bad" ]]; then
+      echo "ok   docs-files/$row ($([[ $want_n -eq 0 ]] && echo "passed" || echo "failed as expected"): $1)"
+      n_passed=$((n_passed + 1))
+    else
+      echo "FAIL docs-files/$row: $df_bad; output:"
+      # shellcheck disable=SC2001 # every line gets the prefix
+      sed 's/^/     | /' <<<"$df_out"
+      n_failed=$((n_failed + 1))
+    fi
+  }
+
+  df_new
+  df_row minimal 0 "$df_pass"
+
+  # The limit counts bytes, and the limit itself is allowed.
+  df_new
+  df_pad docs/adr/0001-a.part-1.md 32768
+  df_row at-limit 0 "$df_pass"
+  df_new
+  df_pad docs/adr/0001-a.part-1.md 32769
+  df_row over-limit 1 "'docs/adr/0001-a.part-1.md' has 32769 bytes, over the limit of 32768"
+  # 32,768 characters, the last one U+00E9 (two bytes). The locale is set,
+  # because in the C locale a count of characters is a count of bytes.
+  df_new
+  df_pad docs/adr/0001-a.part-1.md 32767
+  printf '\303\251' >>"$df_root/docs/adr/0001-a.part-1.md"
+  LC_ALL=C.UTF-8 df_row over-limit-multibyte 1 \
+    "'docs/adr/0001-a.part-1.md' has 32769 bytes, over the limit of 32768"
+
+  # Every file under docs/ is held, whatever its kind, folder or name.
+  df_new
+  df_pad docs/SPEC.md 32769
+  df_row over-limit-entry 1 "'docs/SPEC.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/adr/README.md 32769
+  df_row over-limit-readme 1 "'docs/adr/README.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/agents/a.md 32769
+  df_row over-limit-agents 1 "'docs/agents/a.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/licenses/L.txt 32769
+  df_row over-limit-other 1 "'docs/licenses/L.txt' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/x/y/z.md 32769
+  df_link docs/x/y/z.md
+  df_row over-limit-nested 1 "'docs/x/y/z.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/x/.y/z.md 32769
+  df_link docs/x/.y/z.md
+  df_row over-limit-dot-folder 1 "'docs/x/.y/z.md' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad docs/x/.z 32769
+  df_link docs/x/.z
+  df_row over-limit-dotfile 1 "'docs/x/.z' has 32769 bytes, over the limit of 32768"
+  df_new
+  df_pad 'docs/x/a b.md' 32769
+  df_link 'docs/x/a b.md'
+  df_row over-limit-space 1 "'docs/x/a b.md' has 32769 bytes, over the limit of 32768"
+  for df_form in z.MD z.Md z.markdown z.mdx z.txt z; do
+    df_new
+    df_pad "docs/x/$df_form" 32769
+    df_link "docs/x/$df_form"
+    df_row "over-limit-suffix/$df_form" 1 \
+      "'docs/x/$df_form' has 32769 bytes, over the limit of 32768"
+  done
+
+  # What is not a directory is a regular file.
+  df_new
+  ln -s ../adr/0001-a.md "$df_root/docs/x/l.md"
+  df_row symlink-file 1 "'docs/x/l.md' is not a regular file"
+  df_new
+  ln -s ../adr "$df_root/docs/x/d"
+  df_row symlink-folder 1 "'docs/x/d' is not a regular file"
+  df_new
+  ln -s none.md "$df_root/docs/x/g.md"
+  df_row symlink-dangling 1 "'docs/x/g.md' is not a regular file"
+  df_new
+  mkfifo "$df_root/docs/x/p"
+  df_row fifo 1 "'docs/x/p' is not a regular file"
+
+  # A tree that cannot be read whole is a finding, never an empty pass.
+  df_new
+  rm -r "$df_root/docs"
+  df_row docs-missing 1 "docs/ is missing or not a directory"
+  mkdir "$df_root/docs"
+  df_row docs-empty 1 "docs/ is empty"
+  df_new
+  mv "$df_root/docs" "$df_root/real"
+  ln -s real "$df_root/docs"
+  df_row docs-symlink 1 "docs/ is missing or not a directory"
+  df_new
+  find() { command find "$@"; return 1; }
+  df_row docs-unreadable 1 "docs/ cannot be read"
+  unset -f find
+  # A file that cannot be opened has no size; each of the 7 is a finding.
+  df_new
+  wc() { [[ "$1" == -l ]] && command wc "$@"; }
+  df_row file-unreadable 7 "'docs/adr/0001-a.part-1.md' cannot be read"
+  unset -f wc
+
+  # A part is linked from its own entry, by its whole name.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  df_row part-unlisted 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf -- '- `[Part 2](0001-a.part-2.md)`\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row part-in-code-span 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  printf '# ADR-0002\n\n- [Part 2](0001-a.part-2.md)\n' >"$df_root/docs/adr/0002-b.md"
+  printf '| [0002](0002-b.md) | B |\n' >>"$df_root/docs/adr/README.md"
+  df_row part-in-other-entry 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  df_new
+  printf '# Ten\n' >"$df_root/docs/adr/0001-a.part-10.md"
+  df_row part-prefix 1 "'docs/adr/0001-a.part-10.md' has no link in docs/adr/0001-a.md"
+  # A link to a file of that name in another folder is another file.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  printf -- '- [Part 2](../x/0001-a.part-2.md)\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row part-in-other-folder 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  # Nor is a link to a file whose name only starts like the part's.
+  df_new
+  printf '# Two\n' | tee "$df_root/docs/adr/0001-a.part-2.md" >"$df_root/docs/adr/0001-a.part-2.mdx"
+  printf -- '- [Part 2](0001-a.part-2.mdx)\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row part-in-longer-link 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  # The dot of a name is a dot, not any character.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  printf -- '- [Part 2](0001-a-part-2.md)\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row part-dot-literal 1 "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  df_new
+  printf '# One\n' >"$df_root/docs/adr/0002-b.part-1.md"
+  df_row part-without-entry 1 "'docs/adr/0002-b.part-1.md' has no link in docs/adr/0002-b.md"
+  # A symlink is no entry, although the file behind it links to the part.
+  df_new
+  mv "$df_root/docs/adr/0001-a.md" "$df_root/docs/x/real.md"
+  df_link docs/x/real.md
+  ln -s ../x/real.md "$df_root/docs/adr/0001-a.md"
+  df_row entry-symlink 2 "'docs/adr/0001-a.md' is not a regular file" \
+    "'docs/adr/0001-a.part-1.md' has no link in docs/adr/0001-a.md"
+  # The first line of the name is a part that is linked.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-1.md"$'\n'"b.md"
+  df_row name-newline 1 "\$'docs/adr/0001-a.part-1.md\\nb.md' has no link in docs/adr/0001-a.md"
+  # Neither is a link that leaves the repo, whatever its path ends in.
+  for df_form in scheme=https://a.example/../../0001-a.part-2.md absolute=/0001-a.part-2.md \
+      above=../../../docs/adr/0001-a.part-2.md; do
+    df_new
+    printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+    printf -- '- [Part 2](%s)\n' "${df_form#*=}" >>"$df_root/docs/adr/0001-a.md"
+    df_row "part-in-foreign-link/${df_form%%=*}" 1 \
+      "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  done
+  # Nor is text that Markdown does not read as a link: it is not closed,
+  # more than a title follows the target, or a definition does not start its
+  # line.
+  for df_form in 'reference-mid-line=See [p2]: 0001-a.part-2.md' 'unclosed=- [Part 2](0001-a.part-2.md' 'unclosed-angle=- [Part 2](<0001-a.part-2.md>' \
+      'unclosed-title=- [Part 2](0001-a.part-2.md "Two"' 'open-title=- [Part 2](0001-a.part-2.md "Two)' \
+      'more-text=- [Part 2](0001-a.part-2.md and more)' 'reference-more-text=[p2]: 0001-a.part-2.md and more'; do
+    df_new
+    printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+    printf '\n%s\n' "${df_form#*=}" >>"$df_root/docs/adr/0001-a.md"
+    df_row "part-in-no-link/${df_form%%=*}" 1 \
+      "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+  done
+  # docs/agents/ has its own map in AGENTS.md (instructions_check), which
+  # also refuses a folder there. A licence is linked from nowhere.
+  df_new
+  printf '# A b\n' >"$df_root/docs/agents/a.b.md"
+  df_row agents-dotted 0 "docs files: 8 files of at most 32768 bytes, 2 of them parts"
+  df_new
+  mkdir "$df_root/docs/agents/x"
+  printf '# B\n' >"$df_root/docs/agents/x/b.md"
+  df_row agents-nested 0 "docs files: 8 files of at most 32768 bytes, 2 of them parts"
+  df_new
+  mkdir "$df_root/docs/licenses/x"
+  printf 'Licence\n' >"$df_root/docs/licenses/x/L-1.1.txt"
+  df_row licenses-exempt 0 "docs files: 8 files of at most 32768 bytes, 2 of them parts"
+
+  # Every part an entry lists is a file. A name linked twice is one
+  # finding.
+  df_new
+  printf -- '- [Part 2](0001-a.part-2.md)\n- [Two](0001-a.part-2.md)\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row listed-missing 1 "'docs/adr/0001-a.md' links to 'docs/adr/0001-a.part-2.md', which does not exist"
+  df_new
+  printf -- '- [Part b](SPEC.b.md)\n' >>"$df_root/docs/SPEC.md"
+  mkdir "$df_root/docs/SPEC.b.md"
+  df_row listed-is-folder 1 "'docs/SPEC.md' links to 'docs/SPEC.b.md', which does not exist"
+  # Every way to write the same link.
+  for df_form in 'dot-slash=[Two](./0001-a.part-2.md)' 'angle=[Two](<0001-a.part-2.md>)' \
+      'title=[Two](0001-a.part-2.md "Part \"2\" (b)")' "title-single=[Two](0001-a.part-2.md 'Part 2')" \
+      'title-paren=[Two](0001-a.part-2.md (Part 2))' 'parent=[Two](../adr/0001-a.part-2.md)' \
+      'double-slash=[Two](..//adr//0001-a.part-2.md)' 'padded=[Two]( 0001-a.part-2.md )' 'reference=[two]: 0001-a.part-2.md' \
+      'reference-angle=  [two]: <0001-a.part-2.md> "Part 2"' 'reference-bullet=- [two]: 0001-a.part-2.md' \
+      'reference-quote=>[two]: 0001-a.part-2.md' 'reference-nested=> 10) * [two]: 0001-a.part-2.md' \
+      'reference-in-item=    [two]: 0001-a.part-2.md'; do
+    df_new
+    printf '\n%s\n' "${df_form#*=}" >>"$df_root/docs/adr/0001-a.md"
+    df_row "listed-missing-form/${df_form%%=*}" 1 \
+      "'docs/adr/0001-a.md' links to 'docs/adr/0001-a.part-2.md', which does not exist"
+  done
+  df_new
+  printf '# SPEC\n\n[Part a][a]\n\n[a]: ./SPEC.a.md "Part a"\n' >"$df_root/docs/SPEC.md"
+  printf '# ADR-0001\n\n- [Part 1](<../adr/0001-a.part-1.md#top> "One")\n' >"$df_root/docs/adr/0001-a.md"
+  df_row listed-forms 0 "$df_pass"
+  # A part that names a file of its document is held to it too.
+  df_new
+  printf -- '\nAs in [part 2](0001-a.part-2.md).\n' >>"$df_root/docs/adr/0001-a.part-1.md"
+  df_row part-links-missing 1 \
+    "'docs/adr/0001-a.part-1.md' links to 'docs/adr/0001-a.part-2.md', which does not exist"
+  # A target is taken as written: %20 is not decoded.
+  df_new
+  printf -- '\nAs in [part 2](0001-a.part%%202.md).\n' >>"$df_root/docs/adr/0001-a.part-1.md"
+  df_row part-links-percent 1 \
+    "'docs/adr/0001-a.part-1.md' links to 'docs/adr/0001-a.part%202.md', which does not exist"
+  # A NUL byte does not end the reading.
+  df_new
+  printf '\0\nAs in [part 2](0001-a.part-2.md).\n' >>"$df_root/docs/adr/0001-a.part-1.md"
+  df_row part-nul-byte 1 \
+    "'docs/adr/0001-a.part-1.md' links to 'docs/adr/0001-a.part-2.md', which does not exist"
+  df_new
+  # shellcheck disable=SC2016 # the backticks are Markdown
+  printf -- 'A part is written `[Part 2](0001-a.part-2.md)`.\n' >>"$df_root/docs/adr/0001-a.md"
+  df_row listed-in-code-span 0 "$df_pass"
+  df_new
+  printf '# ADR-0001\n\n- [Numbers](0001-a.part-1.md#numbers)\n' >"$df_root/docs/adr/0001-a.md"
+  df_row listed-with-fragment 0 "$df_pass"
+
+  # An ADR is in the index and every other file in AGENTS.md, so a part
+  # named with a hyphen in place of the dot is found too.
+  df_new
+  printf '# Two\n' >"$df_root/docs/adr/0001-a-part-2.md"
+  df_row adr-unlisted 2 "'docs/adr/0001-a-part-2.md' has no link in docs/adr/README.md" \
+    "ADR number 0001 is taken twice, by '0001-a-part-2.md' and '0001-a.md'"
+  df_new
+  printf '# B\n' >"$df_root/docs/SPEC-b.md"
+  df_row spec-unlisted 1 "'docs/SPEC-b.md' has no link in AGENTS.md"
+  df_new
+  mkdir "$df_root/docs/runbooks"
+  printf '# Launch\n' >"$df_root/docs/runbooks/launch.md"
+  df_row folder-unlisted 1 "'docs/runbooks/launch.md' has no link in AGENTS.md"
+  df_link docs/runbooks/launch.md
+  df_row folder-listed 0 "docs files: 8 files of at most 32768 bytes, 2 of them parts"
+  # The files of an ADR stand in docs/adr/ itself, where its number finds
+  # them; the folder is the one finding.
+  df_new
+  mkdir "$df_root/docs/adr/0001-a"
+  printf '# Two\n' >"$df_root/docs/adr/0001-a/part-2.md"
+  df_row adr-folder 1 "'docs/adr/0001-a' is a folder"
+  # One finding for a number, however many ADRs carry it.
+  df_new
+  printf '# ADR-0001\n' | tee "$df_root/docs/adr/0001-b.md" >"$df_root/docs/adr/0001-c.md"
+  printf '| [0001](0001-b.md) | B |\n| [0001](0001-c.md) | C |\n' >>"$df_root/docs/adr/README.md"
+  df_row adr-number-twice 1 "ADR number 0001 is taken twice, by '0001-a.md' and '0001-b.md'"
+  # The number ends at the hyphen, as in the readers' 0001-*.md.
+  df_new
+  printf '# B\n' >"$df_root/docs/adr/00012-b.md"
+  printf '| [00012](00012-b.md) | B |\n' >>"$df_root/docs/adr/README.md"
+  df_row adr-number-longer 0 "docs files: 8 files of at most 32768 bytes, 2 of them parts"
+
+  # Every finding is printed, not only the first one.
+  df_new
+  df_pad docs/SPEC.a.md 32769
+  printf '# Two\n' >"$df_root/docs/adr/0001-a.part-2.md"
+  df_row two-findings 2 "'docs/SPEC.a.md' has 32769 bytes, over the limit of 32768" \
+    "'docs/adr/0001-a.part-2.md' has no link in docs/adr/0001-a.md"
+
+  # The step of check_main runs both checks, whatever the first one finds.
+  # df_step <case> <exit> <text>...: the tree in $df_root, valid for
+  # instructions_check too before the case edits it.
+  df_step_new() {
+    df_new
+    # shellcheck disable=SC2016 # the backticks are Markdown
+    printf '\nAgents: `docs/agents/a.md`.\n' >>"$df_root/AGENTS.md"
+    printf '@AGENTS.md\n' >"$df_root/CLAUDE.md"
+  }
+  df_step() {
+    local row="$1" want_rc="$2" want
+    shift 2
+    df_out="$(CHECK_ROOT="$df_root" step_instructions 2>&1)"
+    df_rc=$?
+    want="$(printf '%s\n' "$@")"
+    if [[ $df_rc -eq $want_rc && "$df_out" == "$want" ]]; then
+      echo "ok   docs-files/$row (exit $df_rc as expected, both checks ran)"
+      n_passed=$((n_passed + 1))
+    else
+      echo "FAIL docs-files/$row: exit $df_rc, expected $want_rc and the output '$want'; output:"
+      # shellcheck disable=SC2001 # every line gets the prefix
+      sed 's/^/     | /' <<<"$df_out"
+      n_failed=$((n_failed + 1))
+    fi
+  }
+  local df_step_pass
+  df_step_new
+  df_step_pass="instruction files: AGENTS.md $(wc -c <"$df_root/AGENTS.md") of 16384 bytes, 1 files in docs/agents/"
+  df_step step-pass 0 "$df_step_pass" "$df_pass"
+  df_step_new
+  printf '# B\n' >"$df_root/docs/SPEC-b.md"
+  df_step step-docs-fail 1 "$df_step_pass" \
+    "FAIL: docs files: 'docs/SPEC-b.md' has no link in AGENTS.md, so no agent finds it (ADR-0012)"
+  df_step_new
+  rm "$df_root/CLAUDE.md"
+  df_step step-instructions-fail 1 \
+    "FAIL: instruction files: CLAUDE.md is missing or not a regular file (ADR-0002 part 9)" "$df_pass"
+  rm -rf "$df_tmp"
 }
 
 selftest_main() {
@@ -12694,6 +13155,10 @@ PY
     instructions_rows
   fi
 
+  if selftest_wants docs-files; then
+    docs_files_rows
+  fi
+
   if selftest_wants fetch; then
     fetch_rows
   fi
@@ -13530,12 +13995,54 @@ PY
     # search-oracle/tables (M4 PR 4): the oracle's own tables against
     # sitecheck's and the script's, member by member (search_oracle_tables).
     search_oracle_tables "$SELFTEST_ROOT/tools/sitecheck.py" \
-      "$SELFTEST_ROOT/assets/js/search.js" "$SELFTEST_ROOT/docs/adr/0005-search.md" >"$out" 2>&1
+      "$SELFTEST_ROOT/assets/js/search.js" "$SELFTEST_ROOT/docs/adr" >"$out" 2>&1
     sed -n '/^ok   \|^FAIL /p' "$out"
     n_passed=$((n_passed + $(grep -c '^ok   ' "$out")))
     n_failed=$((n_failed + $(grep -c '^FAIL ' "$out")))
     if ! grep -qE '^(ok   |FAIL )search-oracle/tables' "$out"; then
       echo "FAIL search-oracle/tables: the runner did not finish; output:"
+      sed 's/^/     | /' "$out"
+      n_failed=$((n_failed + 1))
+    fi
+    # search-oracle/second-rows/<form> (Replikanti/interviewscam#100): one
+    # more file of the ADR with a row for each constant, in words the number
+    # patterns do not read, and with each start of a row that Markdown
+    # allows. Each is one finding, and there is no other. The file is no
+    # Numbers file, so a reader that takes only those misses its rows.
+    local so_name so_form so_want so_dir="$SELFTEST_TMP_DIR/search-oracle-adr"
+    mkdir "$so_dir"
+    cp "$SELFTEST_ROOT"/docs/adr/0005-*.md "$so_dir/"
+    for so_form in 'plain=| ' 'no-space=|' 'indented=   | '; do
+      so_want=""
+      for so_name in SEARCH_FETCH_BUDGET SEARCH_PARTIAL_MIN SEARCH_PARTIAL_CAP SEARCH_VIEWPORT \
+          SEARCH_PARK_X SEARCH_PARK_Y; do
+        # shellcheck disable=SC2016 # the backticks are Markdown
+        printf '%s`%s`: 1,000 results | second | none |\n' "${so_form#*=}" "$so_name"
+        so_want+="FAIL search-oracle/tables: $so_name: 2 Numbers rows of ADR-0005 name it, expected 1"$'\n'
+      done >"$so_dir/0005-search.x.md"
+      search_oracle_tables "$SELFTEST_ROOT/tools/sitecheck.py" "$SELFTEST_ROOT/assets/js/search.js" \
+        "$so_dir" >"$out" 2>&1
+      if [[ "$(<"$out")"$'\n' == "$so_want" ]]; then
+        echo "ok   search-oracle/second-rows/${so_form%%=*} (failed as expected: a second row for each of the 6 constants)"
+        n_passed=$((n_passed + 1))
+      else
+        echo "FAIL search-oracle/second-rows/${so_form%%=*}: expected one finding for each of the 6 constants; output:"
+        sed 's/^/     | /' "$out"
+        n_failed=$((n_failed + 1))
+      fi
+    done
+    # search-oracle/no-row: the viewport's numbers still stand in the ADR,
+    # but no row names the constant. One finding, and there is no other.
+    rm "$so_dir/0005-search.x.md"
+    # shellcheck disable=SC2016 # the backticks are Markdown
+    sed -i 's/^| `SEARCH_VIEWPORT`/| The viewport/' "$so_dir"/*.md
+    search_oracle_tables "$SELFTEST_ROOT/tools/sitecheck.py" "$SELFTEST_ROOT/assets/js/search.js" \
+      "$so_dir" >"$out" 2>&1
+    if [[ "$(<"$out")" == "FAIL search-oracle/tables: SEARCH_VIEWPORT: 0 Numbers rows of ADR-0005 name it, expected 1" ]]; then
+      echo "ok   search-oracle/no-row (failed as expected: no row names SEARCH_VIEWPORT)"
+      n_passed=$((n_passed + 1))
+    else
+      echo "FAIL search-oracle/no-row: expected one finding for SEARCH_VIEWPORT; output:"
       sed 's/^/     | /' "$out"
       n_failed=$((n_failed + 1))
     fi
@@ -13843,6 +14350,7 @@ PY
       n_failed=$((n_failed + 1))
     fi
     reflow_isolation_case_pin_rows
+    reflow_adr_rows
   fi
 
   if selftest_wants selftest-only; then

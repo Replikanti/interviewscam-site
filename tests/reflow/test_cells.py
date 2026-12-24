@@ -154,8 +154,9 @@ class Summary(unittest.TestCase):
 
 class Constants(unittest.TestCase):
     def test_constants_match_adr(self):
-        adr = (ROOT / "docs" / "adr" / "0003-browser-checks.md").read_text(encoding="utf-8")
-        cells = [line.split("|")[1] for line in adr.splitlines() if line.startswith("| ")]
+        adr = "\n".join(p.read_text(encoding="utf-8")
+                        for p in sorted((ROOT / "docs" / "adr").glob("0003-*.md")))
+        cells = [line.split("|")[1] for line in adr.splitlines() if line.lstrip().startswith("|")]
         for name, text in (("REFLOW_REVEAL_CELLS", "320, 341 and 385"),
                            ("REFLOW_ROOT_FONT_PX", str(sitecheck.REFLOW_ROOT_FONT_PX))):
             with self.subTest(name=name):
