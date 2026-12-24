@@ -683,35 +683,61 @@ instructions_check() {
 # within INSTRUCTIONS_DOC_MAX bytes, whatever its name. A file with a dot
 # before its suffix is a part: the file named up to the first dot, next to
 # it, links to it. A link from an entry or a part to a file of the same
-# document leads to a file. An ADR is linked from docs/adr/README.md, a file
-# directly in docs/ from AGENTS.md; the names in docs/agents/ are held by
-# instructions_check. A link in a code span does not count
-# (instructions_unquoted). Prints one FAIL line per finding, or the counts.
-# Only the self-test calls it until the long documents are split
+# document leads to a file. An ADR is linked from docs/adr/README.md, every
+# other file from AGENTS.md, except in docs/licenses/ and in docs/agents/,
+# whose names instructions_check holds. docs/adr/ has no folders, and no two
+# ADRs share a number, because tests read an ADR by it. Links are read by
+# docs_links. Prints one FAIL line per finding, or the counts. Only the
+# self-test calls it until the long documents are split
 # (Replikanti/interviewscam#100).
 docs_check() {
-  local root="$1" rc=0 n_parts=0 rel name dir stem size by link targets
+  local root="$1" rc=0 n_parts=0 rel name dir stem size by link targets number
   local -a files
+  local -A adr_first=() adr_twice=()
   docs_fail() {
     echo "FAIL: docs files: $1 (ADR-0012)" >&2
     rc=1
   }
-  # docs_links <file>: the targets of its links, one a line, without their
-  # fragments. A symlink or a missing file has none.
+  # docs_links <file>: the files its links name, as paths from the root, one
+  # a line: the targets of inline links and of reference definitions, in
+  # angle brackets or not, without title and fragment. A link in a code span
+  # does not count (instructions_unquoted), nor does a URL, an absolute path
+  # or one that leaves the root. A symlink or a missing file has none.
   docs_links() {
     [[ -f "$root/$1" && ! -L "$root/$1" ]] || return 0
-    instructions_unquoted "$root/$1" | LC_ALL=C grep -aoE '\]\([^()[:space:]]+\)' \
-      | sed -E 's/^\]\(//; s/\)$//; s/#.*$//'
+    instructions_unquoted "$root/$1" \
+      | LC_ALL=C grep -aoE '(\]\(|^ {0,3}\[[^]]+\]:)[[:space:]]*(<[^<>]*>|[^()<>[:space:]]+([[:space:])]|$))' \
+      | sed -E 's/^(\]\(|[^]]*\]:)[[:space:]]*//; s/^<(.*)>$/\1/; s/[[:space:])]$//; s/#.*$//' \
+      | LC_ALL=C awk -v dir="$(dirname "$1")" '
+          /^\// || /^[A-Za-z][A-Za-z0-9+.-]*:/ { next }
+          {
+            n = split(dir "/" $0, seg, "/")
+            depth = 0
+            for (i = 1; i <= n; i++) {
+              if (seg[i] == "" || seg[i] == ".") continue
+              if (seg[i] != "..") out[++depth] = seg[i]
+              else if (--depth < 0) next
+            }
+            path = ""
+            for (i = 1; i <= depth; i++) path = path (i > 1 ? "/" : "") out[i]
+            print path
+          }'
   }
   if [[ -L "$root/docs" || ! -d "$root/docs" ]]; then
     docs_fail "docs/ is missing or not a directory"
     return 1
   fi
-  mapfile -d '' -t files < <(set -o pipefail; find "$root/docs" -mindepth 1 ! -type d -printf 'docs/%P\0' | LC_ALL=C sort -z)
+  # Every file, and the folders of docs/adr/, which has none.
+  mapfile -d '' -t files < <(set -o pipefail; cd "$root" \
+    && find docs -mindepth 1 \( ! -type d -o -path 'docs/adr/*' \) -print0 | LC_ALL=C sort -z)
   wait $! || docs_fail "docs/ cannot be read"
   [[ ${#files[@]} -gt 0 ]] || docs_fail "docs/ is empty"
   for rel in "${files[@]}"; do
     name="${rel##*/}" dir="${rel%/*}"
+    if [[ -d "$root/$rel" && ! -L "$root/$rel" ]]; then
+      docs_fail "${rel@Q} is a folder; the files of an ADR stand in docs/adr/ itself"
+      continue
+    fi
     if [[ -L "$root/$rel" || ! -f "$root/$rel" ]]; then
       docs_fail "${rel@Q} is not a regular file"
       continue
@@ -723,26 +749,37 @@ docs_check() {
     if [[ ! "$size" -le $INSTRUCTIONS_DOC_MAX ]]; then
       docs_fail "${rel@Q} has $size bytes, over the limit of $INSTRUCTIONS_DOC_MAX; move text into a new part"
     fi
-    [[ "$dir" == docs/agents ]] && continue
-    # by: the file that has to link to this one, and link: as what.
-    stem="${name%%.*}" by="" link="$name"
+    case "$dir/" in
+      docs/agents/* | docs/licenses/* | docs/adr/?*) continue ;;
+    esac
+    # by: the file that has to link to this one; the ADR index needs none.
+    stem="${name%%.*}" by=AGENTS.md
     if [[ "${name%.*}" == *.* ]]; then
       by="$dir/$stem.md" n_parts=$((n_parts + 1))
-    elif [[ "$dir" == docs/adr && "$name" != README.md ]]; then
+    elif [[ "$rel" == docs/adr/README.md ]]; then
+      by=""
+    elif [[ "$dir" == docs/adr ]]; then
       by=docs/adr/README.md
-    elif [[ "$dir" == docs ]]; then
-      by=AGENTS.md link="docs/$name"
+      if [[ "$name" =~ ^([0-9]{4})- ]]; then
+        number="${BASH_REMATCH[1]}"
+        if [[ -z "${adr_first[$number]:-}" ]]; then
+          adr_first[$number]="$name"
+        elif [[ -z "${adr_twice[$number]:-}" ]]; then
+          adr_twice[$number]=1
+          docs_fail "ADR number $number is taken twice, by ${adr_first[$number]@Q} and ${name@Q}"
+        fi
+      fi
     fi
     # No link holds a line break, and grep would read such a name as two.
-    if [[ -n "$by" ]] && { [[ "$link" == *$'\n'* ]] \
-        || ! grep -qxF -- "$link" <<<"$(docs_links "$by")"; }; then
+    if [[ -n "$by" ]] && { [[ "$rel" == *$'\n'* ]] \
+        || ! grep -qxF -- "$rel" <<<"$(docs_links "$by")"; }; then
       docs_fail "${rel@Q} has no link in $by, so no agent finds it"
     fi
     # Every file of its own document it links to is there.
     targets="$(docs_links "$rel" | LC_ALL=C sort -u)"
     while IFS= read -r link; do
-      [[ "$link" == "$stem."* ]] || continue
-      [[ -f "$root/$dir/$link" ]] || docs_fail "${rel@Q} links to ${link@Q}, which does not exist"
+      [[ "$link" == "$dir/$stem."* ]] || continue
+      [[ -f "$root/$link" ]] || docs_fail "${rel@Q} links to ${link@Q}, which does not exist"
     done <<<"$targets"
   done
   [[ $rc -eq 0 ]] && echo "docs files: ${#files[@]} files of at most $INSTRUCTIONS_DOC_MAX bytes, $n_parts of them parts"

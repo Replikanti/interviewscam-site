@@ -42,7 +42,8 @@ The `fetch/<row>` self-test lines prove it offline:
 - `retry-schedule` (the real curl against a loopback server answering 504, 404, an empty reply, 504
   and 200: 5 requests, every gap at least 2.5 s),
 - `retry-after-bound` (a 503 with `Retry-After: 3600`: one request, done within 10 s, no file)
-- and `retry-values` (`FETCH_RETRY_ARGS` equals the ADR-0002 Numbers row "Download retry options").
+- and `retry-values` (`FETCH_RETRY_ARGS` equals the ADR-0002 Numbers row "Download retry options";
+  `retry-values-second-row/<form>`: a second row that names the options fails).
 
 ## What runs only in CI
 

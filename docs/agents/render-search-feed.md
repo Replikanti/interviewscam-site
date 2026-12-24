@@ -292,7 +292,8 @@ PASS rows of the real script and of a feed entry `/a-z/` does not show (handed o
 
 `search-oracle/tables` (local and CI) proves the oracle's tables equal to sitecheck's and to
 `search.js`'s, member by member, and (fix round 1) `SEARCH_FETCH_BUDGET`, `SEARCH_GZIP_LEVEL`,
-`SEARCH_PARTIAL_MIN`, `SEARCH_PARTIAL_CAP` and `SEARCH_VIEWPORT` equal to the numbers of ADR-0005;
+`SEARCH_PARTIAL_MIN`, `SEARCH_PARTIAL_CAP` and `SEARCH_VIEWPORT` equal to the numbers of ADR-0005, and
+one row for each constant in all its files (`search-oracle/second-rows`: a second one fails);
 
 ## Self-test: `feed-fields` and `render-search`
 

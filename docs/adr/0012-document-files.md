@@ -32,7 +32,7 @@ The entry lists its parts as Markdown links and under each of them the headings,
 
 **Why:** a citation, a link and the records repo's URL still open the right file, and the entry leads from there to the text in one step. A row's title without its value stays true when the number is derived again.
 **Rejected:**
-- *A folder per ADR*: the 73 relative links inside the documents would break, and the entry could not stay where it is.
+- *A folder per ADR*: the 33 relative links inside the ADRs would break, the entry could not stay where it is, and a test that reads `docs/adr/NNNN-*.md` (part 5) would not see the parts.
 - *A new ADR number for each part*: 2,672 lines cite the old ones, and a part is not a decision of its own.
 - *A table as the list*: the tests of part 5 count the table rows that name a constant, so the list would be a second row.
 - *Front matter in the parts* that names the entry: guard rule PT2a refuses it in a tracked file.
@@ -46,21 +46,26 @@ The entry lists its parts as Markdown links and under each of them the headings,
 - something under it is neither a directory nor a regular file, cannot be read, or has more than `INSTRUCTIONS_DOC_MAX` bytes;
 - a file with a dot before its suffix is not linked from its entry, the file named up to the first dot in the same folder;
 - an entry or a part links to a file of its own document that does not exist;
-- an ADR is not linked from `docs/adr/README.md`, or a file directly in `docs/` is not linked from `AGENTS.md`.
+- an ADR is not linked from `docs/adr/README.md`, or any other file is not linked from `AGENTS.md`, whatever its folder;
+- there is a folder in `docs/adr/`;
+- two ADRs have the same number, one finding for each such number.
 
-A link is an inline Markdown link whose target is the plain name (`docs/<name>` in `AGENTS.md`), with or without a fragment. One inside a code span does not count, which `instructions_unquoted` decides as for `AGENTS.md`. The names in `docs/agents/` are held by `instructions_check`. The self-test suite `docs-files` proves the function, one row per case.
+Two folders are exempt from the links. The names in `docs/agents/` are held by `instructions_check`, and one defect should not be reported twice. `docs/licenses/` holds licence texts, which are there because the licence asks for it, and no agent has to read them. The sizes hold in both.
 
-**Why:** a part that is named nowhere reaches no agent. That is the defect the size limit is there to prevent, and ADR-0002 part 9 met it already. The last rule catches a part that somebody names with a hyphen in place of the dot, which would otherwise look like an ADR or a document of its own. The function is separate from `instructions_check`, so that the rows and the messages of the suite `instructions` stay as they are and each finding names the ADR it comes from.
+A link is an inline Markdown link or a reference definition (`[label]: target`), in angle brackets or not, with or without a title and a fragment. Its target is resolved from the folder of its file, so `x.md`, `./x.md` and `../adr/x.md` are the same link. A URL, an absolute path and a path that leaves the repo are none. One inside a code span does not count, which `instructions_unquoted` decides as for `AGENTS.md`. The self-test suite `docs-files` proves the function, one row per case.
+
+**Why:** a part that is named nowhere reaches no agent. That is the defect the size limit is there to prevent, and ADR-0002 part 9 met it already. The rule for the ADR index and `AGENTS.md` catches a part that somebody names with a hyphen in place of the dot, which would otherwise look like an ADR or a document of its own, and a part in a folder of its own. A folder in `docs/adr/` and a number used twice are refused because of part 5: a test that reads an ADR by its number would miss the files in the folder, and would read two ADRs as one. The function is separate from `instructions_check`, so that the rows and the messages of the suite `instructions` stay as they are and each finding names the ADR it comes from.
 **What it holds:** drift by a session that means well, as in ADR-0002 part 9. A hostile edit is what the review is for.
 **Weak points:**
 - The check compares file names. Whether the list describes a part correctly, and whether it names a new amendment or row, is for the review. A title that is missing costs a reader one `grep`; a file that is missing would never be found, so only that one fails.
-- A link in a fenced block counts, because `instructions_unquoted` reads a fence like any other text. Only a document that hides its own list on purpose would use that.
+- A link in a fenced block counts, because `instructions_unquoted` reads a fence like any other text. Only a document that hides its own list on purpose would use that. A reference definition counts also when no text uses its label.
+- A link in another form is not read: an HTML `<a>`, a target with `%20`, a backslash escape or a parenthesis outside angle brackets, or one that starts on the next line. Reading them needs a Markdown parser, and no document uses them for a file of its own. A part that is listed only in such a form fails as not linked. A missing file that is named in such a form is not reported.
 
 **Rejected:**
 - *Sizes without the lists*: see Why.
 - *A rule in `sitecheck guard`*: the guard protects what builds into the site, and this is repository hygiene. It would have to stop at roots without these files and need its own allowlists, for no stronger result.
 - *A Python file or a `sitecheck` subcommand*: `check.sh` already has the constant and the reader of code spans, and the rest is what `find`, `wc` and `grep` do.
-- *Rust*: about 80 lines would bring a toolchain, a crate and a build step into a repo that has none.
+- *Rust*: about 100 lines would bring a toolchain, a crate and a build step into a repo that has none.
 
 ### 4. Where new text goes
 
@@ -74,9 +79,9 @@ A link is an inline Markdown link whose target is the plain name (`docs/<name>` 
 
 ### 5. A test reads an ADR by its number, all files
 
-A test that compares a constant with an ADR reads every file `docs/adr/NNNN-*.md` as one text and requires exactly one match. This holds for the six tests under `tests/reflow/` that read ADR-0003 or ADR-0007, for `search-oracle/tables` (ADR-0005) and for `fetch/retry-values` (ADR-0002).
+A test that compares a constant with an ADR reads every file `docs/adr/NNNN-*.md` as one text. It requires exactly one table row whose first cell names the constant ("Download retry options" for `FETCH_RETRY_ARGS`), whatever value or wording the row has, and compares the value in it. `SEARCH_GZIP_LEVEL` has no row of its own; its value is read from the one sentence that gives it, which must stand there once. This holds for the six tests under `tests/reflow/` that read ADR-0003 or ADR-0007, for `search-oracle/tables` (ADR-0005) and for `fetch/retry-values` (ADR-0002).
 
-**Why:** a test that is pointed at one part guards only that part. A second row for the same constant in another part would be a second truth nobody compares. The files are taken by their number and not from the entry's list, so a file nobody listed is counted too. **Rejected:** taking the first match, as `search-oracle` did: with several files it does not say that there is another.
+**Why:** a test that is pointed at one part guards only that part. A second row for the same constant in another part would be a second truth nobody compares. The files are taken by their number and not from the entry's list, so a file nobody listed is counted too. **Rejected:** taking the first match, as `search-oracle` did: with several files it does not say that there is another. Counting only the text that carries the value ("`SEARCH_PARTIAL_CAP` 5 entries"): a second row in other words is not counted.
 
 ### 6. The split is made by a script that stays out of `main`
 
@@ -97,6 +102,6 @@ The documents are split by a script that cuts at listed headings, amendments and
 - A PR that amends the SPEC or an ADR also edits the entry's list, and now and then it opens a file. The check fails when it forgets the file, the review when it forgets the line.
 - A reader opens the entry and then one part, two reads in place of one that was cut.
 - A constant's row may stand only once in all files of an ADR, also in an example.
-- The number of an ADR alone names its files, so no file in `docs/adr/` may carry the number of another ADR.
+- The number of an ADR alone names its files, so no file in `docs/adr/` may carry the number of another ADR. The check holds it (part 3).
 - Every new kind of file under `docs/` is held from its first commit.
 - `AGENTS.md`, `docs/adr/README.md` and `docs/agents/` describe the layout and the check from the PR that splits the documents.
