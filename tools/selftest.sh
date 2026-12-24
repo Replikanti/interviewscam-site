@@ -5819,6 +5819,44 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     bad = repr(exc)
 row("name-r5-invisible-end", not bad, f"not read at R0 (name, with it and without): {bad!r}")
+# A name with an invisible is also searched without it past R0
+# (word_variants, Replikanti/interviewscam#98). name-r5-invisible: the reading
+# of R5 and those of name_pattern, which never sees the invisible, per name
+# and text: a selector at each place of a two-character word, before a next
+# word also in the text, then a name that a stroke reading, a drawn one or
+# only V3 finds, a name that only its form as written finds, and a filler,
+# which stays in the name. The last pair is the name's wide case: U+4E00 at
+# its end reads as a space, with a selector after it and without one.
+# name-r5-invisible-classes: every invisible but the four fillers leaves the
+# name with the form it has without it.
+try:
+    VS, RTL = "\U000e0100", "Placeh\u05d5\u05e1der x"
+    cases = [(f"例{VS}示 Page", "例示 P\u0430ge", 1, [1, 2, 3]),
+             (f"例示{VS} Page", "例示 P\u0430ge", 1, [1, 2, 3]),
+             (f"Page 例示{VS}", "P\u0430ge 例示", 1, [1, 2, 3]),
+             (f"Page 健一{VS}", "P\u0430ge 健一 x", 1, [1, 2, 3]),
+             (f"Page 健一{VS}", f"P\u0430ge 健一{VS} x", 1, [1, 2, 3]),
+             (f"例{VS}示 Ivan", "例示 lvan x", 3, [3]),
+             ("Ri\ufe0fley Placeholder", f"Riley {RTL}", 4, [4, 5, 6]),
+             ("Ri\ufe0fley Placeholder", f"R|ley {RTL}", 6, [6]),
+             ("Avery 1\u200b0", "Avery Lo x", 1, []),
+             ("Riley\u3164Example", "RileyEx\u0430mple x", None, [1, 2, 3]),
+             (f"Page 健一{VS}", "P\u0430ge 健 x", 1, [1, 2, 3]),
+             ("Page 健一", "P\u0430ge 健 x", 1, [1, 2, 3])]
+    bad = [(ascii(n), ascii(t), got) for n, t, *want in cases
+           for got in ([r5(n, t), hits(n, t)],) if got != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    cases, bad = [], repr(exc)
+row("name-r5-invisible", bad == [], f"{len(cases)} cases, wrong (name, text, [R5, name_pattern]): {bad!r}")
+try:
+    plain = sc.word_variants("Riley Example", 1, True)
+    held = {cp: plain <= sc.word_variants(f"Ri{chr(cp)}ley Example", 1, True) for cp in sc.INVISIBLE}
+    bad = [f"U+{cp:04X}" for cp in held if held[cp] == (cp in FILLERS)]
+    got = (len(bad), bad[:5], sum(held.values()))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-r5-invisible-classes", isinstance(got, tuple) and got[0] == 0 and got[2] > 0,
+    f"got (members wrong, the first of them, invisibles left out of the name) {got!r}")
 # The names of the pass- rows of records-persona that have a space, each in
 # plain text (R0) and with each filler for its spaces (R1).
 try:
