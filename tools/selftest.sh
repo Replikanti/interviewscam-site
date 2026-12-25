@@ -3393,6 +3393,11 @@ PY
 # at the place the row names (the content box and colours from <repo root>'s
 # data/preview.toml and data/tokens.toml) and need a finding, or none for the
 # PASS row; bar-colour changes one channel of one bar pixel by one.
+# The hidden-* rows (Replikanti/interviewscam#103) hold what render rule 9
+# reads of an image: nothing but the path of a file that is a card
+# (png_problems) with one whole zlib stream of exactly its pixels, and every
+# byte of any other file. One cmd_render run reads one file per row, in a copy
+# of render/pass-hidden-persona whose hidden persona also has the alias "Q Zx".
 # -B: no tools/__pycache__.
 preview_png_runner() {
   python3 -I -B - "$1" "$2" <<'PY'
@@ -3777,6 +3782,123 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             ok = run.returncode == 1 and want in out
         report(name, ok, f"exit {run.returncode}: " + " | ".join(out.strip().splitlines()[-3:]))
+
+# What rule 9 reads of an image (Replikanti/interviewscam#103). A card here
+# holds chosen bytes in its pixels in about 2.3 KB: one stored deflate block
+# with the text, then the remaining pixels, all zero, compressed. The rows
+# without a finding hold the alias in the pixels and are the false finding of
+# #103; each first checks that the name's pattern does match the file read as
+# text, so it cannot turn into a row that tests nothing. Every other row holds
+# the persona's name in a file that is not wholly pixels, and needs the
+# finding. The blank after the name matters: the next byte may be a letter.
+import argparse  # noqa: E402
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+PIXEL_NAME = b"\0 Q. Zx "
+NAME = b"\0 Morgan Placeholder "
+RGB_BYTES = height * (width * 3 + 1)
+
+
+def adler(raw):
+    return struct.pack(">I", zlib.adler32(raw))
+
+
+def stream(text, size=RGB_BYTES, check=adler):
+    """A zlib stream of size bytes: text, then zeros."""
+    raw = text + bytes(size - len(text))
+    rest = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return (b"\x78\x01" + b"\x00" + struct.pack("<HH", len(text), len(text) ^ 0xFFFF) + text
+            + rest.compress(raw[len(text):]) + rest.flush() + check(raw))
+
+
+def image(*idats, wide=width, depth=8, colour=2, methods=(0, 0, 0), before=b"", after=b"",
+          end=chunk(b"IEND", b"")):
+    ihdr = struct.pack(">IIBBBBB", wide, height, depth, colour, *methods)
+    return (sc.PNG_SIGNATURE + chunk(b"IHDR", ihdr) + before
+            + b"".join(chunk(b"IDAT", body) for body in idats) + after + end)
+
+
+def flip_crc(data, kind):
+    """data with the last CRC byte of its first chunk of that type changed."""
+    at = data.index(kind) - 4
+    last = at + 11 + struct.unpack_from(">I", data, at)[0]
+    return data[:last] + bytes([data[last] ^ 1]) + data[last + 1:]
+
+
+empty, named, split = stream(b"\0"), stream(NAME), stream(PIXEL_NAME)
+images = {
+    "hidden-pixels": image(split),
+    "hidden-pixels-rgba": image(stream(PIXEL_NAME, height * (width * 4 + 1)), colour=6),
+    # The stored text starts at byte 7 of the stream, so it opens the second
+    # chunk; a split inside the name would hide it from the text.
+    "hidden-pixels-two-idat": image(split[:7], split[7:]),
+    "hidden-chunk-tEXt": image(empty, before=chunk(b"tEXt", b"Comment" + NAME)),
+    "hidden-chunk-iTXt": image(empty, before=chunk(b"iTXt", b"Comment\0\0\0\0" + NAME)),
+    "hidden-chunk-eXIf": image(empty, before=chunk(b"eXIf", b"MM\0*" + NAME)),
+    "hidden-chunk-teSt": image(empty, before=chunk(b"teSt", NAME)),
+    "hidden-chunk-after-idat": image(empty, after=chunk(b"tEXt", b"Comment" + NAME)),
+    "hidden-after-iend": image(empty) + NAME,
+    "hidden-iend-body": image(empty, end=chunk(b"IEND", NAME)),
+    "hidden-wrong-crc": flip_crc(image(named), b"IDAT"),
+    "hidden-truncated": image(named, end=b""),
+    "hidden-after-stream": image(empty + NAME),
+    "hidden-no-stream": image(NAME),
+    "hidden-one-byte-short": image(stream(NAME, RGB_BYTES - 1)),
+    "hidden-one-byte-long": image(stream(NAME, RGB_BYTES + 1)),
+    "hidden-no-adler": image(stream(NAME, check=lambda raw: b"")),
+    "hidden-wrong-adler": image(stream(NAME, check=lambda raw: adler(raw + b"x"))),
+    "hidden-other-size": image(stream(NAME, height * ((width - 1) * 3 + 1)), wide=width - 1),
+    "hidden-other-depth": image(named, depth=16),
+    "hidden-compression-method": image(named, methods=(1, 0, 0)),
+    "hidden-filter-method": image(named, methods=(0, 1, 0)),
+    "hidden-interlace": image(named, methods=(0, 0, 1)),
+    "hidden-not-png": b"GIF89a" + NAME,
+}
+clean = {"hidden-pixels", "hidden-pixels-rgba", "hidden-pixels-two-idat"}
+files = {name: f"{name}.png" for name in images} | {"hidden-path": "morgan_placeholder.png"}
+images["hidden-path"] = image(empty)
+with tempfile.TemporaryDirectory() as tmp:
+    tree = Path(tmp) / "tree"
+    shutil.copytree(root / "tests/fixtures/render/pass-hidden-persona", tree)
+    record = tree / "content/reports/persona-2.md"
+    front = record.read_text(encoding="utf-8").replace(
+        'name_type = "persona"\n', 'name_type = "persona"\naliases = ["Q Zx"]\n')
+    record.write_text(front, encoding="utf-8")
+    for name, body in images.items():
+        (tree / "public" / files[name]).write_bytes(body)
+    buffer, raised = io.StringIO(), ""
+    with contextlib.redirect_stdout(buffer):
+        try:
+            sc.cmd_render(argparse.Namespace(
+                records=str(tree), schemas=str(root / "schema"), fixtures=None, no_feed=True,
+                no_search=True, no_report_pins=True, no_intake=True,
+                public=str(tree / "public")))
+        except Exception as exc:  # noqa: BLE001 (any error fails every row)
+            raised = f"; cmd_render raised {exc!r}"
+found = [line for line in buffer.getvalue().splitlines() if line.startswith("FAIL: ")]
+others = [line for line in found
+          if not any(line.startswith(f"FAIL: public/{file}: ") for file in files.values())]
+report("hidden-render", "render checked: 3 records" in buffer.getvalue() and not others
+       and 'aliases = ["Q Zx"]' in front, f"{len(images)} images in one run, "
+       f"{len(others)} finding(s) elsewhere" + (f": {others[0]}" if others else "") + raised)
+for name, body in images.items():
+    mine = [line for line in found if line.startswith(f"FAIL: public/{files[name]}: ")]
+    detail = f"{len(mine)} finding(s)" + (f": {mine[0]}" if mine else "") + raised
+    if name in clean:
+        seen = sc.name_pattern("Q Zx", 0).search(sc.fold_words(body.decode("utf-8", "replace")))
+        report(name, not mine and not raised and seen is not None, detail
+               + ("" if seen else "; the bytes do not hold the name's pattern"))
+    else:
+        report(name, len(mine) == 1 and "rule 9: the params.name of " in mine[0], detail)
+# The cards Hugo writes are read by their path alone too, both committed ones.
+for card_file in (persona_png, campaign_png):
+    texts = sc.file_texts(card_file, (case / card_file).read_bytes(), None)
+    if texts != sc.percent_decodings(card_file):
+        report("hidden-built-cards", False, f"{card_file} is read as text")
+        break
+else:
+    report("hidden-built-cards", True, "2 cards, the path alone is read")
 print(f"preview-png: {n_ok} passed, {n_fail} failed")
 PY
 }
