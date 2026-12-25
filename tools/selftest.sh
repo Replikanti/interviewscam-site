@@ -5005,6 +5005,7 @@ import itertools
 import json
 import os
 import re
+import signal
 import statistics
 import sys
 import tempfile
@@ -5473,8 +5474,10 @@ row("name-token-marks", got == (STORED, STORED, list(R), STORED, STORED, STORED,
 # through a mark is no occurrence (possessive, so "कमल" does not back off
 # the vowel sign of a longer word), the end of the text or a space is
 # one, a mark between two tokens still separates them under R0, an
-# initial with a mark needs its period, and a mark outside the BMP of
-# another script after a name is not taken into the match (fix round 1:
+# initial with a mark needs its period where the name writes one and is a
+# word like any other where it does not (Replikanti/interviewscam#102),
+# and a mark outside the BMP of another script after a name is not taken
+# into the match (fix round 1:
 # U+1D167 is a musical mark, so R0 reads the label at it and fails
 # closed, as on the base), while the name is still found. Fix round 1
 # (QA survivors): the run takes every mark, not one (two marks, then a
@@ -5484,14 +5487,14 @@ row("name-token-marks", got == (STORED, STORED, list(R), STORED, STORED, STORED,
 try:
     got = (hits("ใจดี", "ใจดีx"), hits("ใจดี", "ใจดี x"), hits("ใจดี", "ใจดี"),
            hits("कमल", "कमलाजी"), hits("कमल", "कमला"), hits("สมชาย ใจดี", "สมชายีใจดี"),
-           hits("ক্ রায়", "ক্ রায়"), hits("ক্ রায়", "ক্. রায়"),
+           hits("ক্ রায়", "ক্ রায়"), hits("ক্ রায়", "ক্. রায়"), hits("ক্. রায়", "ক্ রায়"),
            hits("Riley", "Riley\U0001D167"), labelled("Riley", "Riley\U0001D167" + L),
            hits("कमल", "कमलांज"), hits("Agent 7", "agent 7"),
            hits("Iv\u0301an Petrov", "lvan Petrov"))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("name-token-mark-bounds", got == ([], STORED, STORED, [], STORED, [0], [], STORED, STORED,
-                                      [1, 2, 3], [], STORED, [3]), f"got {got!r}")
+row("name-token-mark-bounds", got == ([], STORED, STORED, [], STORED, [0], STORED, STORED, [],
+                                      STORED, [1, 2, 3], [], STORED, [3]), f"got {got!r}")
 # Fix round 1 (review finding 1): the end run takes only the marks that
 # attach to the last letter (end_marks): its script's (script_word, a
 # leading COMBINING skipped: U+0483 is Cyrillic; a Brahmi vowel sign
@@ -6500,6 +6503,130 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-apostrophe-cost", isinstance(got, list) and all(h == [] and s < 5 for h, s in got),
+    f"got (found, seconds) {got!r}")
+# A lone letter that the name writes without a period
+# (Replikanti/interviewscam#102, ADR-0004 part 5 amendment): it is a word like
+# any other. name-lone-word: the readings of name_pattern and the one of R5 per
+# name and text: the lone letter first, last, in the middle, every word one, the
+# whole name; other scripts, where the table reads a letter as a stroke or as no
+# letter only R0 is left; other separators, capitals and quotes; one look-alike
+# in the text; a letter with a period or an apostrophe next to one with neither;
+# and the four spellings the alias "Sean O Neil" finds. -members: each member of
+# LONE_IN_COPY keeps the period rule, and so does a letter that the table reads
+# as an ASCII character which is no letter. -none: no match in ordinary copy, in
+# a contraction or in a longer word. -period: a name that writes the period needs
+# it. -keeps: what was found before with a period, and the label after a lone
+# letter or a full stop at the end of the name. -only-where-needed: another name
+# has no such letter in its pattern. -longer-name: rule 4 as in
+# name-second-reading-longer-name. -cost: linear in the text, also for a name of
+# 20 lone letters, where a guard of two alternatives doubles the time per letter
+# (the alarm ends such a search, or the suite would hang).
+lone_word = [(n, n, STORED, 0) for n in ("김 민수", "辻 Riley", "Riley 辻", "J Example", "Riley J", "Riley J Example",
+                                         "Malcolm X", "Aung U", "司 马 光", "王 伟", "辻", "ア Riley", "א Example",
+                                         "ক্ রায়", "Riley う")]
+lone_word += [("א כהן", "א כהן", ALL, 0), ("Б Иванов", "Б Иванов", [0, 3], 0)]
+lone_word += [(n, n, [0], 0) for n in ("L Example", "Á Page", "一 Riley", "ノ Riley", "ا Example")]
+lone_word += [("김 민수", "김-민수", STORED, None), ("J Example", "j-example", STORED, None),
+              ("J Example", "J.Example", STORED, None), ("J Example", "'J Example'", STORED, 0),
+              ("J Example", "J EXAMPLE", STORED, 0), ("Riley J", "Riley J.x", STORED, 0),
+              ("辻 Riley", "辻 R\u0456ley", [1, 2, 3], 1), ("井 Riley", "井 R\u0456ley", [1, 2, 3], 1),
+              ("ガ Riley", "ガ R\u0456ley", [1, 2, 3], 1), ("J Example", "\u0408 Example", [1, 2, 3], 1),
+              ("M. J Example", "M. J Example", STORED, 0), ("M. J Example", "M J Example", [], None),
+              ("M O'Neil", f"M O{C}Neil", STORED, 1), ("Sean O Neil", "Sean O Neil", STORED, 0),
+              ("Sean O Neil", "sean-o-neil", STORED, None), ("Sean O Neil", "Sean O 'Neil", STORED, None),
+              ("Sean O Neil", "Sean O'Neil", STORED, None)]
+try:
+    got = [(n, t, found(n, f"Ask {t} about it")) for n, t, *want in lone_word
+           if found(n, f"Ask {t} about it") != tuple(want)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word", got == [], f"{len(lone_word)} cases, wrong: {got!r}")
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for n, t, want in (
+                ("A Page", "a page", []), ("A Page", "A. Page", STORED), ("I Example", "I example", []),
+                ("I Example", "i example", []), ("I Example", "I. Example", [0, 2, 3]), ("L Example", "| Example", []),
+                ("L Example", "I example", []), ("L Example", "1 example", []), ("L Example", "l example", [0]),
+                ("L Example", "L. Example", STORED), ("丨 Riley", "| Riley", []), ("丨 Riley", "丨 Riley", [0, 1, 2]),
+                ("З Иванов", "3 иванов", []), ("ノ Riley", "/ Riley", []), ("י Example", "' Example", []),
+                ("ו Example", "| Example", []), ("ا Example", "| Example", []))
+            if hits(n, f"Ask {t} x") != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-members", got == [], f"wrong {got!r}")
+lone_none = [("Riley A", ("sent Riley a list",)), ("Riley S", ("Riley's list", f"Riley{C}s list")),
+             ("T Page", ("can't page", f"can{C}t page")), ("J", ("J x",)), ("J K", ("j,k",)), ("J 7", ("j 7",)),
+             ("J Example", ("JExample",)), ("Riley J", ("Riley Jones",)), ("辻 Riley", ("辻Riley", "高辻 Riley")),
+             ("辻", ("高辻",)), ("김 민수", ("김민수",))]
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for n, texts in lone_none for t in texts if hits(n, f"Ask {t} x")]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-none", got == [], f"found {got!r}")
+lone_period = [("J. Example", "J Example", []), ("김. 민수", "김 민수", []), ("א. כהן", "א כהן", []),
+               ("Á. Page", "Á Page", []), ("A. Page", "A. Page", STORED), ("Б. Иванов", "Б. Иванов", [0, 2, 3]),
+               ("Α. Παπάς", "Α. Παπάς", STORED), ("J\uff0eExample", "J\uff0eExample", STORED),
+               ("J. J Example", "J. J Example", []), ("J. J Example", "J. J. Example", STORED)]
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for n, t, want in lone_period if hits(n, f"Ask {t} x") != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-period", got == [], f"wrong {got!r}")
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for n, t in (("J Example", "J. Example"), ("Riley S", f"Riley{C}s."),
+                                                      ("J", "J."), ("J-P Example", "J.P. Example"),
+                                                      ("Riley J Example", "Riley J. Example"))
+           if hits(n, f"Ask {t} x") != STORED]
+    got += [(n, t, labelled(n, f"Ask {t}{L}")) for n, t in (
+                ("Riley J", "Riley J."), ("Riley J", "Riley J"), ("Riley 辻", "Riley 辻"), ("Riley 辻", "Riley 辻."),
+                ("Riley J Jr.", "Riley J Jr."), ("Riley J Jr.", "Riley J Jr"), ("J O'Neil Jr.", "J O'Neil Jr."))
+            if labelled(n, f"Ask {t}{L}") != STORED]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-keeps", got == [], f"lost {got!r}")
+try:
+    got = [(n, r) for n in ("J. Example", "Б. Иванов", "א. כהן", "ו. م.Page", "Sean O'Neil", "J K", "J",
+                              "Avery Exampleton") for r in R
+           if sc.IN_CONTRACTION in sc.name_pattern(n, r).pattern]
+    got += [("no such letter", r) for r in STORED if sc.IN_CONTRACTION not in sc.name_pattern("J Example", r).pattern]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-only-where-needed", got == [], f"another pattern for {got!r}")
+try:
+    got = []
+    for n, a, texts in (("Taylor 辻", "Taylor", ("TAYLOR 辻", "Taylor-辻")), ("Taylor J", "Taylor", ("TAYLOR J",)),
+                        ("Riley J Jr.", "Riley J", ("RILEY J JR.",)),
+                        ("J O'Neil", "O'Neil", ("J O'NEIL", f"J O{C}Neil"))):
+        for t in (n, *texts):
+            out = (flagged(n, a, "", t), flagged(n, a, f"Ask {t} x", t), flagged(n, a, f"Ask {a} x", t))
+            if out != ([], ["name", "aliases[0]"], ["aliases[0]"]):
+                got.append((n, t, out))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-longer-name", got == [], f"wrong (labelled, name bare, alias bare): {got!r}")
+
+
+def too_slow(signum, frame):
+    raise TimeoutError(f"no answer in 60 s, after {got!r}")
+
+
+try:
+    got = []
+    signal.signal(signal.SIGALRM, too_slow)
+    for name, text in (("J Example", "J " * 25_000), ("J Example", "J" + " " * 50_000), ("司 马 光", "司 马 " * 12_500),
+                       ("J " * 20 + "Smith", "J. " * 17_000), ("辻 " * 20 + "Smith", "辻 " * 25_000),
+                       ("Riley S", "'S" * 25_000), ("S Page", "'S" * 25_000), ("X Smith", "X|" * 25_000)):
+        folds = [sc.name_fold(text, r) for r in R]
+        patterns = [sc.name_pattern(name, r) for r in R]
+        start = time.process_time()
+        signal.alarm(60)
+        hit = [r for r in R if folds[r] and patterns[r].search(folds[r])]
+        signal.alarm(0)
+        got.append((hit, round(time.process_time() - start, 3)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+finally:
+    signal.alarm(0)
+row("name-lone-word-cost", isinstance(got, list) and all(h == [] and s < 5 for h, s in got),
     f"got (found, seconds) {got!r}")
 # R18 lets a name that ends in a mark drawn apart stand only where R5 finds it
 # before a next word (r5_past_r0, Replikanti/interviewscam#95). The second
