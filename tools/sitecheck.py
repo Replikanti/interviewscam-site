@@ -6900,12 +6900,13 @@ def lone_word(text, reading, wordy):
     (LONE_IN_COPY), that the table reads as an ASCII character which is no
     letter ("З" as "3", "ノ" as "/") or as nothing but strokes ("ו", "װ"). A
     letter with capitals needs a word in the name as well (wordy), one of two or
-    more letters or a letter without capitals ("J 김"): "J" and "J K" are all
-    over the markup of a page."""
+    more letters or a letter without capitals ("J 김"), which is its own word
+    ("辻"): "J" and "J K" are all over the markup of a page. The capitals are
+    those of the name, not of its fold ("я" is U+1D19 past R0, which has none)."""
     if (text.isascii() and not text.isalpha()) or text in LONE_IN_COPY[reading > 0] \
             or not text.strip(STROKES):
         return False
-    return wordy or text.upper() == text.lower()
+    return wordy
 
 
 @functools.lru_cache(maxsize=4096)
