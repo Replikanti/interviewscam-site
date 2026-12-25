@@ -6559,7 +6559,7 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-lone-word-members", got == [], f"wrong {got!r}")
 lone_none = [("Riley A", ("sent Riley a list",)), ("Riley S", ("Riley's list", f"Riley{C}s list")),
              ("T Page", ("can't page", f"can{C}t page")), ("J", ("J x",)), ("J K", ("j,k",)), ("J 7", ("j 7",)), ("J ٧", ("j ٧",)),
-             ("J 23", ("j 23",)), ("S Page", ("the 1990's page", f"the 1990{C}s page")),
+             ("Я", ("я x",)), ("И Ф", ("и ф",)), ("ð", ("ð x",)), ("J 23", ("j 23",)), ("S Page", ("the 1990's page", f"the 1990{C}s page")),
              ("J Example", ("JExample",)), ("Riley J", ("Riley Jones",)), ("辻 Riley", ("辻Riley", "高辻 Riley")),
              ("辻", ("高辻",)), ("김 민수", ("김민수",))]
 try:
@@ -6620,10 +6620,11 @@ try:
                         ("Taylor I", "Taylor", ("TAYLOR I", "taylor i")), ("Taylor L", "Taylor", ("TAYLOR L",)),
                         ("Riley A Example", "Riley", ("Riley a Example",)), ("Taylor Á", "Taylor", ()),
                         ("Taylor ノ", "Taylor", ()), ("Taylor ו", "Taylor", ()), ("Taylor 丨", "Taylor", ()),
-                        ("ノ Taylor", "Taylor", ("ノ-Taylor",)), ("י Taylor", "Taylor", ()), ("く Taylor", "Taylor", ("く-TAYLOR",)),
-                        ("ð Taylor", "Taylor", ("Ð TAYLOR",)), ("く く Taylor", "Taylor", ()), ("井 Taylor", "Taylor", ()),
-                        ("ˆ Taylor", "Taylor", ()), ("丶 Taylor", "Taylor", ()),
-                        ("J K", "J", ("j k",)), ("I Taylor", "Taylor", ("I-Taylor",)), ("Riley A Ḫana", "Riley", ())):
+                        ("ノ Riley Page", "Riley", ("ノ-Riley Page",)), ("י Riley Page", "Riley", ()),
+                        ("く Riley Page", "Riley", ("く-RILEY PAGE",)), ("ð Riley Page", "Riley", ("Ð RILEY PAGE",)),
+                        ("く く Riley Page", "Riley", ()), ("井 Riley Page", "Riley", ()), ("ˆ Riley Page", "Riley", ()),
+                        ("丶 Riley Page", "Riley", ()),
+                        ("J K", "J", ("j k",)), ("I Riley Page", "Riley", ("I-Riley Page",)), ("Riley A Ḫana", "Riley", ())):
         for t in (n, *texts):
             out = flagged(n, a, "", t), flagged(n, a, f"Ask {n} x", t), flagged(n, a, f"Ask {a}. x", t)
             if out[0] != [] or "aliases[0]" not in out[1] and a != "J" or "aliases[0]" not in out[2]:
