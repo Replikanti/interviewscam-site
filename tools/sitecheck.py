@@ -6469,8 +6469,10 @@ def stroke_pattern(text, reading):
     so on a text crafted of strokes the time grows polynomially (for a
     one-letter word the text carries its period or the apostrophe the name
     has next to it, because a lone letter that reads as strokes alone needs
-    one in every name (lone_word), and where it needs none, in label_covers,
-    no stroke separates it from the next word; ADR-0004, Replikanti/interviewscam#91).
+    one in every name (lone_word), and where one that reads as a stroke or a
+    sign needs none, there or in label_covers, its own first character does
+    not separate it from the next word (name_pattern); ADR-0004,
+    Replikanti/interviewscam#91).
 
     A word of two or more digits in a folded name is a held one (DIGIT_RUN):
     the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
@@ -7064,10 +7066,16 @@ def name_pattern(name, reading=0, seen=None, cover=False):
                 for i, (tok, text) in enumerate(zip(tokens, texts)))
     plain = [lone[i] and not (wanted[i] or wanted[i + 1]) and tokens[i] not in dotted
              and (cover or lone_word(text, reading, wordy)) for i, text in enumerate(texts)]
-    # The lone letters that take no period although they also match a stroke
-    # (cover): no stroke separates one from the next word, or a text of strokes
-    # would be searched again from each (stroke_pattern).
-    bars = [plain[i] and strokes and not text.strip(f"il{STROKES}") for i, text in enumerate(texts)]
+    # A lone letter that takes no period and that the reading makes a stroke or a
+    # sign ("く" is U+276C, "ノ" is "/") would also match in the run of separators
+    # after it, and a text of them would be searched again from each. So its own
+    # first character does not separate it from the next word (stroke_pattern).
+    # "井" reads as a letter newer than Python's tables, a sign for \W too.
+    own = [None] * len(texts)
+    for i, text in enumerate(texts):
+        bar = f"il{STROKES}" if strokes else ""
+        if plain[i] and not any(c.isalnum() for c in text if c not in bar):
+            own[i] = STROKES if text[0] in bar else re.escape(text[0])
 
     def spelling(wanted):
         # At the start the bound stands before the apostrophe, so an alias "'t
@@ -7103,7 +7111,7 @@ def name_pattern(name, reading=0, seen=None, cover=False):
                     # Nor right before a stroke ("PI agreement" is no "P
                     # Agreement").
                     parts.append(rf"(?!(?!{gaps[i]}\.)[{STROKES}])")
-                between = rf"(?:[^\w{STROKES}]|_)" if bars[i] else r"[\W_]"
+                between = rf"(?:(?![{own[i]}])[\W_])" if own[i] else r"[\W_]"
                 parts.append(between + ("*" if joinable or period else "+"))
             elif plain[i] or ((any(wanted) or any(plain)) and not period and apart[-1][:1] == "."):
                 # The period that ends the name ("Sean O'B.", "Sean O'Neil Jr.",
