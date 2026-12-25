@@ -6922,7 +6922,9 @@ def name_pattern(name, reading=0, seen=None):
     a structure taken from it would make "Tim" a joinable 4-letter token
     and the initial "M." an "rn" that matches without its period. Under R3
     and V3 an "i" or "l" of a token also matches a STROKE (stroke_pattern),
-    and a STROKE is no letter, so between two tokens it separates them.
+    and a STROKE is no letter, so between two tokens it separates them. But a
+    lone letter that matches without its period must not touch one: the "It"
+    of "Riley. It" is a STROKE and a "t", and the name "Riley T" is not there.
     Tokens carry their combining marks in every reading, so an initial is
     one letter plus only marks, and a match extends over the marks right
     after its end before the whole-word bound, so it never ends between a
@@ -7019,6 +7021,7 @@ def name_pattern(name, reading=0, seen=None):
         (False,) * len(apart), tuple(wanted),
         tuple(w and i > 0 and sep[0] == "'" for i, (w, sep) in enumerate(zip(wanted, apart))),
         tuple(w and i < len(tokens) and sep[-1] == "'" for i, (w, sep) in enumerate(zip(wanted, apart)))]))
+    strokes = reading > 0 and NAME_READING_FORMS[reading][1]
     words, gaps, plain = [], [], []
     for i, tok in enumerate(tokens):
         tok = cased[i] if cased else tok
@@ -7054,10 +7057,12 @@ def name_pattern(name, reading=0, seen=None):
         for i, tok in enumerate(tokens):
             period = lone[i] and not (plain[i] or wanted[i] or wanted[i + 1])
             if plain[i]:
-                # In a contraction only with its period, as an initial is found
-                # there. One lookahead, not two alternatives: both can hold, and
-                # the search would double per lone letter of the name.
-                parts.append(rf"(?!{IN_CONTRACTION}(?!{words[i]}{gaps[i]}\.))")
+                # In a contraction, or right after a stroke, only with its
+                # period, as an initial is found there. One lookahead, not two
+                # alternatives: both can hold, and the search would double per
+                # lone letter of the name.
+                near = rf"(?:{IN_CONTRACTION}|(?<=[{STROKES}]))" if strokes else IN_CONTRACTION
+                parts.append(rf"(?!{near}(?!{words[i]}{gaps[i]}\.))")
             parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
             last = i == len(tokens) - 1
             if wanted[i + 1] and apart[i + 1][0] == "'":
@@ -7068,6 +7073,10 @@ def name_pattern(name, reading=0, seen=None):
                 kana = f"(?:[{STROKES}]{APOSTROPHE_FREE})?" if gaps[i] not in ("", GAP) else ""
                 parts.append(APOSTROPHE_FREE + kana + APOSTROPHE_RUN)
             elif not last:
+                if plain[i] and strokes:
+                    # Nor right before a stroke ("PI agreement" is no "P
+                    # Agreement").
+                    parts.append(rf"(?!(?!{gaps[i]}\.)[{STROKES}])")
                 parts.append(r"[\W_]*" if joinable or period else r"[\W_]+")
             elif plain[i] or ((any(wanted) or any(plain)) and not period and apart[-1][:1] == "."):
                 # The period that ends the name ("Sean O'B.", "Sean O'Neil Jr.",
