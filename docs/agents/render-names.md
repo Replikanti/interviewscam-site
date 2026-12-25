@@ -86,7 +86,7 @@ after it ("A. Page", "a.page", never "a page"); a lone letter that the name writ
 (`lone_word`, Replikanti/interviewscam#102), but for four cases that stay initials: one that a
 reading folds to a member of `LONE_IN_COPY` (`a` and `i`, past R0 also `l`), to an ASCII character
 that is no letter or to strokes alone, a letter with capitals in a name without another word, one of
-two or more letters or a letter without capitals ("J", "J K", not "J 김"), the end of a contraction
+two or more letters or a letter without capitals ("J", "J K", "Я", not "J 김"), the end of a contraction
 (`IN_CONTRACTION`: "Riley S" is not in "Riley's"; the "I" of "I'm" is a stroke in R3 and V3;
 `CONTRACTION_ENDS` behind markup, where rule 4 reads "Riley 's"), and in R3 and V3 a letter that
 touches a stroke on either side ("Riley T" is not in "Riley. It"); in the patterns of `label_covers`
