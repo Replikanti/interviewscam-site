@@ -6523,7 +6523,7 @@ row("name-apostrophe-cost", isinstance(got, list) and all(h == [] and s < 5 for 
 # (the alarm ends such a search, or the suite would hang).
 lone_word = [(n, n, STORED, 0) for n in ("김 민수", "辻 Riley", "Riley 辻", "J Example", "Riley J", "Riley J Example",
                                          "Malcolm X", "Aung U", "司 马 光", "王 伟", "辻", "ア Riley", "א Example",
-                                         "ক্ রায়", "Riley う")]
+                                         "ক্ রায়", "Riley う", "J 김", "김 J", "J 辻", "X 王", "J 이", "ガ J")]
 lone_word += [("א כהן", "א כהן", ALL, 0), ("Б Иванов", "Б Иванов", [0, 3], 0)]
 lone_word += [(n, n, [0], 0) for n in ("L Example", "Á Page", "一 Riley", "ノ Riley", "ا Example")]
 lone_word += [("김 민수", "김-민수", STORED, None), ("J Example", "j-example", STORED, None),
@@ -6548,13 +6548,15 @@ try:
                 ("L Example", "I example", []), ("L Example", "1 example", []), ("L Example", "l example", [0]),
                 ("L Example", "L. Example", STORED), ("丨 Riley", "| Riley", []), ("丨 Riley", "丨 Riley", [0, 1, 2]),
                 ("З Иванов", "3 иванов", []), ("ノ Riley", "/ Riley", []), ("י Example", "' Example", []),
-                ("ו Example", "| Example", []), ("ا Example", "| Example", []))
+                ("ו Example", "| Example", []), ("ا Example", "| Example", []),
+                ("װ Riley", "װ Riley", [0, 1, 2]), ("ǁ Riley", "ǁ Riley", [0, 1, 2]), ("װ Riley", "װ. Riley", STORED),
+                ("J ס", "J ס", [0]), ("J ס", "j o", []), ("ס J", "o,j", []), ("J ʔ", "j ?", []), ("J ו", "j |", []))
             if hits(n, f"Ask {t} x") != want]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-lone-word-members", got == [], f"wrong {got!r}")
 lone_none = [("Riley A", ("sent Riley a list",)), ("Riley S", ("Riley's list", f"Riley{C}s list")),
-             ("T Page", ("can't page", f"can{C}t page")), ("J", ("J x",)), ("J K", ("j,k",)), ("J 7", ("j 7",)),
+             ("T Page", ("can't page", f"can{C}t page")), ("J", ("J x",)), ("J K", ("j,k",)), ("J 7", ("j 7",)), ("J ٧", ("j ٧",)),
              ("J Example", ("JExample",)), ("Riley J", ("Riley Jones",)), ("辻 Riley", ("辻Riley", "高辻 Riley")),
              ("辻", ("高辻",)), ("김 민수", ("김민수",))]
 try:
@@ -6603,6 +6605,30 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-lone-word-longer-name", got == [], f"wrong (labelled, name bare, alias bare): {got!r}")
+# The label of a longer name covers a shorter one inside it, also where a lone
+# letter of the longer name keeps its period rule: such a pattern only counts
+# with the label right after it (label_covers). The bare names stay findings.
+try:
+    got = []
+    for n, a, texts in (("Riley J A", "Riley J", ("RILEY J A", "Riley J A.")), ("Taylor A", "Taylor", ("TAYLOR A", "Taylor-A")),
+                        ("Taylor I", "Taylor", ("TAYLOR I", "taylor i")), ("Taylor L", "Taylor", ("TAYLOR L",)),
+                        ("Riley A Example", "Riley", ("Riley a Example",)), ("Taylor Á", "Taylor", ()),
+                        ("Taylor ノ", "Taylor", ()), ("Taylor ו", "Taylor", ()), ("Taylor 丨", "Taylor", ()),
+                        ("J K", "J", ("j k",)), ("I Taylor", "Taylor", ("I-Taylor",)), ("Riley A Ḫana", "Riley", ())):
+        for t in (n, *texts):
+            out = flagged(n, a, "", t), flagged(n, a, f"Ask {n} x", t), flagged(n, a, f"Ask {a}. x", t)
+            if out[0] != [] or "aliases[0]" not in out[1] and a != "J" or "aliases[0]" not in out[2]:
+                got.append((n, t, out))
+    for n, a, more, shown, want in (
+            ("Taylor A", "Taylor", "Ask Taylor a list", "Taylor A", ["aliases[0]"]),
+            ("Taylor I", "Taylor", "Ask Taylor | list", "Taylor I", ["aliases[0]"]),
+            ("Taylor A.", "Taylor", "", "Taylor A", ["aliases[0]"]), ("Taylor A.", "Taylor", "", "Taylor A.", []),
+            ("Taylor 辻", "Taylor", "Ask Taylor 辻 x", "Taylor 辻", ["name", "aliases[0]"])):
+        if flagged(n, a, more, shown) != want:
+            got.append((n, more, shown, flagged(n, a, more, shown)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-cover", got == [], f"wrong (labelled, name bare, alias bare): {got!r}")
 # A stroke directly on a lone letter that takes no period does not separate it
 # from the next word (D11): R3 and V3 read I, | and 1 as strokes, so "It" is a
 # stroke and a T. With its period, or a space on its side, it is found as before.
@@ -6627,6 +6653,36 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-lone-word-stroke-keeps", got == [], f"wrong {got!r}")
+# A contraction of "I" in R3 and V3, where the "I" is a stroke, and one behind
+# markup, where rule 4 also reads the page with a space between two elements.
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for c in ("'", C) for n, t in (
+                ("Call M", f"call. I{c}m sure"), ("Riley D", f"Riley. I{c}d say"), ("Riley M", f"Riley. I{c}m here"),
+                ("M Example", f"I{c}m example"), ("Call M", f"שלום call. I{c}m sure"), ("Call M", f"call. 丨{c}m sure"),
+                ("Riley 辻", f"Riley. I{c}辻"), ("Riley S", f"Riley {c}s page"), ("Riley D", f"RILEY {c}D"),
+                ("Riley M", f"riley. I {c}m here"), ("Riley T", f"Riley {c}t x"), ("Riley S Page", f"Riley {c}s page"))
+           if hits(n, f"Ask {t} x")]
+    got += [(n, body, flagged(n, "Morgan", f"Ask {body}")) for n, body in (
+                ("Riley S", "<a href=/x/>Riley</a>'s page"), ("Riley S", f"<strong>Riley</strong>{C}s page"),
+                ("Page S", f"the <em>page</em>{C}s own text"), ("Call M", "the call. <b>I</b>'m sure"))
+            if flagged(n, "Morgan", f"Ask {body}")]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-contraction", got == [], f"found {got!r}")
+# With its period the letter is found there as before, and so is a quoted name
+# or initial. S Page behind markup is a known limit: "Ask 'S Page'" is the same
+# text.
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for c in ("'", C) for n, t, want in (
+                ("Riley S", f"Riley{c}s.", STORED), ("J Example", f"{c}J Example{c}", STORED),
+                ("Riley M", f"Riley. I{c}m.", [3]), ("Riley 辻", f"Riley I{c}辻.", [3]),
+                ("Riley S", f"Riley {c}s.", STORED), ("Riley S Smith", f"Riley {c}S{c} Smith", STORED),
+                ("Riley J Smith", f"Riley {c}J Smith{c}", STORED), ("Sean O Neil", f"Sean {c}O Neil{c}", STORED),
+                ("S Page", f"{c}S Page{c}", STORED), ("S Page", f"Riley {c}s page", STORED))
+           if hits(n, f"Ask {t} x") != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-contraction-keeps", got == [], f"wrong {got!r}")
 
 
 def too_slow(signum, frame):
@@ -6639,12 +6695,25 @@ try:
     for name, text in (("J Example", "J " * 25_000), ("J Example", "J" + " " * 50_000), ("司 马 光", "司 马 " * 12_500),
                        ("J " * 20 + "Smith", "J. " * 17_000), ("辻 " * 20 + "Smith", "辻 " * 25_000),
                        ("Riley S", "'S" * 25_000), ("S Page", "'S" * 25_000), ("X Smith", "X|" * 25_000),
-                       ("J " * 20 + "Smith", "J | " * 12_500), ("ガ\u3099 " * 20 + "Smith", "力|. " * 12_500)):
+                       ("J " * 20 + "Smith", "J | " * 12_500), ("ガ\u3099 " * 20 + "Smith", "力|. " * 12_500),
+                       ("װ " * 20 + "Smith", "|| " * 17_000), ("ǁ " * 20 + "Smith", "|| " * 17_000),
+                       ("S " * 20 + "Smith", "'s " * 17_000)):
         folds = [sc.name_fold(text, r) for r in R]
         patterns = [sc.name_pattern(name, r) for r in R]
         start = time.process_time()
         signal.alarm(60)
         hit = [r for r in R if folds[r] and patterns[r].search(folds[r])]
+        signal.alarm(0)
+        got.append((hit, round(time.process_time() - start, 3)))
+    # The patterns of label_covers free every lone letter, a stroke too.
+    for name, text in (("I " * 20 + "Smith", "| " * 25_000), ("J " + "I " * 20 + "Smith", "J | " * 12_500),
+                       ("L " * 20 + "Smith", "| " * 25_000), ("丨 " * 20 + "Smith", "丨 " * 25_000),
+                       ("װ " * 20 + "Smith", "|| " * 17_000), ("A " * 20 + "Smith", "a " * 25_000)):
+        folds = [sc.name_fold(text, r) for r in R]
+        patterns = [sc.label_covers(name, r) for r in R]
+        start = time.process_time()
+        signal.alarm(60)
+        hit = [r for r in R if any(p.search(folds[r]) for p in patterns[r])]
         signal.alarm(0)
         got.append((hit, round(time.process_time() - start, 3)))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
