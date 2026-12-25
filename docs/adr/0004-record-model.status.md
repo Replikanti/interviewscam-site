@@ -42,6 +42,8 @@ A file of [ADR-0004](0004-record-model.md), which lists all of them.
 
 *Amended 2026-12-24 (Replikanti/interviewscam#98, `Closes Replikanti/interviewscam#98`; decisions D1 to D6 taken by the planner under the operator's rule of 2026-11-20 for this project):* past R0, R5 searches a name that holds a variation selector or another invisible also without it, so a text that leaves it out and has a look-alike or a Hangul filler is found (part 5 amendment "The name without its invisibles"), with no Numbers row, because the change has no tuned number.
 
+*Amended 2026-12-24 (Replikanti/interviewscam#101, `Closes Replikanti/interviewscam#101`; decisions D1 to D8 taken by the planner under the operator's rule of 2026-11-20 for this project):* a lone letter that an apostrophe of a persona name touches (`O'Neil`, `Te'o`, `van 't`) matches with the apostrophe where only the period of an initial matched before, so render rules 4, 9 and 12 and records rule R17 find such a name (part 5 amendment "An apostrophe next to a lone letter"), with one Numbers row.
+
 *Amended 2026-12-24 (Replikanti/interviewscam#100, decided by the planner under the operator's standing rule for this project):* split into files of at most 32,768 bytes ([ADR-0012](0012-document-files.md)). No decision and no number changes.
 
 ## Context

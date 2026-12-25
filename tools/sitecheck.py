@@ -5582,6 +5582,18 @@ def confusable_tables():
     return _CONFUSABLES
 
 
+@functools.cache
+def apostrophes():
+    """The characters of a persona name that stand for an apostrophe, as a
+    str.translate map to U+0027 (name_pattern, Replikanti/interviewscam#101):
+    every source of the confusables table whose prototype is U+0027 and that
+    is no letter, digit or mark. Derived, so a table bump moves the set. The
+    letters among those sources (U+02BC, the yod U+05D9) stay inside their
+    token, as name_token reads them."""
+    return {cp: "'" for cp, target in confusable_tables()[0].items()
+            if target == "'" and unicodedata.category(chr(cp))[0] not in "LNM"}
+
+
 # The stroke reading of the persona names (Replikanti/interviewscam#28 PR 2
 # fix rounds 1 and 2, review findings A2, C and delta 1 to 3): every "l" a
 # table target holds becomes STROKE, so a character that draws as a
@@ -5630,6 +5642,19 @@ BLANKS_AS_APART = {**FILLERS_AS_APART, 0x2800: APART}
 # first, as the strokes and APART are.
 KANA_MARK = "\ue005"
 GAP = f"[{APART}{KANA_MARK}]*"
+# What stands next to a lone letter of a name where the name has an apostrophe
+# there ("O'Neil", "van 't", "P'"; name_pattern, Replikanti/interviewscam#101):
+# U+0027 or U+2019, the two ordinary ones; past R0 the table reads every
+# look-alike as U+0027. After it any separators (APOSTROPHE_RUN), so
+# "O' Neil", "O'_Neil" and "O''Neil" are found. Before it only backslashes, a broken
+# escape, unless the name itself has something else there ("van 't"): then any
+# separators but an apostrophe (APOSTROPHE_FREE). No stroke is in a run: under
+# R3 and V3 a stroke is also the next letter of "I'Anson", and a run that could
+# take it would make the search quadratic, as would two runs that both take an
+# apostrophe or both an APART.
+APOSTROPHE = "['\u2019]"
+APOSTROPHE_RUN = f"{APOSTROPHE}(?:[^\\w{STROKES}]|_)*"
+APOSTROPHE_FREE = f"(?:[^\\w'\u2019{STROKES}]|_)*"
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
                                 KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
@@ -6423,8 +6448,8 @@ def stroke_pattern(text, reading):
     "i", "l", "1", and "L", which folds to "l", so "ii", a single "1" and a digit word of "1"s too) and
     is not its last word: under R3 and V3 a stroke also stands for a space,
     so on a text crafted of strokes the time grows polynomially (for a
-    one-letter word, an initial, the text carries its period; ADR-0004,
-    Replikanti/interviewscam#91).
+    one-letter word, an initial, the text carries its period or the
+    apostrophe the name has next to it; ADR-0004, Replikanti/interviewscam#91).
 
     A word of two or more digits in a folded name is a held one (DIGIT_RUN):
     the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
@@ -6853,9 +6878,16 @@ def name_pattern(name, reading=0, seen=None):
     JOIN_MIN_LETTERS letters), and no letter or digit right before or
     after. An initial (a single-letter token) matches only with a period
     right after it ("A. Page", "a.page"), so it never meets ordinary copy
-    such as "a page". The tokens, the initials and the letter counts come
-    from the name as R0 reads it (in the drawn order for V1 to V3), and
-    only each token's text is folded with the reading
+    such as "a page". A lone letter that an apostrophe of the name touches
+    ("O'Neil", "Te'o", "van 't", "'t" at the start, "P'" at the end) has a
+    second spelling, the apostrophe in the text in place of the period; the
+    first spelling stays first, so a match that takes the period ends as
+    before, and a name without such a letter has the first one alone
+    (Replikanti/interviewscam#101).
+
+    The tokens, the initials and the letter counts come from the name as R0
+    reads it (in the drawn order for V1 to V3), and only each token's text is
+    folded with the reading
     (Replikanti/interviewscam#28 PR 2): the skeleton reads "m" as "rn", so
     a structure taken from it would make "Tim" a joinable 4-letter token
     and the initial "M." an "rn" that matches without its period. Under R3
@@ -6870,14 +6902,27 @@ def name_pattern(name, reading=0, seen=None):
     folded as it is written, with its case, marks and invisibles, as the text
     of a page is in its first or its second reading (skeleton_fold)."""
     visual = reading != 0 and NAME_READING_FORMS[reading][2]
-    source = visual_order(name) if visual else name
+    source = name
+    if visual:
+        # An apostrophe at an end of the name is drawn next to its letter where
+        # the text around it runs the same way; alone, the name would leave it
+        # at the other end ("D'" for a right-to-left D). Only next to a letter,
+        # where the mark (U+200F) changes no other order.
+        ends = name.translate(apostrophes()).translate(MARKS_DROPPED)
+        first = "\u200f" if ends[:1] == "'" and ends[1:2].isalpha() else ""
+        last = "\u200f" if ends[-1:] == "'" and ends[-2:-1].isalpha() else ""
+        source = visual_order(first + name + last)
+        if first or last:
+            source = source.replace("\u200f", "")
     # Not defer_apart_marks here: under R0 each token's text comes from
     # name_fold, which defers its marks as the text's fold does, and a
     # deferred run can fold again to another one ("Ana" + U+20D0 + U+0301:
     # NFKC composes the acute once it stands first), so a name deferred
     # twice no longer meets its own text (Replikanti/interviewscam#56,
     # confusables/name-deferred-marks).
-    folded = fold_words(source)
+    # The apostrophes are read before the fold: NFKC turns U+00B4, U+0384 and
+    # the Greek breathings into a space and a mark.
+    folded = fold_words(source.translate(apostrophes()))
     if reading:
         # Past R0 the combining marks drop after the case fold, as the
         # readings drop them in the text (fix round 3): U+0130 folds to "i"
@@ -6885,7 +6930,8 @@ def name_pattern(name, reading=0, seen=None):
         # initial "i" and "van", so no reading found a bare "İvan Petrov".
         folded = unicodedata.normalize(
             "NFC", unicodedata.normalize("NFD", folded).translate(MARKS_DROPPED))
-    tokens = name_token().findall(folded)
+    found = list(name_token().finditer(folded))
+    tokens = [m.group() for m in found]
     before, after = name_bounds(reading, r"[^\W_]")
     # A match runs over the marks right after its end, possessive, so it
     # never ends between a letter and its mark and never backs off a mark
@@ -6918,7 +6964,23 @@ def name_pattern(name, reading=0, seen=None):
 
     def initial(tok):
         return tok[0].isalpha() and len(tok.translate(MARKS_DROPPED)) == 1
-    parts = []
+    lone = [initial(tok) for tok in tokens]
+    # What stands before each token, and after the last one. An apostrophe
+    # counts only where it touches a lone letter: the one of "van 't" does, the
+    # "K." of "Vasil' K." is an initial. Each spelling is, per place, whether
+    # the apostrophe there is wanted: every one; those right after a token; those
+    # right before one. The last two are other spellings only for a name such as
+    # "Rock 'n' Roll", whose "n" needs one of its two ("Rock n' Roll").
+    apart = [folded[a:b] for a, b in zip([0] + [m.end() for m in found],
+                                         [m.start() for m in found] + [len(folded)])]
+    lone_at = [False] + lone + [False]
+    wanted = [(lone_at[i] and sep[:1] == "'") or (lone_at[i + 1] and sep[-1:] == "'")
+              for i, sep in enumerate(apart)]
+    spellings = list(dict.fromkeys([
+        (False,) * len(apart), tuple(wanted),
+        tuple(w and i > 0 and sep[0] == "'" for i, (w, sep) in enumerate(zip(wanted, apart))),
+        tuple(w and i < len(tokens) and sep[-1] == "'" for i, (w, sep) in enumerate(zip(wanted, apart)))]))
+    words, gaps = [], []
     for i, tok in enumerate(tokens):
         tok = cased[i] if cased else tok
         if seen is None:
@@ -6928,10 +6990,9 @@ def name_pattern(name, reading=0, seen=None):
             text = skeleton_fold(tok, capital_i, False, stroke, seen)
         if not text:
             return NEVER
-        if i:
-            parts.append(r"[\W_]*" if joinable or initial(tokens[i - 1]) else r"[\W_]+")
         # Past R0 GAP may stand before an initial's period as inside a
-        # token ("J" + U+20D2 + "."; fix round 2, review run 2 finding 1).
+        # token ("J" + U+20D2 + "."; fix round 2, review run 2 finding 1),
+        # and before the apostrophe that takes its place.
         # stroke_pattern drops the KANA_MARK at the end of an initial with
         # the space of a voiced kana before it, and no space follows here, so
         # the period takes the text with that space and without it
@@ -6940,9 +7001,38 @@ def name_pattern(name, reading=0, seen=None):
         gap = GAP if reading else ""
         if reading and re.search(f" {KANA_MARK}{APART}*$", text):
             gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
-        period = rf"{gap}\." if initial(tokens[i]) else ""
-        parts.append(stroke_pattern(text, reading) + period)
-    return re.compile(f"{before}{''.join(parts)}{after}")
+        words.append(stroke_pattern(text, reading))
+        gaps.append(gap)
+
+    def spelling(wanted):
+        # At the start the bound stands before the apostrophe, so an alias "'t
+        # Example" is not in "can't example"; at the end the match takes it, so
+        # the label after the name is right after the match. One apostrophe only
+        # in both, or a text of them would be searched again from each.
+        parts = [APOSTROPHE + APOSTROPHE_FREE] if wanted[0] else []
+        for i, tok in enumerate(tokens):
+            period = lone[i] and not (wanted[i] or wanted[i + 1])
+            parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
+            last = i == len(tokens) - 1
+            if wanted[i + 1] and apart[i + 1][0] == "'":
+                parts.append(rf"{gaps[i]}\\*{APOSTROPHE if last else APOSTROPHE_RUN}")
+            elif wanted[i + 1]:
+                # APOSTROPHE_FREE takes what GAP takes; the space of a voiced
+                # kana may be a stroke.
+                kana = f"(?:[{STROKES}]{APOSTROPHE_FREE})?" if gaps[i] not in ("", GAP) else ""
+                parts.append(APOSTROPHE_FREE + kana + APOSTROPHE_RUN)
+            elif not last:
+                parts.append(r"[\W_]*" if joinable or period else r"[\W_]+")
+            elif any(wanted) and not period and apart[-1][:1] == ".":
+                # The period that ends the name ("Sean O'B.", "Sean O'Neil Jr.")
+                # is not needed, but the label after it is still right after the
+                # match. Only here: another name keeps its pattern.
+                parts.append(rf"(?:{gaps[i]}\.)?")
+        return "".join(parts)
+    name = "|".join(map(spelling, spellings))
+    if len(spellings) > 1:
+        name = f"(?:{name})"
+    return re.compile(f"{before}{name}{after}")
 
 
 @functools.lru_cache(maxsize=4096)
@@ -6954,9 +7044,10 @@ def label_covers(name, reading):
     in the second reading, which holds the digits, and "Riley Ḫana" in both,
     where the table reads the letter with its mark (Replikanti/interviewscam#97
     fix round 1). The words may stand apart and the initials take their
-    period as in name_pattern, so "Riley-Zoë2010" covers too, and the name
-    may stand in small or capital letters, which only R2 and V2 read alike
-    (fix round 3). These patterns only cover; no rule finds a name with them."""
+    period, or the apostrophe of the name, as in name_pattern, so
+    "Riley-Zoë2010" covers too, and the name may stand in small or capital
+    letters, which only R2 and V2 read alike (fix round 3). These patterns
+    only cover; no rule finds a name with them."""
     patterns = [name_pattern(name, reading)]
     if reading:
         patterns += [name_pattern(form, reading, seen) for form in (name, name.casefold(), name.upper())

@@ -152,9 +152,11 @@ Fixture directories: `html`, `links`,
   `pass-persona-labelled-box-nbsp-run`, Replikanti/interviewscam#49, and of
   `render/pass-persona-alias-ends-in-combining-sequence` and
   `fail-persona-alias-reordered-mark-about-page`, Replikanti/interviewscam#56, copies of
-  `pass-persona-alias-ends-in-mark` with the alias `Ayọ̀` in place of `ใจดี`: their `content/` built
-  with the fixture build's inputs, the page set of `render/pass-persona-labelled-box-ampersand`
-  copied as built, and a `hugo.toml` that holds only `params.contact` for rule 14); and with
+  `pass-persona-alias-ends-in-mark` with the alias `Ayọ̀` in place of `ใจดี`, and of
+  `render/pass-persona-apostrophe`, Replikanti/interviewscam#101, a copy with the name `Sean O'Neil`
+  and the aliases `D’Angelo Smith` and `Sean`: their `content/` built with the fixture build's
+  inputs, the page set of `render/pass-persona-labelled-box-ampersand` copied as built, and a
+  `hugo.toml` that holds only `params.contact` for rule 14); and with
   `--no-intake` unless the case has an `intake.txt`, which `render/pass-intake` has (M5b PR 3): the
   real built Home, `/report-a-scam/`, `/corrections/`, `/sent/` and `/not-sent/` with the built
   stylesheet and scripts, `hugo.toml` and `data/tokens.toml`, so rule 18 meets today's intake pages;
