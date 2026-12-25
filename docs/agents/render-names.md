@@ -80,15 +80,31 @@ letters, digits and combining marks, `name_token` over `combining_marks`, since
 Replikanti/interviewscam#49) with at least one other character between them (`Avery-Exampleton`,
 `Morgan+Placeholder`, `morgan_placeholder`), or none (`MorganPlaceholder`) only when every token has
 at least `JOIN_MIN_LETTERS` (4) letters, so "A. Bout" or "Li Ke" never match "About" or "like"; an
-initial (one letter plus only marks) matches only with a period right after it ("A. Page", "a.page",
-never "a page"), and a lone letter that an apostrophe of the name touches on either side ("O'Neil",
+initial (one letter plus only marks, with a period in the name) matches only with a period right
+after it ("A. Page", "a.page", never "a page"); a lone letter that the name writes without a period
+("J Example", "김 민수", "Riley 辻") is a word like any other, with a period in the text or without
+(`lone_word`, Replikanti/interviewscam#102), but for four cases that stay initials: one that a
+reading folds to a member of `LONE_IN_COPY` (`a` and `i`, past R0 also `l`), to an ASCII character
+that is no letter or to strokes alone, a letter with capitals in a name without another word, one of
+two or more letters or a letter without capitals ("J", "J K", "Я", not "J 김"), the end of a contraction
+(`IN_CONTRACTION`: "Riley S" is not in "Riley's"; the "I" of "I'm" is a stroke in R3 and V3;
+`CONTRACTION_ENDS` behind markup, where rule 4 reads "Riley 's"), and in R3 and V3 a letter that
+touches a stroke on either side ("Riley T" is not in "Riley. It"); in the patterns of `label_covers`
+none of the first two cases holds, so the label of "Taylor A" covers the alias "Taylor"
+(rows `confusables/name-lone-word*`, of the stroke `name-lone-word-stroke` and
+`name-lone-word-stroke-keeps`, of a contraction `name-lone-word-contraction` and
+`name-lone-word-contraction-keeps`, of the cover `name-lone-word-cover`, of the time over strokes and
+signs, where such a letter is no separator before the next word, `name-lone-word-cost`,
+`render-persona/*alias-lone-word-*`,
+`pass-alias-inside-longer-lone-word-*`, `records-persona/*labelled-artifacts-lone-word-*`,
+`alias-lone-word-in-body`); and a lone letter that an apostrophe of the name touches on either side ("O'Neil",
 "Te'o", "van 't", "'t" first or "P'" last in the name; not the "K." of "Vasil' K.") also with that
 apostrophe in place of the period, one of the two for a letter with one on each side ("Rock 'n'
 Roll"): U+0027 or U+2019 in the text, then any separators, the underscore too, but no stroke
 (`APOSTROPHE_RUN`), before it only backslashes, or any separators where the name has some there
 (`APOSTROPHE_FREE`), and in the name U+0027 and the 19 characters of `apostrophes()`
 (Replikanti/interviewscam#101); "Sean O Neil", "Sean O 'Neil" and "Sean ONeil" stay unread for "Sean
-O'Neil" (rows `confusables/name-apostrophe*`,
+O'Neil" (an alias "Sean O Neil" finds the first two; rows `confusables/name-apostrophe*`,
 `render-persona/*alias-apostrophe-*`, `pass-alias-inside-longer-apostrophe*`,
 `pass-hidden-alias-apostrophe-*`,
 `pass-hidden-alias-initial-no-apostrophe`, `records-persona/*labelled-artifacts-apostrophe*`,
