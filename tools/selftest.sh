@@ -6603,6 +6603,30 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-lone-word-longer-name", got == [], f"wrong (labelled, name bare, alias bare): {got!r}")
+# A stroke directly on a lone letter that takes no period does not separate it
+# from the next word (D11): R3 and V3 read I, | and 1 as strokes, so "It" is a
+# stroke and a T. With its period, or a space on its side, it is found as before.
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for n, t in (
+                ("Riley T", "Riley. It is"), ("Time F", "time. If you"), ("Copy P", "copy IP"), ("Riley T", "Riley 1T"),
+                ("Riley T", "Riley 丨T"), ("Riley 辻", "Riley I辻"), ("Riley J", "R\u0456ley |J"),
+                ("Call T", "שלום call. It points"), ("P Agreement", "PI agreement"), ("O Call", "2026-11-01Call"),
+                ("O Call", "O丨 Call"), ("辻 Riley", "辻I Riley"), ("J Example", "J|Ex\u0430mple"),
+                ("O Call", "שלום OI Call"), ("V P Smith", "VIP Smith"))
+           if hits(n, f"Ask {t} x")]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-stroke", got == [], f"found {got!r}")
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for n, t, want in (
+                ("J Example", "J|Example", [0]), ("Riley J", "Riley|J", [0]), ("J Example", "J | Ex\u0430mple", [3]),
+                ("J Example", "J I Ex\u0430mple", [3]), ("Riley J", "R\u0456ley | J", [3]),
+                ("Riley T", "Riley. It.", [3]), ("ガ\u3099 Riley", "力|. Riley", [3]),
+                ("Avery Exampleton", "Avery|Ex\u0430mpleton", [3]), ("J. Example", "J.|Ex\u0430mple", [3]))
+           if hits(n, f"Ask {t} x") != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-word-stroke-keeps", got == [], f"wrong {got!r}")
 
 
 def too_slow(signum, frame):
@@ -6614,7 +6638,8 @@ try:
     signal.signal(signal.SIGALRM, too_slow)
     for name, text in (("J Example", "J " * 25_000), ("J Example", "J" + " " * 50_000), ("司 马 光", "司 马 " * 12_500),
                        ("J " * 20 + "Smith", "J. " * 17_000), ("辻 " * 20 + "Smith", "辻 " * 25_000),
-                       ("Riley S", "'S" * 25_000), ("S Page", "'S" * 25_000), ("X Smith", "X|" * 25_000)):
+                       ("Riley S", "'S" * 25_000), ("S Page", "'S" * 25_000), ("X Smith", "X|" * 25_000),
+                       ("J " * 20 + "Smith", "J | " * 12_500), ("ガ\u3099 " * 20 + "Smith", "力|. " * 12_500)):
         folds = [sc.name_fold(text, r) for r in R]
         patterns = [sc.name_pattern(name, r) for r in R]
         start = time.process_time()
