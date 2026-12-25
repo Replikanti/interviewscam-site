@@ -130,6 +130,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - row: char_bits, word_bits and before_apart caches
   - row: Apostrophes
   - row: LONE_IN_COPY
+  - row: CONTRACTION_ENDS
   - row: R19's 5 code points (Replikanti/interviewscam#49 D3)
   - row: Render rule 20 vocabulary
   - row: Hidden placements P1 to P4 and P10 (Replikanti/interviewscam#51)
