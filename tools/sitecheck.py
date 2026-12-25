@@ -7023,9 +7023,10 @@ def name_pattern(name, reading=0, seen=None):
                 parts.append(APOSTROPHE_FREE + kana + APOSTROPHE_RUN)
             elif not last:
                 parts.append(r"[\W_]*" if joinable or period else r"[\W_]+")
-            elif wanted[i] and apart[-1][:1] == ".":
-                # The period that ends the name ("Sean O'B.") is not needed,
-                # but the label after it is still right after the match.
+            elif any(wanted) and not period and apart[-1][:1] == ".":
+                # The period that ends the name ("Sean O'B.", "Sean O'Neil Jr.")
+                # is not needed, but the label after it is still right after the
+                # match. Only here: another name keeps its pattern.
                 parts.append(rf"(?:{gaps[i]}\.)?")
         return "".join(parts)
     name = "|".join(map(spelling, spellings))
