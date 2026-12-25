@@ -5659,14 +5659,21 @@ APOSTROPHE_FREE = f"(?:[^\\w'\u2019{STROKES}]|_)*"
 # the name writes none (lone_word, Replikanti/interviewscam#102), in R0 and
 # past R0: "a" and "i" are the one-letter words of English, so "sent Riley a
 # list" is the same string as the name "Riley A"; past R0 the table reads "I",
-# "|" and "1" as "l" or as a stroke, so there a lone "l" or stroke would match
-# "| Example".
-LONE_IN_COPY = (("a", "i"), ("a", "i", "l", STROKE, STROKE_CJK))
+# "|" and "1" as "l", so there a lone "l" would match "| Example". A letter that
+# reads as strokes keeps it too (lone_word).
+LONE_IN_COPY = (("a", "i"), ("a", "i", "l"))
 # Right after a letter or digit and an apostrophe: the letter there is the end
 # of a contraction or a possessive, so the names "Riley S" and "T Page" are not
 # in "Riley's" and "can't page". A quoted "'J Example'" has no letter before its
 # apostrophe and is found.
 IN_CONTRACTION = "(?<=[^\\W_]['\u2019])"
+# The same with a space before the apostrophe, for these letters where they are
+# not the first word of the name: rule 4 also reads a page with a space between
+# two elements, so "<em>Riley</em>'s" is "Riley 's". They are the one-letter ends
+# of the English contractions. The apostrophe after the letter makes it a quoted
+# initial instead ("Riley 'S' Smith").
+CONTRACTION_ENDS = "dmst"
+AFTER_ELEMENT = "(?<= ['\u2019])"
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
                                 KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
@@ -6461,8 +6468,9 @@ def stroke_pattern(text, reading):
     is not its last word: under R3 and V3 a stroke also stands for a space,
     so on a text crafted of strokes the time grows polynomially (for a
     one-letter word the text carries its period or the apostrophe the name
-    has next to it, because a lone stroke needs one in every name
-    (LONE_IN_COPY); ADR-0004, Replikanti/interviewscam#91).
+    has next to it, because a lone letter that reads as strokes alone needs
+    one in every name (lone_word), and where it needs none, in label_covers,
+    no stroke separates it from the next word; ADR-0004, Replikanti/interviewscam#91).
 
     A word of two or more digits in a folded name is a held one (DIGIT_RUN):
     the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
@@ -6887,17 +6895,19 @@ def lone_word(text, reading, wordy):
     """Whether a lone letter of a name, folded to text under a reading, is
     found without a period, given that the name writes none
     (Replikanti/interviewscam#102). Not one that ordinary copy holds as a word
-    (LONE_IN_COPY) or that the table reads as an ASCII character which is no
-    letter ("З" as "3", "ノ" as "/"). A letter with capitals needs a word of
-    two or more letters in the name as well (wordy): "J" and "J K" are all over
-    the markup of a page."""
-    if (text.isascii() and not text.isalpha()) or text in LONE_IN_COPY[reading > 0]:
+    (LONE_IN_COPY), that the table reads as an ASCII character which is no
+    letter ("З" as "3", "ノ" as "/") or as nothing but strokes ("ו", "װ"). A
+    letter with capitals needs a word in the name as well (wordy), one of two or
+    more letters or a letter without capitals ("J 김"): "J" and "J K" are all
+    over the markup of a page."""
+    if (text.isascii() and not text.isalpha()) or text in LONE_IN_COPY[reading > 0] \
+            or not text.strip(STROKES):
         return False
     return wordy or text.upper() == text.lower()
 
 
 @functools.lru_cache(maxsize=4096)
-def name_pattern(name, reading=0, seen=None):
+def name_pattern(name, reading=0, seen=None, cover=False):
     """A name as whole words under one reading of NAME_READINGS (rules 4, 9
     and 12): its alphanumeric tokens in order, with a run of other
     characters between them (or none, when every token has
@@ -6908,7 +6918,7 @@ def name_pattern(name, reading=0, seen=None):
     writes without a period ("J Example", "辻 Riley") is a word like any other,
     with a period in the text or without, but for those of lone_word, which
     stay initials, and never as the end of a contraction (IN_CONTRACTION,
-    Replikanti/interviewscam#102). A lone letter that an apostrophe of the name touches
+    AFTER_ELEMENT, Replikanti/interviewscam#102). A lone letter that an apostrophe of the name touches
     ("O'Neil", "Te'o", "van 't", "'t" at the start, "P'" at the end) has a
     second spelling, the apostrophe in the text in place of the period; the
     first spelling stays first, so a match that takes the period ends as
@@ -6932,7 +6942,9 @@ def name_pattern(name, reading=0, seen=None):
 
     With seen (False or True), a pattern for label_covers only: each token is
     folded as it is written, with its case, marks and invisibles, as the text
-    of a page is in its first or its second reading (skeleton_fold)."""
+    of a page is in its first or its second reading (skeleton_fold). With cover,
+    also for label_covers only, no lone letter that the name writes without a
+    period needs one, not even those of lone_word."""
     visual = reading != 0 and NAME_READING_FORMS[reading][2]
     source = name
     if visual:
@@ -7005,7 +7017,6 @@ def name_pattern(name, reading=0, seen=None):
     # letter that stands twice, once with a period, needs it both times.
     stored = fold(name)
     dotted = {m.group() for m in name_token().finditer(stored) if stored[m.end():m.end() + 1] == "."}
-    wordy = any(sum(c.isalpha() for c in tok) >= 2 for tok in tokens)
     # What stands before each token, and after the last one. An apostrophe
     # counts only where it touches a lone letter: the one of "van 't" does, the
     # "K." of "Vasil' K." is an initial. Each spelling is, per place, whether
@@ -7022,7 +7033,7 @@ def name_pattern(name, reading=0, seen=None):
         tuple(w and i > 0 and sep[0] == "'" for i, (w, sep) in enumerate(zip(wanted, apart))),
         tuple(w and i < len(tokens) and sep[-1] == "'" for i, (w, sep) in enumerate(zip(wanted, apart)))]))
     strokes = reading > 0 and NAME_READING_FORMS[reading][1]
-    words, gaps, plain = [], [], []
+    texts, words, gaps = [], [], []
     for i, tok in enumerate(tokens):
         tok = cased[i] if cased else tok
         if seen is None:
@@ -7043,10 +7054,20 @@ def name_pattern(name, reading=0, seen=None):
         gap = GAP if reading else ""
         if reading and re.search(f" {KANA_MARK}{APART}*$", text):
             gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
+        texts.append(text)
         words.append(stroke_pattern(text, reading))
         gaps.append(gap)
-        plain.append(lone[i] and not (wanted[i] or wanted[i + 1]) and tokens[i] not in dotted
-                     and lone_word(text, reading, wordy))
+    # A letter without capitals is a word next to an initial ("J 김"), unless the
+    # reading makes ASCII of it: "J ס" is "j o" past R0.
+    wordy = any(sum(c.isalpha() for c in tok) >= 2
+                or (lone[i] and tok.upper() == tok.lower() and not text.isascii())
+                for i, (tok, text) in enumerate(zip(tokens, texts)))
+    plain = [lone[i] and not (wanted[i] or wanted[i + 1]) and tokens[i] not in dotted
+             and (cover or lone_word(text, reading, wordy)) for i, text in enumerate(texts)]
+    # The lone letters that take no period although they also match a stroke
+    # (cover): no stroke separates one from the next word, or a text of strokes
+    # would be searched again from each (stroke_pattern).
+    bars = [plain[i] and strokes and not text.strip(f"il{STROKES}") for i, text in enumerate(texts)]
 
     def spelling(wanted):
         # At the start the bound stands before the apostrophe, so an alias "'t
@@ -7061,8 +7082,13 @@ def name_pattern(name, reading=0, seen=None):
                 # period, as an initial is found there. One lookahead, not two
                 # alternatives: both can hold, and the search would double per
                 # lone letter of the name.
-                near = rf"(?:{IN_CONTRACTION}|(?<=[{STROKES}]))" if strokes else IN_CONTRACTION
-                parts.append(rf"(?!{near}(?!{words[i]}{gaps[i]}\.))")
+                near = [IN_CONTRACTION]
+                if strokes:
+                    # The "I" of "I'm" is a stroke there.
+                    near += [f"(?<=[{STROKES}])", f"(?<=[{STROKES}]['\u2019])"]
+                if i and tokens[i] in tuple(CONTRACTION_ENDS):
+                    near.append(f"{AFTER_ELEMENT}(?!{words[i]}{gaps[i]}{APOSTROPHE})")
+                parts.append(rf"(?!(?:{'|'.join(near)})(?!{words[i]}{gaps[i]}\.))")
             parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
             last = i == len(tokens) - 1
             if wanted[i + 1] and apart[i + 1][0] == "'":
@@ -7077,7 +7103,8 @@ def name_pattern(name, reading=0, seen=None):
                     # Nor right before a stroke ("PI agreement" is no "P
                     # Agreement").
                     parts.append(rf"(?!(?!{gaps[i]}\.)[{STROKES}])")
-                parts.append(r"[\W_]*" if joinable or period else r"[\W_]+")
+                between = rf"(?:[^\w{STROKES}]|_)" if bars[i] else r"[\W_]"
+                parts.append(between + ("*" if joinable or period else "+"))
             elif plain[i] or ((any(wanted) or any(plain)) and not period and apart[-1][:1] == "."):
                 # The period that ends the name ("Sean O'B.", "Sean O'Neil Jr.",
                 # "Taylor J Jr.") is not needed, but the label after it is still
@@ -7104,10 +7131,13 @@ def label_covers(name, reading):
     without a period needs none, as in name_pattern, so
     "Riley-Zoë2010" covers too, and the name may stand in small or capital
     letters, which only R2 and V2 read alike (fix round 3). These patterns
-    only cover; no rule finds a name with them."""
-    patterns = [name_pattern(name, reading)]
+    only cover; no rule finds a name with them. So the letters that ordinary
+    copy holds as words need no period here either: "Taylor A" with its label
+    covers the alias "Taylor", and "Taylor a list" has no label there
+    (Replikanti/interviewscam#102 fix round 2)."""
+    patterns = [name_pattern(name, reading, cover=True)]
     if reading:
-        patterns += [name_pattern(form, reading, seen) for form in (name, name.casefold(), name.upper())
+        patterns += [name_pattern(form, reading, seen, True) for form in (name, name.casefold(), name.upper())
                      for seen in (False, True)]
     return list(dict.fromkeys(patterns))
 
