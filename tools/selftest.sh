@@ -6531,6 +6531,8 @@ lone_word += [("김 민수", "김-민수", STORED, None), ("J Example", "j-examp
               ("J Example", "J EXAMPLE", STORED, 0), ("Riley J", "Riley J.x", STORED, 0),
               ("辻 Riley", "辻 R\u0456ley", [1, 2, 3], 1), ("井 Riley", "井 R\u0456ley", [1, 2, 3], 1),
               ("ガ Riley", "ガ R\u0456ley", [1, 2, 3], 1), ("J Example", "\u0408 Example", [1, 2, 3], 1),
+              ("く Riley", "く R\u0456ley", [1, 2, 3], 1), ("ð Riley", "ð R\u0456ley", [1, 2, 3], 1),
+              ("く く Riley", "く く Riley", STORED, 0), ("ð Riley", "ð-Riley", STORED, None),
               ("M. J Example", "M. J Example", STORED, 0), ("M. J Example", "M J Example", [], None),
               ("M O'Neil", f"M O{C}Neil", STORED, 1), ("Sean O Neil", "Sean O Neil", STORED, 0),
               ("Sean O Neil", "sean-o-neil", STORED, None), ("Sean O Neil", "Sean O 'Neil", STORED, None),
@@ -6557,6 +6559,7 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-lone-word-members", got == [], f"wrong {got!r}")
 lone_none = [("Riley A", ("sent Riley a list",)), ("Riley S", ("Riley's list", f"Riley{C}s list")),
              ("T Page", ("can't page", f"can{C}t page")), ("J", ("J x",)), ("J K", ("j,k",)), ("J 7", ("j 7",)), ("J ٧", ("j ٧",)),
+             ("J 23", ("j 23",)), ("S Page", ("the 1990's page", f"the 1990{C}s page")),
              ("J Example", ("JExample",)), ("Riley J", ("Riley Jones",)), ("辻 Riley", ("辻Riley", "高辻 Riley")),
              ("辻", ("高辻",)), ("김 민수", ("김민수",))]
 try:
@@ -6589,6 +6592,9 @@ try:
     got = [(n, r) for n in ("J. Example", "Б. Иванов", "א. כהן", "ו. م.Page", "Sean O'Neil", "J K", "J",
                               "Avery Exampleton") for r in R
            if sc.IN_CONTRACTION in sc.name_pattern(n, r).pattern]
+    # Nor another separator after a letter that takes its period.
+    got += [(n, r) for n in ("く. Riley", "ו. م.Page", "I. Page") for r in R
+            if "(?:(?![" in sc.name_pattern(n, r).pattern]
     got += [("no such letter", r) for r in STORED if sc.IN_CONTRACTION not in sc.name_pattern("J Example", r).pattern]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
@@ -6614,6 +6620,9 @@ try:
                         ("Taylor I", "Taylor", ("TAYLOR I", "taylor i")), ("Taylor L", "Taylor", ("TAYLOR L",)),
                         ("Riley A Example", "Riley", ("Riley a Example",)), ("Taylor Á", "Taylor", ()),
                         ("Taylor ノ", "Taylor", ()), ("Taylor ו", "Taylor", ()), ("Taylor 丨", "Taylor", ()),
+                        ("ノ Taylor", "Taylor", ("ノ-Taylor",)), ("י Taylor", "Taylor", ()), ("く Taylor", "Taylor", ("く-TAYLOR",)),
+                        ("ð Taylor", "Taylor", ("Ð TAYLOR",)), ("く く Taylor", "Taylor", ()), ("井 Taylor", "Taylor", ()),
+                        ("ˆ Taylor", "Taylor", ()), ("丶 Taylor", "Taylor", ()),
                         ("J K", "J", ("j k",)), ("I Taylor", "Taylor", ("I-Taylor",)), ("Riley A Ḫana", "Riley", ())):
         for t in (n, *texts):
             out = flagged(n, a, "", t), flagged(n, a, f"Ask {n} x", t), flagged(n, a, f"Ask {a}. x", t)
@@ -6697,7 +6706,8 @@ try:
                        ("Riley S", "'S" * 25_000), ("S Page", "'S" * 25_000), ("X Smith", "X|" * 25_000),
                        ("J " * 20 + "Smith", "J | " * 12_500), ("ガ\u3099 " * 20 + "Smith", "力|. " * 12_500),
                        ("װ " * 20 + "Smith", "|| " * 17_000), ("ǁ " * 20 + "Smith", "|| " * 17_000),
-                       ("S " * 20 + "Smith", "'s " * 17_000)):
+                       ("S " * 20 + "Smith", "'s " * 17_000), ("く Taylor", "く " * 25_000),
+                       ("ð Taylor", "ð " * 25_000), ("く く Taylor", "く " * 25_000), ("井 Taylor", "井 " * 25_000)):
         folds = [sc.name_fold(text, r) for r in R]
         patterns = [sc.name_pattern(name, r) for r in R]
         start = time.process_time()
@@ -6705,10 +6715,14 @@ try:
         hit = [r for r in R if folds[r] and patterns[r].search(folds[r])]
         signal.alarm(0)
         got.append((hit, round(time.process_time() - start, 3)))
-    # The patterns of label_covers free every lone letter, a stroke too.
+    # The patterns of label_covers free every lone letter, also one that reads
+    # as a stroke or as a sign ("ノ" as "/", "ߺ" as "_").
     for name, text in (("I " * 20 + "Smith", "| " * 25_000), ("J " + "I " * 20 + "Smith", "J | " * 12_500),
                        ("L " * 20 + "Smith", "| " * 25_000), ("丨 " * 20 + "Smith", "丨 " * 25_000),
-                       ("װ " * 20 + "Smith", "|| " * 17_000), ("A " * 20 + "Smith", "a " * 25_000)):
+                       ("I " * 20 + "Smith", "丨 " * 25_000), ("丨 " * 20 + "Smith", "| " * 25_000),
+                       ("װ " * 20 + "Smith", "|| " * 17_000), ("A " * 20 + "Smith", "a " * 25_000),
+                       ("ノ Taylor", "/" * 50_000), ("י Taylor", "' " * 25_000), ("ߺ Taylor", "_" * 50_000),
+                       ("ノ י Taylor", "/'" * 25_000), ("ŀ Taylor", "I·" * 25_000)):
         folds = [sc.name_fold(text, r) for r in R]
         patterns = [sc.label_covers(name, r) for r in R]
         start = time.process_time()
