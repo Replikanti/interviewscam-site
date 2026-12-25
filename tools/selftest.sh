@@ -6342,8 +6342,9 @@ row("name-second-reading-cost", isinstance(got, list) and all(s < 5 for s in got
 # both; a stroke stands for the space of a voiced kana here as before a period;
 # an apostrophe at its end is read in V1 to V3 where the text around it is
 # right to left too, and in R0 to R3 everywhere. The other rows have cases of
-# these forms; in -none a quote before a word is no apostrophe of the name, and
-# the initial of "Vasil' K." keeps its period.
+# these forms, and the label counts after the period of a joined initial at the
+# end ("Sean O'B.", fix round 2); in -none a quote before a word is no
+# apostrophe of the name, and the initial of "Vasil' K." keeps its period.
 C = "\u2019"
 HE = "\u05d2'\u05d5\u05df Example"
 apostrophe = [("Sean O'Neil", "Sean O'Neil", STORED, 0), ("Sean O'Neil", f"Sean O{C}Neil", STORED, 1),
@@ -6399,12 +6400,16 @@ other_side += [("'t Example", "Riley van 't Example", STORED, 0),
                (f"{HD}' {HW}", f"{HD}' {HW}", ALL, 0), (f"{HW} '{HD} {HW}", f"{HW} '{HD} {HW}", ALL, 0),
                (f"{HW} {HD}'", f"{HS} {HW} {HD}' {HS}", ALL, 0), (f"'{HD} {HW}", f"{HS} '{HD} {HW} {HS}", ALL, 0),
                (f"{HW} {HD}'", f"{HW} {HD}'", STORED, 0), (f"'{HD} {HW}", f"'{HD} {HW}", STORED, 0)]
+initial_last = [("Sean O'B.", "Sean O'B.", STORED), ("Sean O'B.", f"Sean O{C}B.", STORED),
+                ("Sean O'B.", "Sean O'B", STORED), ("Sean O'B.", "Sean O'B\u20d2.", [1, 2, 3]),
+                ("Sean O'B", "Sean O'B.", []), ("Sean B.", "Sean B..", [])]
 try:
     got = [(n, t, found(n, f"Ask {t} about it")) for n, t, *want in other_side
            if found(n, f"Ask {t} about it") != tuple(want)]
     # The label stands after the apostrophe of a name's end, which the match takes.
     got += [(n, labelled(n, f"Ask {n}{L}")) for n in ("Riley P'", "Rock 'n'", "'t Example", "Riley van 't Example")
             if labelled(n, f"Ask {n}{L}") != STORED]
+    got += [(n, t, labelled(n, f"Ask {t}{L}")) for n, t, want in initial_last if labelled(n, f"Ask {t}{L}") != want]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-apostrophe-other-side", got == [], f"{len(other_side)} cases, wrong: {got!r}")
