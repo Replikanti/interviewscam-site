@@ -93,7 +93,8 @@ touches a stroke on either side ("Riley T" is not in "Riley. It"); in the patter
 none of the first two cases holds, so the label of "Taylor A" covers the alias "Taylor"
 (rows `confusables/name-lone-word*`, of the stroke `name-lone-word-stroke` and
 `name-lone-word-stroke-keeps`, of a contraction `name-lone-word-contraction` and
-`name-lone-word-contraction-keeps`, of the cover `name-lone-word-cover`,
+`name-lone-word-contraction-keeps`, of the cover `name-lone-word-cover`, of the time over strokes and
+signs, where such a letter is no separator before the next word, `name-lone-word-cost`,
 `render-persona/*alias-lone-word-*`,
 `pass-alias-inside-longer-lone-word-*`, `records-persona/*labelled-artifacts-lone-word-*`,
 `alias-lone-word-in-body`); and a lone letter that an apostrophe of the name touches on either side ("O'Neil",
