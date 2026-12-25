@@ -5655,6 +5655,18 @@ GAP = f"[{APART}{KANA_MARK}]*"
 APOSTROPHE = "['\u2019]"
 APOSTROPHE_RUN = f"{APOSTROPHE}(?:[^\\w{STROKES}]|_)*"
 APOSTROPHE_FREE = f"(?:[^\\w'\u2019{STROKES}]|_)*"
+# The lone letters of a name that keep the period rule of an initial although
+# the name writes none (lone_word, Replikanti/interviewscam#102), in R0 and
+# past R0: "a" and "i" are the one-letter words of English, so "sent Riley a
+# list" is the same string as the name "Riley A"; past R0 the table reads "I",
+# "|" and "1" as "l" or as a stroke, so there a lone "l" or stroke would match
+# "| Example".
+LONE_IN_COPY = (("a", "i"), ("a", "i", "l", STROKE, STROKE_CJK))
+# Right after a letter or digit and an apostrophe: the letter there is the end
+# of a contraction or a possessive, so the names "Riley S" and "T Page" are not
+# in "Riley's" and "can't page". A quoted "'J Example'" has no letter before its
+# apostrophe and is found.
+IN_CONTRACTION = "(?<=[^\\W_]['\u2019])"
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
                                 KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
@@ -6448,8 +6460,9 @@ def stroke_pattern(text, reading):
     "i", "l", "1", and "L", which folds to "l", so "ii", a single "1" and a digit word of "1"s too) and
     is not its last word: under R3 and V3 a stroke also stands for a space,
     so on a text crafted of strokes the time grows polynomially (for a
-    one-letter word, an initial, the text carries its period or the
-    apostrophe the name has next to it; ADR-0004, Replikanti/interviewscam#91).
+    one-letter word the text carries its period or the apostrophe the name
+    has next to it, because a lone stroke needs one in every name
+    (LONE_IN_COPY); ADR-0004, Replikanti/interviewscam#91).
 
     A word of two or more digits in a folded name is a held one (DIGIT_RUN):
     the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
@@ -6870,15 +6883,32 @@ def lookup_urls(record):
     return listed, possible
 
 
+def lone_word(text, reading, wordy):
+    """Whether a lone letter of a name, folded to text under a reading, is
+    found without a period, given that the name writes none
+    (Replikanti/interviewscam#102). Not one that ordinary copy holds as a word
+    (LONE_IN_COPY) or that the table reads as an ASCII character which is no
+    letter ("З" as "3", "ノ" as "/"). A letter with capitals needs a word of
+    two or more letters in the name as well (wordy): "J" and "J K" are all over
+    the markup of a page."""
+    if (text.isascii() and not text.isalpha()) or text in LONE_IN_COPY[reading > 0]:
+        return False
+    return wordy or text.upper() == text.lower()
+
+
 @functools.lru_cache(maxsize=4096)
 def name_pattern(name, reading=0, seen=None):
     """A name as whole words under one reading of NAME_READINGS (rules 4, 9
     and 12): its alphanumeric tokens in order, with a run of other
     characters between them (or none, when every token has
     JOIN_MIN_LETTERS letters), and no letter or digit right before or
-    after. An initial (a single-letter token) matches only with a period
-    right after it ("A. Page", "a.page"), so it never meets ordinary copy
-    such as "a page". A lone letter that an apostrophe of the name touches
+    after. An initial (a single-letter token with a period in the name)
+    matches only with a period right after it ("A. Page", "a.page"), so it
+    never meets ordinary copy such as "a page". A single letter that the name
+    writes without a period ("J Example", "辻 Riley") is a word like any other,
+    with a period in the text or without, but for those of lone_word, which
+    stay initials, and never as the end of a contraction (IN_CONTRACTION,
+    Replikanti/interviewscam#102). A lone letter that an apostrophe of the name touches
     ("O'Neil", "Te'o", "van 't", "'t" at the start, "P'" at the end) has a
     second spelling, the apostrophe in the text in place of the period; the
     first spelling stays first, so a match that takes the period ends as
@@ -6920,16 +6950,19 @@ def name_pattern(name, reading=0, seen=None):
     # NFKC composes the acute once it stands first), so a name deferred
     # twice no longer meets its own text (Replikanti/interviewscam#56,
     # confusables/name-deferred-marks).
-    # The apostrophes are read before the fold: NFKC turns U+00B4, U+0384 and
-    # the Greek breathings into a space and a mark.
-    folded = fold_words(source.translate(apostrophes()))
-    if reading:
-        # Past R0 the combining marks drop after the case fold, as the
-        # readings drop them in the text (fix round 3): U+0130 folds to "i"
-        # + U+0307, and the mark, no word character, split "İvan" into the
-        # initial "i" and "van", so no reading found a bare "İvan Petrov".
-        folded = unicodedata.normalize(
-            "NFC", unicodedata.normalize("NFD", folded).translate(MARKS_DROPPED))
+    def fold(text):
+        # The apostrophes are read before the fold: NFKC turns U+00B4, U+0384
+        # and the Greek breathings into a space and a mark.
+        text = fold_words(text.translate(apostrophes()))
+        if reading:
+            # Past R0 the combining marks drop after the case fold, as the
+            # readings drop them in the text (fix round 3): U+0130 folds to "i"
+            # + U+0307, and the mark, no word character, split "İvan" into the
+            # initial "i" and "van", so no reading found a bare "İvan Petrov".
+            text = unicodedata.normalize(
+                "NFC", unicodedata.normalize("NFD", text).translate(MARKS_DROPPED))
+        return text
+    folded = fold(source)
     found = list(name_token().finditer(folded))
     tokens = [m.group() for m in found]
     before, after = name_bounds(reading, r"[^\W_]")
@@ -6965,6 +6998,12 @@ def name_pattern(name, reading=0, seen=None):
     def initial(tok):
         return tok[0].isalpha() and len(tok.translate(MARKS_DROPPED)) == 1
     lone = [initial(tok) for tok in tokens]
+    # The words that the name writes with a period, from the name as stored:
+    # the drawn order puts the period of a right-to-left letter before it. A
+    # letter that stands twice, once with a period, needs it both times.
+    stored = fold(name)
+    dotted = {m.group() for m in name_token().finditer(stored) if stored[m.end():m.end() + 1] == "."}
+    wordy = any(sum(c.isalpha() for c in tok) >= 2 for tok in tokens)
     # What stands before each token, and after the last one. An apostrophe
     # counts only where it touches a lone letter: the one of "van 't" does, the
     # "K." of "Vasil' K." is an initial. Each spelling is, per place, whether
@@ -6980,7 +7019,7 @@ def name_pattern(name, reading=0, seen=None):
         (False,) * len(apart), tuple(wanted),
         tuple(w and i > 0 and sep[0] == "'" for i, (w, sep) in enumerate(zip(wanted, apart))),
         tuple(w and i < len(tokens) and sep[-1] == "'" for i, (w, sep) in enumerate(zip(wanted, apart)))]))
-    words, gaps = [], []
+    words, gaps, plain = [], [], []
     for i, tok in enumerate(tokens):
         tok = cased[i] if cased else tok
         if seen is None:
@@ -7003,6 +7042,8 @@ def name_pattern(name, reading=0, seen=None):
             gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
         words.append(stroke_pattern(text, reading))
         gaps.append(gap)
+        plain.append(lone[i] and not (wanted[i] or wanted[i + 1]) and tokens[i] not in dotted
+                     and lone_word(text, reading, wordy))
 
     def spelling(wanted):
         # At the start the bound stands before the apostrophe, so an alias "'t
@@ -7011,7 +7052,12 @@ def name_pattern(name, reading=0, seen=None):
         # in both, or a text of them would be searched again from each.
         parts = [APOSTROPHE + APOSTROPHE_FREE] if wanted[0] else []
         for i, tok in enumerate(tokens):
-            period = lone[i] and not (wanted[i] or wanted[i + 1])
+            period = lone[i] and not (plain[i] or wanted[i] or wanted[i + 1])
+            if plain[i]:
+                # In a contraction only with its period, as an initial is found
+                # there. One lookahead, not two alternatives: both can hold, and
+                # the search would double per lone letter of the name.
+                parts.append(rf"(?!{IN_CONTRACTION}(?!{words[i]}{gaps[i]}\.))")
             parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
             last = i == len(tokens) - 1
             if wanted[i + 1] and apart[i + 1][0] == "'":
@@ -7023,10 +7069,11 @@ def name_pattern(name, reading=0, seen=None):
                 parts.append(APOSTROPHE_FREE + kana + APOSTROPHE_RUN)
             elif not last:
                 parts.append(r"[\W_]*" if joinable or period else r"[\W_]+")
-            elif any(wanted) and not period and apart[-1][:1] == ".":
-                # The period that ends the name ("Sean O'B.", "Sean O'Neil Jr.")
-                # is not needed, but the label after it is still right after the
-                # match. Only here: another name keeps its pattern.
+            elif plain[i] or ((any(wanted) or any(plain)) and not period and apart[-1][:1] == "."):
+                # The period that ends the name ("Sean O'B.", "Sean O'Neil Jr.",
+                # "Taylor J Jr.") is not needed, but the label after it is still
+                # right after the match; so is the one of the text after a lone
+                # letter at the end. Only here: another name keeps its pattern.
                 parts.append(rf"(?:{gaps[i]}\.)?")
         return "".join(parts)
     name = "|".join(map(spelling, spellings))
@@ -7043,8 +7090,9 @@ def label_covers(name, reading):
     reads the name once and without its marks, so it misses "Riley Zoë2010"
     in the second reading, which holds the digits, and "Riley Ḫana" in both,
     where the table reads the letter with its mark (Replikanti/interviewscam#97
-    fix round 1). The words may stand apart and the initials take their
-    period, or the apostrophe of the name, as in name_pattern, so
+    fix round 1). The words may stand apart, the initials take their period,
+    or the apostrophe of the name, and a lone letter that the name writes
+    without a period needs none, as in name_pattern, so
     "Riley-Zoë2010" covers too, and the name may stand in small or capital
     letters, which only R2 and V2 read alike (fix round 3). These patterns
     only cover; no rule finds a name with them."""
