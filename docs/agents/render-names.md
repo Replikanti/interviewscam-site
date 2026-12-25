@@ -83,11 +83,13 @@ at least `JOIN_MIN_LETTERS` (4) letters, so "A. Bout" or "Li Ke" never match "Ab
 initial (one letter plus only marks, with a period in the name) matches only with a period right
 after it ("A. Page", "a.page", never "a page"); a lone letter that the name writes without a period
 ("J Example", "김 민수", "Riley 辻") is a word like any other, with a period in the text or without
-(`lone_word`, Replikanti/interviewscam#102), but for three cases that stay initials: one that a
+(`lone_word`, Replikanti/interviewscam#102), but for four cases that stay initials: one that a
 reading folds to a member of `LONE_IN_COPY` (`a` and `i`, past R0 also `l` and the strokes) or to an
 ASCII character that is no letter, a letter with capitals in a name without a word of two or more
-letters ("J", "J K"), and the end of a contraction (`IN_CONTRACTION`: "Riley S" is not in "Riley's")
-(rows `confusables/name-lone-word*`, `render-persona/*alias-lone-word-*`,
+letters ("J", "J K"), the end of a contraction (`IN_CONTRACTION`: "Riley S" is not in "Riley's"), and
+in R3 and V3 a letter that touches a stroke on either side ("Riley T" is not in "Riley. It")
+(rows `confusables/name-lone-word*`, of the stroke `name-lone-word-stroke` and
+`name-lone-word-stroke-keeps`, `render-persona/*alias-lone-word-*`,
 `pass-alias-inside-longer-lone-word-*`, `records-persona/*labelled-artifacts-lone-word-*`,
 `alias-lone-word-in-body`); and a lone letter that an apostrophe of the name touches on either side ("O'Neil",
 "Te'o", "van 't", "'t" first or "P'" last in the name; not the "K." of "Vasil' K.") also with that
