@@ -8376,7 +8376,13 @@ def file_texts(rel, data, page):
     <template> content, tight, spaced and as Element.bidi_text joins it),
     attribute values, JSON-LD strings, and every string of a
     file that parses as JSON whatever its name. A file that is not UTF-8 is
-    read with replacement characters, so its text is scanned too."""
+    read with replacement characters, so its text is scanned too, with one
+    exception: a .png file (lower case, as PREVIEW_IMAGE_URL links it) that
+    is a card image and nothing but its pixels (pixels_only) is read by its
+    path alone, because a short name matches compressed pixels by chance
+    (Replikanti/interviewscam#103)."""
+    if rel.endswith(".png") and pixels_only(data):
+        return percent_decodings(rel)
     text = data.decode("utf-8", "replace")
     unescaped = html.unescape(text)
     scans = percent_decodings(rel) + [text] + percent_decodings(unescaped)
@@ -15918,7 +15924,9 @@ def png_chunks(data):
 def png_problems(data):
     """(o10) one card image: a PNG, IHDR first, PREVIEW_IMAGE_SIZE, 8-bit,
     colour type 2 or 6, no interlace, then only IDAT chunks, then an empty
-    IEND and nothing after it, every CRC right."""
+    IEND and nothing after it, every CRC right. Render rules 8 and 9 do not
+    read the bytes of a .png file that passes this and pixels_only, so a
+    looser form here opens them too."""
     chunks, problems = png_chunks(data)
     if not chunks:
         return problems
@@ -15985,6 +15993,29 @@ def png_pixels(data):
         rows.append(bytes(line))
         prior = line
     return width, height, bpp, rows
+
+
+def pixels_only(data):
+    """True when data is a card image (png_problems) whose image data is one
+    whole zlib stream of exactly its pixels, every row with a filter type of
+    PNG (0 to 4), so every byte of it has a place in the image (file_texts,
+    Replikanti/interviewscam#103). What the image data spells is not
+    judged: a name that stands in its bytes, stored or compressed, passes
+    (ADR-0004 part 5, known limit (c) of "the pixels of a card are not text")."""
+    if png_problems(data):
+        return False
+    chunks, _ = png_chunks(data)
+    width, height, _, colour = struct.unpack(">IIBB", chunks[0][1][:10])
+    row = width * PREVIEW_IMAGE_COLOUR_TYPES[colour] + 1
+    size = height * row
+    stream = zlib.decompressobj()
+    try:
+        raw = stream.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"),
+                                size + 1)
+    except zlib.error:
+        return False
+    return (len(raw) == size and stream.eof and not stream.unused_data
+            and max(raw[::row]) <= 4)
 
 
 def hex_rgb(value):
