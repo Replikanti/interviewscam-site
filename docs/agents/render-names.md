@@ -81,7 +81,11 @@ Replikanti/interviewscam#49) with at least one other character between them (`Av
 `Morgan+Placeholder`, `morgan_placeholder`), or none (`MorganPlaceholder`) only when every token has
 at least `JOIN_MIN_LETTERS` (4) letters, so "A. Bout" or "Li Ke" never match "About" or "like"; an
 initial (one letter plus only marks, with a period in the name) matches only with a period right
-after it ("A. Page", "a.page", never "a page"); a lone letter that the name writes without a period
+after it ("A. Page", "a.page", never "a page"), past R0 also after a space where the fold of the
+initial leaves one, as a voiced kana does ("ガ. Page" is found in "力 . Page", "A. Page" not in
+"A . Page"; Replikanti/interviewscam#91, rows `confusables/name-voiced-kana-initial*`,
+`name-kana-mark-initial-later-mark`, `name-stacked-mark-limits` for what stays unfound, and the
+`*voiced-kana-initial*` rows of `render-persona` and `records-persona`); a lone letter that the name writes without a period
 ("J Example", "김 민수", "Riley 辻") is a word like any other, with a period in the text or without
 (`lone_word`, Replikanti/interviewscam#102), but for four cases that stay initials: one that a
 reading folds to a member of `LONE_IN_COPY` (`a` and `i`, past R0 also `l`), to an ASCII character
@@ -108,7 +112,18 @@ O'Neil" (an alias "Sean O Neil" finds the first two; rows `confusables/name-apos
 `render-persona/*alias-apostrophe-*`, `pass-alias-inside-longer-apostrophe*`,
 `pass-hidden-alias-apostrophe-*`,
 `pass-hidden-alias-initial-no-apostrophe`, `records-persona/*labelled-artifacts-apostrophe*`,
-`alias-apostrophe-*in-body`, and the real build `render/pass-persona-apostrophe`);
+`alias-apostrophe-*in-body`, and the real build `render/pass-persona-apostrophe`); in V1 to V3 a name whose apostrophe at an end
+touches a longer word is searched as it is drawn alone and as it is drawn inside right-to-left text
+(`alone`, Replikanti/interviewscam#91, `confusables/name-apostrophe-mixed-word`);
+
+after the last word the match takes the signs that the name itself has there ("Sean Jr.", "Sean Neil
+(HR)"), or only the first of them if the text has no more ("Sean O'Neil Jr." for the name "Sean
+O'Neil Jr.,"), each after an optional space, so the label right after them counts; they never decide
+whether the name is found, and a text with other or more signs keeps its label off; the period after a
+lone last letter, or right after the last word of a name that has another lone letter without a period
+or with an apostrophe, may also stand after the stroke that R3 and V3 read for the space of a voiced
+kana, and there it does decide (Replikanti/interviewscam#91, `confusables/name-own-end-*`,
+`render-persona/*alias-end-punctuation-*`);
 
 a match runs over the marks right after its end (possessive, after the last token only) that attach
 to its last letter (`end_marks`: the marks of the letter's script by `script_word`, the first word

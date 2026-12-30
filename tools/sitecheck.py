@@ -6459,7 +6459,8 @@ def stroke_pattern(text, reading):
     space that follows is the label's or the next word's. It drops at the
     end of each token of name_pattern too, and before the period of an
     initial, where no space follows, name_pattern takes the text with that
-    space or without it. A name of nothing else matches nothing, as one
+    space or without it, for a voiced kana without the KANA_MARK as well
+    (Replikanti/interviewscam#91). A name of nothing else matches nothing, as one
     that folds to no text. No two GAPs meet over a run of separators unless
     the name holds an APART of its own, so without one the search is linear
     in the length of such a run. It is not linear in the text for a name with
@@ -6910,7 +6911,7 @@ def lone_word(text, reading, wordy):
 
 
 @functools.lru_cache(maxsize=4096)
-def name_pattern(name, reading=0, seen=None, cover=False):
+def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     """A name as whole words under one reading of NAME_READINGS (rules 4, 9
     and 12): its alphanumeric tokens in order, with a run of other
     characters between them (or none, when every token has
@@ -6927,6 +6928,12 @@ def name_pattern(name, reading=0, seen=None, cover=False):
     first spelling stays first, so a match that takes the period ends as
     before, and a name without such a letter has the first one alone
     (Replikanti/interviewscam#101).
+
+    What the name itself has after its last word ("Sean Jr.", "Sean Neil (HR)")
+    is not needed, but the match ends after as much of it as the text has, so
+    the label there is right after the name. An initial that ends in a voiced
+    kana ("ガ. Page") takes a space before its period or apostrophe, because the
+    fold of the text has one there (both Replikanti/interviewscam#91).
 
     The tokens, the initials and the letter counts come from the name as R0
     reads it (in the drawn order for V1 to V3), and only each token's text is
@@ -6947,9 +6954,12 @@ def name_pattern(name, reading=0, seen=None, cover=False):
     folded as it is written, with its case, marks and invisibles, as the text
     of a page is in its first or its second reading (skeleton_fold). With cover,
     also for label_covers only, no lone letter that the name writes without a
-    period needs one, not even those of lone_word."""
+    period needs one, not even those of lone_word. alone is for the call that
+    name_pattern makes itself: V1 to V3 search a name whose apostrophe at an end
+    touches a word of more than one letter as it is drawn alone, and as it is
+    drawn inside text of the direction of that word."""
     visual = reading != 0 and NAME_READING_FORMS[reading][2]
-    source = name
+    source, both = name, False
     if visual:
         # An apostrophe at an end of the name is drawn next to its letter where
         # the text around it runs the same way; alone, the name would leave it
@@ -6958,6 +6968,14 @@ def name_pattern(name, reading=0, seen=None, cover=False):
         ends = name.translate(apostrophes()).translate(MARKS_DROPPED)
         first = "\u200f" if ends[:1] == "'" and ends[1:2].isalpha() else ""
         last = "\u200f" if ends[-1:] == "'" and ends[-2:-1].isalpha() else ""
+        # Next to a longer word the text around it decides on which side it is
+        # drawn, so the name is searched in both forms: with alone it keeps the
+        # mark only at a lone letter, where the other form would drop the
+        # apostrophe that such a letter needs (Replikanti/interviewscam#91).
+        lone_ends = "" if ends[2:3].isalnum() else first, "" if ends[-3:-2].isalnum() else last
+        both = not alone and lone_ends != (first, last)
+        if alone:
+            first, last = lone_ends
         source = visual_order(first + name + last)
         if first or last:
             source = source.replace("\u200f", "")
@@ -7010,6 +7028,17 @@ def name_pattern(name, reading=0, seen=None, cover=False):
         cased = name_token().findall(unicodedata.normalize("NFKC", source).translate(INVISIBLE))
     if cased and len(cased) != len(tokens):
         cased = None
+    # The words with their marks, also for R1 and R2, which fold them without:
+    # only so written does a word show that it ends in a voiced kana.
+    written = cased or name_token().findall(unicodedata.normalize("NFKC", source).translate(INVISIBLE))
+    if len(written) != len(tokens):
+        written = tokens
+
+    def read(text):
+        if seen is None:
+            return name_fold(text, reading, drawn=True, name=True)
+        capital_i, stroke, _ = NAME_READING_FORMS[reading]
+        return skeleton_fold(text, capital_i, False, stroke, seen)
     joinable = all(sum(c.isalpha() for c in tok) >= JOIN_MIN_LETTERS for tok in tokens)
 
     def initial(tok):
@@ -7039,11 +7068,7 @@ def name_pattern(name, reading=0, seen=None, cover=False):
     texts, words, gaps = [], [], []
     for i, tok in enumerate(tokens):
         tok = cased[i] if cased else tok
-        if seen is None:
-            text = name_fold(tok, reading, drawn=True, name=True)
-        else:
-            capital_i, stroke, _ = NAME_READING_FORMS[reading]
-            text = skeleton_fold(tok, capital_i, False, stroke, seen)
+        text = read(tok)
         if not text:
             return NEVER
         # Past R0 GAP may stand before an initial's period as inside a
@@ -7052,10 +7077,15 @@ def name_pattern(name, reading=0, seen=None, cover=False):
         # stroke_pattern drops the KANA_MARK at the end of an initial with
         # the space of a voiced kana before it, and no space follows here, so
         # the period takes the text with that space and without it
-        # (Replikanti/interviewscam#86 fix round 2). Only the stroke readings
-        # keep the marks of a name, so a stroke stands for the space too.
+        # (Replikanti/interviewscam#86 fix round 2), also where one more mark
+        # stands after it. A voiced kana alone leaves its space before the
+        # period too, but at the end of a word the fold drops it, so the word
+        # is read with a period for that (Replikanti/interviewscam#91). Only
+        # the stroke readings keep the marks of a name, so a stroke stands for
+        # the space too.
         gap = GAP if reading else ""
-        if reading and re.search(f" {KANA_MARK}{APART}*$", text):
+        if reading and (re.search(f"(?: {KANA_MARK}{APART}*|{KANA_MARK}{APART}+)$", text)
+                        or read(written[i] + ".").endswith(" .")):
             gap = f"{GAP}(?:[ {STROKES}]{GAP})?"
         texts.append(text)
         words.append(stroke_pattern(text, reading))
@@ -7077,6 +7107,13 @@ def name_pattern(name, reading=0, seen=None, cover=False):
         bar = f"il{STROKES}" if strokes else ""
         if plain[i] and not any(c.isalnum() for c in text if c not in bar):
             own[i] = STROKES if text[0] in bar else re.escape(text[0])
+
+    # Before each sign that the name has after its last word. An apostrophe there
+    # is in R0 any that a name can have, as the fold leaves it (U+00B4 is a space
+    # and U+0301, U+FF07 is U+0027), and past R0 they are one.
+    space = f"{GAP}(?: {GAP})?" if reading else " ?"
+    quote = APOSTROPHE if reading else "[{}]".format("".join(sorted(
+        {unicodedata.normalize("NFKC", chr(cp))[-1] for cp in apostrophes()})))
 
     def spelling(wanted):
         # At the start the bound stands before the apostrophe, so an alias "'t
@@ -7114,17 +7151,42 @@ def name_pattern(name, reading=0, seen=None, cover=False):
                     parts.append(rf"(?!(?!{gaps[i]}\.)[{STROKES}])")
                 between = rf"(?:(?![{own[i]}])[\W_])" if own[i] else r"[\W_]"
                 parts.append(between + ("*" if joinable or period else "+"))
-            elif plain[i] or ((any(wanted) or any(plain)) and not period and apart[-1][:1] == "."):
-                # The period that ends the name ("Sean O'B.", "Sean O'Neil Jr.",
-                # "Taylor J Jr.") is not needed, but the label after it is still
-                # right after the match; so is the one of the text after a lone
-                # letter at the end. Only here: another name keeps its pattern.
-                parts.append(rf"(?:{gaps[i]}\.)?")
+            if last:
+                # What the name has after its last word ("Sean Jr.", "Sean Neil
+                # (HR)") is not needed, but the match takes it, or as much of it
+                # from its start as the text has, so the label after it is right
+                # after the match. The bound stands before these signs as well,
+                # so they never decide whether the name is found.
+                rest = apart[-1]
+                if wanted[-1] or (period and rest[:1] == "."):
+                    rest = rest[1:]
+                rest = read(rest).replace(" ", "")
+                signs = ""
+                for c in reversed(rest):
+                    signs = "(?:" + space + (quote if c == "'" else re.escape(c)) + signs + ")?"
+                # The first sign is needed here, or this way would match nothing
+                # and the period below would never be tried.
+                ends = [after + signs[:-1]] if signs else []
+                # So is a period of the text after a lone letter, and the one of
+                # such a name's end. No bound before it: in R3 and V3 its gap may
+                # start with the stroke of a voiced kana, which the bound refuses.
+                if plain[i] or ((any(wanted) or any(plain)) and not period and apart[-1][:1] == "."):
+                    ends.append(rf"{gaps[i]}\.")
+                if ends:
+                    parts.append(f"(?:{'|'.join(ends)})?")
         return "".join(parts)
-    name = "|".join(map(spelling, spellings))
+    spelled = "|".join(map(spelling, spellings))
     if len(spellings) > 1:
-        name = f"(?:{name})"
-    return re.compile(f"{before}{name}{after}")
+        spelled = f"(?:{spelled})"
+    pattern = f"{before}{spelled}{after}"
+    if both:
+        # The name as drawn alone first: in it the apostrophe of the end is at
+        # the end, so the match takes it and the label after it counts. The
+        # forms differ only where the name has right-to-left letters.
+        drawn_alone = name_pattern(name, reading, seen, cover, True).pattern
+        if drawn_alone != pattern:
+            pattern = f"{drawn_alone}|{pattern}"
+    return re.compile(pattern)
 
 
 @functools.lru_cache(maxsize=4096)
