@@ -216,10 +216,13 @@ and in capital letters (`label_covers`; it only covers and finds no name; rows
 `render-persona/*alias-inside-longer-*`, `confusables/name-second-reading-longer-name`). A cover
 does not run across a sentence end between two words: `.`, `!` or `?` followed by a blank
 (whitespace or a Hangul filler), after any non-word characters (`sentence_break`,
-Replikanti/interviewscam#104). It does after a one-letter word with capitals (an initial) and where
-the stored name has one of the three marks. Neither run of the lookahead goes over a sign that a
-word on either side reads as (`ノ` as `/`). Rows `confusables/name-cover-sentence`, `-keeps`,
-`-cost` and `render-persona/*alias-inside-longer-sentence-*`;
+Replikanti/interviewscam#104). Exempt per mark: those the stored name has at that place, each once
+and in order; where it has none, one full stop after a one-letter word with capitals. The runs of
+the lookahead stop at strokes next to a word of `i`, `l`, signs and strokes alone, and at the sign
+a word on either side starts with (`ノ` as `/`). Before words that read as marks (`ʔ` as `?`) a
+mark counts only with all of them after its blank. Rows
+`confusables/name-cover-sentence`, `-keeps`, `-cost` and
+`render-persona/*alias-inside-longer-sentence-*`;
 
 the label after a name is read with the same reading (`label_pattern`), so each reading finds a case
 alone (rows `label-r1-only`, `-r2-only`, `-v1-only`, `-v2-only`, `*-times-for-space*` for R0,

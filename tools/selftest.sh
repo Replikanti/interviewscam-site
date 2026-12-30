@@ -7050,8 +7050,8 @@ finally:
 row("name-own-end-cost", isinstance(got, list) and all(s < 5 for s in got), f"got (seconds) {got!r}")
 # A label does not cover a shorter name across a sentence end between two words
 # of the longer one (label_covers, Replikanti/interviewscam#104): the sentence
-# that ends there names the shorter one, without a label. An initial keeps the
-# cover, and so does a mark that the stored name has there.
+# that ends there names the shorter one, without a label. The one full stop of an
+# initial keeps the cover, and so do the marks that the stored name has there.
 def covered(name, aliases, text):
     record = types.SimpleNamespace(
         section="reports", rel="content/reports/persona-1.md", data={}, artifacts=[],
@@ -7075,7 +7075,25 @@ try:
                 ("Riley O'Neil", ["Riley"], "Riley. O'Neil"), ("\u8fbb Riley", ["\u8fbb"], "\u8fbb. Riley"),
                 # The mark at the end of an element, and a period that the
                 # stored name does not have.
-                (long, both, "Riley.</p><p>Example Taylor"), ("Riley Jr Example", both, "Riley Jr. Example"))
+                (long, both, "Riley.</p><p>Example Taylor"), ("Riley Jr Example", both, "Riley Jr. Example"),
+                # An initial takes one full stop: no other mark, no second one.
+                ("Riley J Taylor", ["Riley J"], "Did you meet Riley J? Taylor"),
+                ("Riley J Taylor", ["Riley J"], "Riley J! Taylor"), ("Riley J Taylor", ["Riley J"], "Riley J\u2026 Taylor"),
+                ("Riley J Taylor", ["Riley J"], "Riley J.. Taylor"), ("Riley J Taylor", ["Riley J"], "Riley J.! Taylor"),
+                ("Riley J. Taylor", ["Riley J."], "Riley J.. Taylor"), ("Riley J. Taylor", ["Riley J."], "Riley J.? Taylor"),
+                # A stored mark exempts that mark alone, once.
+                ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr.? Taylor"), ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr! Taylor"),
+                ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr.. Taylor"), ("Riley Jr. Example", both, "Riley Jr! Example"),
+                ("Quinn.Jos\u00e910", ["Quinn"], "Quinn? Jos\u00e910"),
+                # A stroke before or after the mark, past R0, on a name that
+                # only the stroke reading finds.
+                (long, ["Riley"], "R|ley |. Example Taylor"), (long, ["Riley"], "R|ley.| Example Taylor"),
+                # A sentence end before a word that itself reads as a mark.
+                ("Riley \u0294", ["Riley"], "R\u0456ley? \u0294"), ("Riley \u0294", ["Riley"], "R\u0456ley. \u0294"),
+                # Further marks before the word are behind the same stop.
+                ("Riley \ua4f8", ["Riley"], "R\u0456ley.. \ua4f8"),
+                ("Riley \u0294", ["Riley"], "R\u0456ley. (\u0294"),
+                ("Riley \u01c3 \u01c3", ["Riley"], "R\u0456ley. \u01c3 \u01c3"))
            if (out := covered(n, a, t + L)) != ["aliases[0]"]]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
@@ -7100,6 +7118,17 @@ try:
                 ("\u05db\u05d4\u05df. \u05d3\u05d5\u05d3", ["\u05db\u05d4\u05df"], f"\u05db\u05d4\u05df. \u05d3\u05d5\u05d3{L}", []),
                 ("\u05d0. Page", ["Page"], f"\u05d0. Page{L}", []),
                 (long, both, f"Riley</p><p>Example Taylor{L}", []),
+                # A word that itself reads as "?", ".", "!" or "." past R0.
+                ("Riley \u0294", ["Riley"], f"Riley \u0294{L}", []), ("Riley \u0660", ["Riley"], f"Riley \u0660{L}", []),
+                ("Riley \u01c3", ["Riley"], f"Riley \u01c3{L}", []), ("Riley \ua4f8", ["Riley"], f"Riley \ua4f8{L}", []),
+                ("Riley \u0294 Taylor", both, f"Riley \u0294 Taylor{L}", []),
+                # Two of them in a row are no stop, a blank and a word.
+                ("Riley \u01c3 \u01c3", ["Riley"], f"Riley \u01c3 \u01c3{L}", []),
+                # A next word that a run of strokes can be.
+                ("Rowan \u4e28", ["Rowan"], f"Rowan.\u4e28{L}", []),
+                # Stored marks, also two of them.
+                ("Yahoo! Smith", ["Yahoo"], f"Yahoo! Smith{L}", []), ("Who? Smith", ["Who"], f"Who? Smith{L}", []),
+                ("Yahoo?! Smith", ["Yahoo"], f"Yahoo?! Smith{L}", []),
                 ("Riley Example", [], "Riley. Example", ["name"]))
            if (out := covered(n, a, t)) != want]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
@@ -7113,7 +7142,10 @@ try:
     for name, text in ((long, "Riley. " * 8000), (long, "Riley" + ". " * 25_000 + "x"),
                        (long, "Riley" + "." * 50_000), (long, "Riley" + '."' * 25_000),
                        (long, "Riley" + " " * 50_000), ("\u30ce Taylor", "/" * 50_000),
-                       ("\u4e28\u4e28 Smith", "\u4e28\u4e28 " * 8000)):
+                       ("\u30ce'Taylor", "/" * 50_000), ("L'Taylor", "| " * 25_000),
+                       ("\u0294 \u0294 Smith", "? " * 25_000),
+                       # Only the first blank after a mark is tried.
+                       ("Riley \u0294", "Riley" + ". " * 25_000 + "x")):
         folds = [sc.name_fold(text, r) for r in R]
         patterns = [sc.label_covers(name, r) for r in R]
         start = time.process_time()
