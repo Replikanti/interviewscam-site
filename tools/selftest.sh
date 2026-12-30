@@ -6347,7 +6347,7 @@ row("name-second-reading-cost", isinstance(got, list) and all(s < 5 for s in got
 # right to left too, and in R0 to R3 everywhere. The other rows have cases of
 # these forms, and the label counts after the period of a joined initial at the
 # end ("Sean O'B.", fix round 2) and of a longer last word of such a name
-# ("Sean O'Neil Jr.", fix round 3; "Sean Jr." stays as it was); in -none a
+# ("Sean O'Neil Jr.", fix round 3; so it does for "Sean Jr.", #91); in -none a
 # quote before a word is no apostrophe of the name, and the initial of
 # "Vasil' K." keeps its period.
 C = "\u2019"
@@ -6410,7 +6410,7 @@ initial_last = [("Sean O'B.", "Sean O'B.", STORED), ("Sean O'B.", f"Sean O{C}B."
                 ("Sean O'B", "Sean O'B.", []), ("Sean B.", "Sean B..", []),
                 ("Sean O'Neil Jr.", "Sean O'Neil Jr.", STORED), ("Riley Te'o Sr.", f"Riley Te{C}o Sr.", STORED),
                 ("Sean O'Neil Jr.", "Sean O'Neil Jr", STORED), ("Sean O'Neil", "Sean O'Neil.", []),
-                ("Sean O'Neil B.", "Sean O'Neil B..", []), ("Sean Jr.", "Sean Jr.", [])]
+                ("Sean O'Neil B.", "Sean O'Neil B..", []), ("Sean Jr.", "Sean Jr.", STORED)]
 try:
     got = [(n, t, found(n, f"Ask {t} about it")) for n, t, *want in other_side
            if found(n, f"Ask {t} about it") != tuple(want)]
@@ -6460,7 +6460,7 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-apostrophe-keeps", got == [], f"lost {got!r}")
 try:
     got = [(n, r) for n in ("Dell'Acqua", "Sa'ad Example", "M. Smith", "Avery Exampleton", "Vasil' K.",
-                              "'Riley' Example", "Riley 'Zo Example", "Riley Examples'", "M. 'Zo' Smith") for r in R
+                              "'Riley' Example", "Riley 'Zo Example", "M. 'Zo' Smith") for r in R
            if C in sc.name_pattern(n, r).pattern]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
@@ -6737,6 +6737,152 @@ finally:
     signal.alarm(0)
 row("name-lone-word-cost", isinstance(got, list) and all(h == [] and s < 5 for h, s in got),
     f"got (found, seconds) {got!r}")
+# Initials with marks, and what a name has before its first and after its last
+# word (Replikanti/interviewscam#91). name-voiced-kana-initial: the fold of a
+# voiced kana ends in a space, which the fold of the word alone drops and the
+# text keeps before the period or the apostrophe after it, so the initial takes
+# a space there; "ガ . Page" and "力 . Page" are the same fold. -none: no other
+# initial takes one, and none is found without its period. A mark after the
+# sound mark (name-kana-mark-initial-later-mark) hides that space as well.
+# name-stacked-mark-limits pins what stays as it is (ADR-0004 part 5): an
+# initial that folds to marks alone would be found glued to any letter, and a
+# stacked mark together with a second change that only R3 reads is found by R5
+# alone.
+try:
+    m, h, d = "\u3099", "\u309a", "\u20d2"
+    P = "P\u0430ge"
+    voiced = [("ガ. Page", f"ガ. {P}", [1, 2, 3], 1), ("が. Page", f"が. {P}", [1, 2, 3], 1),
+              ("ゴ. Page", f"ゴ. {P}", [1, 2, 3], 1), ("パ. Page", f"パ. {P}", [1, 2, 3], 1),
+              ("ガ'Page", f"ガ'{P}", [1, 2, 3], 1), ("ガ. Ivan", "ガ. lvan", [3], 3),
+              ("Page ガ.", f"{P} ガ.", [1, 2, 3], 1), ("Page ガ.", "Page ガ.", STORED, 0),
+              ("ガ. Page", "ガ. Page", STORED, 0), ("ガ. Page", "ガ . Page", [1, 2, 3], 1),
+              ("ガ. Page", "力 . Page", [1, 2, 3], 1)]
+    got = [(n, t, found(n, f"Ask {t} about it"), labelled(n, f"Ask {t}{L}")) for n, t, *want in voiced
+           if (found(n, f"Ask {t} about it"), labelled(n, f"Ask {t}{L}")) != (tuple(want), want[0])]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-voiced-kana-initial", got == [], f"{len(voiced)} cases, wrong: {got!r}")
+try:
+    got = [(n, t, hits(n, f"Ask {t} x")) for n, texts in (
+        ("A. Page", ("A . Page", "A Page")), (f"力{m}. Page", ("力 . Page",)),
+        ("力. Page", ("力 . Page",)), ("ガ. Page", ("ガ Page", f"ガ {P}", "xガ. Page")),
+        ("ガ'Page", ("ガ Page", f"ガ{P}"))) for t in texts if hits(n, f"Ask {t} x")]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-voiced-kana-initial-none", got == [], f"found {got!r}")
+try:
+    later = [(f"力{m}{x}. Page", f"ガ{x}. Page", [3], 1) for x in ("\u0940", Z + d)]
+    got = [(ascii(n), ascii(t), found(n, f"Ask {t} about it"), labelled(n, f"Ask {t}{L}")) for n, t, *want in later
+           if (found(n, f"Ask {t} about it"), labelled(n, f"Ask {t}{L}")) != (tuple(want), want[0])]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-kana-mark-initial-later-mark", got == [], f"{len(later)} cases, wrong: {got!r}")
+try:
+    n, k = f"ヽ{d}{h}. Page", f"カ\u0940{m}ク"
+    limits = [(n, f"ヽ{d}. Page", [], 1), (n, "Ask . Page", [], 1), (n, "x . Page", [], 1),
+              (n, f"xヽ{d}. Page", [], 1), (n, f"x{d}. Page", [], 1),
+              (k, f"力\u0940{m}ク", [1, 2], 1), (f"{k} Ivan", f"力\u0940{m}ク Ivan", [2], 2),
+              (f"{k} Ivan", f"力\u0940{m}ク lvan", [], 3)]
+    got = [(ascii(n), ascii(t), found(n, f"Ask {t} about it")) for n, t, *want in limits
+           if found(n, f"Ask {t} about it") != tuple(want)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-stacked-mark-limits", got == [], f"{len(limits)} cases, wrong: {got!r}")
+# An apostrophe at an end of a name that touches a word of two scripts is drawn
+# at one side of it alone and at the other inside right-to-left text, so V1 to
+# V3 search both forms: at the end (the first three), at the start, and with
+# one at each end. The name alone comes first, so its match takes the
+# apostrophe and the label after it counts. A lone letter there has one form,
+# or "כהן ג" would be the name "כהן ג'".
+try:
+    V, Y, AR, A2, D2 = [4, 5, 6], "\u5c71\u7530", "\u0633\u0644\u0627\u0645", "\u05d0\u05d1", "\u05d2\u05d3"
+    mixed = [(f"{Y} Neil{w}'", f"{Y} Neil{A2}'{D2} {w}", V, []) for w in (HS, AR)]
+    mixed += [(f"{Y} Neil{w}'", f"{Y} Neil'{w}", V, V) for w in (HS, AR)]
+    mixed += [(f"{Y} Neil{w}'", f"{Y} Neil{w}'", ALL, ALL) for w in (HS, AR, A2)]
+    mixed += [(f"'{A2}Neil Page", f"'{A2}Neil Page", ALL, ALL), (f"'{A2}Neil Page", f"{A2}Neil Page", ALL, ALL),
+              (f"'{A2}Neil Page", f"{A2}'Neil Page", V, V), (f"'{HS}Neil Page", f"{HS}'Neil Page", V, V),
+              (f"'{A2}Neil Page{D2}'", f"'{A2}Neil Page{D2}'", ALL, ALL),
+              (f"'{HD} Neil{A2}'", f"'{HD} Neil{A2}", STORED, STORED),
+              ("\u05db\u05d4\u05df \u05d2'", "\u05db\u05d4\u05df \u05d2", [], []),
+              (f"{HW} {HD}'", f"{HS} {HW} {HD}' {HS}", ALL, [])]
+    got = [(ascii(n), ascii(t), hits(n, f"Ask {t} about it"), labelled(n, f"Ask {t}{L}")) for n, t, *want in mixed
+           if [hits(n, f"Ask {t} about it"), labelled(n, f"Ask {t}{L}")] != want]
+    # One form for a name that both ways draw the same.
+    got += [(n, r) for n in ("Riley Examples'", f"{HW} {HD}'", "'Riley Page") for r in V
+            if sc.name_pattern(n, r).pattern != sc.name_pattern(n, r, alone=True).pattern]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-apostrophe-mixed-word", got == [], f"{len(mixed)} cases, wrong: {got!r}")
+# The match takes the signs that the name itself has after its last word, so
+# the label after "Sean Jr." or "Sean Neil (HR)" stands right after the match.
+# They decide only where the match ends: a text with fewer of them holds the
+# name as before, and one with more, or with others, keeps its label off. In R0
+# an apostrophe there is any of the 20 that the name could have; past R0 they
+# are all the same one. Rule 4 as in name-second-reading-longer-name: a
+# shorter alias in the labelled name is covered, and bare it is a finding.
+own_end = ("Sean Jr.", "Sean Neil (HR)", "Sean O'Neil (HR)", "Riley J (HR)", "Riley P'.", "Sean (B.)",
+           "Sean 'Neil'", "Sean \u201cNeil\u201d", "Sean \u201aNeil\u2018", "Riley Examples'", f"Riley Examples{C}",
+           "Riley Examples\u00b4", "Sean Neil \u2026", "Riley |", "Riley ガ.", "Riley |.", "Riley J. (HR)",
+           "Sean Neil ( HR )", "Riley P' (HR)")
+try:
+    got = [(n, t, labelled(n, f"Ask {t}{L}")) for n in own_end for t in (n, n.replace("'", C))
+           if labelled(n, f"Ask {t}{L}") != STORED]
+    got += [(n, t, labelled(n, f"Ask {t}{L}")) for n, t, want in (
+        ("Sean Neil (HR)", "S\u0435an Neil (HR)", [1, 2, 3]), ("Sean Jr.", "S\u0435an Jr.", [1, 2, 3]),
+        ("Sean Neil (HR)", "Sean Neil (HR", STORED), ("Sean Neil (HR)", f"Sean Neil (HR{d})", [1, 2, 3]),
+        ("Sean Neil (HR)", "Sean Neil (HR )", STORED), ("Sean Neil (HR)", "Sean Neil(HR)", STORED),
+        ("Sean Neil ( HR )", "Sean Neil ( HR)", STORED), ("Sean Jr.", "Sean Jr", STORED), ("Sean Jr.", "Sean Jr .", STORED),
+        ("Sean 'Neil'", "Sean 'Neil", STORED), ("Riley J (HR)", "Riley J. (HR)", STORED),
+        ("Sean Neil", "Sean Neil", STORED)) if labelled(n, f"Ask {t}{L}") != want]
+    got += [(ascii(end), r) for end in (d * 3, m) for r in (1, 2, 3)
+            if sc.name_pattern(f"Sean Neil {end}", r).pattern != sc.name_pattern("Sean Neil", r).pattern]
+    for n, a in (("Sean Neil (HR)", "Sean"), ("Sean Neil (HR)", "Sean Neil"), ("Sean Jr.", "Sean"),
+                 ("Sean 'Neil'", "Neil")):
+        for t in (n, n.upper()):
+            out = (flagged(n, a, "", t), flagged(n, a, f"Ask {t} x", t), flagged(n, a, f"Ask {a} x", t))
+            if out != ([], ["name", "aliases[0]"], ["aliases[0]"]):
+                got.append((n, t, out))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-own-end-punctuation", got == [], f"wrong (labelled, or labelled, name bare, alias bare): {got!r}")
+try:
+    got = [(n, hits(n, f"Ask {n} about it"), labelled(n, f"Ask {n} about it{L}")) for n in own_end
+           if (hits(n, f"Ask {n} about it"), labelled(n, f"Ask {n} about it{L}")) != (STORED, [])]
+    got += [(n, t, hits(n, f"Ask {t}{L}"), labelled(n, f"Ask {t}{L}")) for n, t in (
+        ("Sean Neil (HR)", "Sean Neil (HR)."), ("Sean Neil", "Sean Neil."), ("Sean Neil (HR)", "Sean Neil (HR]"),
+        ("Sean Neil (HR)", "Sean Neil (HR))"), ("Sean Jr.", "Sean Jr.."), ("Sean Jr.", "Sean Jr!"),
+        ("Sean Neil!", "Sean Neil?"), ("Sean 'Neil'", "Sean 'Neil''"))
+            if (hits(n, f"Ask {t}{L}"), labelled(n, f"Ask {t}{L}")) != (STORED, [])]
+    got += [(n, t, hits(n, f"Ask {t} x")) for n, t in (("Sean Jr.", "Sean Jr.Smiths"), ("Sean Neil (HR)", "Sean Neil (HR)s"))
+            if hits(n, f"Ask {t} x") != STORED]
+    got += [(n, t) for n, t in (("Sean Jr.", "Sean Jrs."), ("Sean Neil (HR)", "Sean Neil (HRs)"))
+            if hits(n, f"Ask {t} x")]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-own-end-punctuation-bare", got == [], f"wrong (found, labelled): {got!r}")
+try:
+    got = []
+    signal.signal(signal.SIGALRM, too_slow)
+    for name, text in (("Sean Neil (HR)", "Sean Neil (" * 9_000), ("Sean Neil (", "Sean Neil" + " " * 100_000),
+                       ("Sean Neil (((", "Sean Neil" + "(" * 100_000), ("Sean Neil (((", "Sean Neil " + "( " * 50_000),
+                       ("Sean Neil " + "(" * 40, "Sean Neil" + d * 100_000), ("Sean Neil ' ' '", "Sean Neil" + "' " * 50_000),
+                       ("Sean Neil " + "|" * 40, "Sean Neil" + "| " * 50_000), ("Riley ガ.", "Riley 力 . " * 10_000),
+                       (f"ガ{d}. Page", "力" + " |" * 50_000), (f"Page {HS}Neil'", f"Page {HS}Neil'" * 7_000)):
+        folds = [sc.name_fold(text, r) for r in R]
+        patterns = [[sc.name_pattern(name, r), *sc.label_covers(name, r)] for r in R]
+        start = time.process_time()
+        signal.alarm(60)
+        for r in R:
+            for p in patterns[r]:
+                for _ in p.finditer(folds[r]):
+                    pass
+        signal.alarm(0)
+        got.append(round(time.process_time() - start, 3))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+finally:
+    signal.alarm(0)
+row("name-own-end-cost", isinstance(got, list) and all(s < 5 for s in got), f"got (seconds) {got!r}")
 # R18 lets a name that ends in a mark drawn apart stand only where R5 finds it
 # before a next word (r5_past_r0, Replikanti/interviewscam#95). The second
 # reading of that text drops the mark as well, so R18 judges a name as with no
