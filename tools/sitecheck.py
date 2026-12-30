@@ -7110,10 +7110,10 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
 
     # Before each sign that the name has after its last word. An apostrophe there
     # is in R0 any that a name can have, as the fold leaves it (U+00B4 is a space
-    # and U+0301), and past R0 they are one.
+    # and U+0301, U+FF07 is U+0027), and past R0 they are one.
     space = f"{GAP}(?: {GAP})?" if reading else " ?"
     quote = APOSTROPHE if reading else "[{}]".format("".join(sorted(
-        {unicodedata.normalize("NFKC", chr(cp))[-1] for cp in apostrophes()} | {"'"})))
+        {unicodedata.normalize("NFKC", chr(cp))[-1] for cp in apostrophes()})))
 
     def spelling(wanted):
         # At the start the bound stands before the apostrophe, so an alias "'t
@@ -7160,7 +7160,7 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                 rest = apart[-1]
                 if wanted[-1] or (period and rest[:1] == "."):
                     rest = rest[1:]
-                rest = re.sub(f"[ {APART}{KANA_MARK}]", "", read(rest))
+                rest = read(rest).replace(" ", "")
                 signs = "".join(space + (quote if c == "'" else re.escape(c)) for c in rest)
                 ends = [signs] if signs else []
                 if plain[i]:

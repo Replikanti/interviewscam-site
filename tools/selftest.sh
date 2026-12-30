@@ -6799,6 +6799,7 @@ try:
     mixed = [(f"{Y} Neil{w}'", f"{Y} Neil{A2}'{D2} {w}", V, []) for w in (HS, AR)]
     mixed += [(f"{Y} Neil{w}'", f"{Y} Neil'{w}", V, V) for w in (HS, AR)]
     mixed += [(f"{Y} Neil{w}'", f"{Y} Neil{w}'", ALL, ALL) for w in (HS, AR, A2)]
+    mixed += [(f"Page Neil{HS}'", f"Page Neil{HS}'", ALL, ALL)]
     mixed += [(f"'{A2}Neil Page", f"'{A2}Neil Page", ALL, ALL), (f"'{A2}Neil Page", f"{A2}Neil Page", ALL, ALL),
               (f"'{A2}Neil Page", f"{A2}'Neil Page", V, V), (f"'{HS}Neil Page", f"{HS}'Neil Page", V, V),
               (f"'{A2}Neil Page{D2}'", f"'{A2}Neil Page{D2}'", ALL, ALL),
@@ -6832,6 +6833,7 @@ try:
         ("Sean Neil (HR)", "Sean Neil (HR", STORED), ("Sean Neil (HR)", f"Sean Neil (HR{d})", [1, 2, 3]),
         ("Sean Neil (HR)", "Sean Neil (HR )", STORED), ("Sean Neil (HR)", "Sean Neil(HR)", STORED),
         ("Sean Neil ( HR )", "Sean Neil ( HR)", STORED), ("Sean Jr.", "Sean Jr", STORED), ("Sean Jr.", "Sean Jr .", STORED),
+        ("Sean Neil ! !", "Sean Neil !!", STORED),
         ("Sean 'Neil'", "Sean 'Neil", STORED), ("Riley J (HR)", "Riley J. (HR)", STORED),
         ("Sean Neil", "Sean Neil", STORED)) if labelled(n, f"Ask {t}{L}") != want]
     got += [(ascii(end), r) for end in (d * 3, m) for r in (1, 2, 3)
@@ -6857,6 +6859,8 @@ try:
             if hits(n, f"Ask {t} x") != STORED]
     got += [(n, t) for n, t in (("Sean Jr.", "Sean Jrs."), ("Sean Neil (HR)", "Sean Neil (HRs)"))
             if hits(n, f"Ask {t} x")]
+    # The bound stands before the signs too: past R0 the "|" is a letter there.
+    got += [(n, t, hits(n, t)) for n, t in (("Riley |", "Ask Riley| saw"),) if hits(n, t) != [0]]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-own-end-punctuation-bare", got == [], f"wrong (found, labelled): {got!r}")
@@ -7309,7 +7313,8 @@ row("name-kana-mark-own-end", got == ([], [], [([], None)] * 4),
 # (Replikanti/interviewscam#86 fix round 2, QA recheck): where the end that
 # drops held the space of a voiced kana, the period takes the text with
 # that space (or, in R3, a stroke) and without it; R3 missed the first and
-# main found it. An initial without such an end takes no space, as before.
+# main found it. An initial without such an end takes no space, as before,
+# but for a voiced kana (name-voiced-kana-initial, Replikanti/interviewscam#91).
 try:
     n, one, t = "ガ\u20d2\u309a. Page", "ガ\u309a. Page", "\u20d2. Page"
     got = ([x for name, x in ((n, "ガ" + t), (n, "力|" + t), (n, n), (one, "力. Page"), (one, "力" + t))
