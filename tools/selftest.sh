@@ -3394,10 +3394,11 @@ PY
 # data/preview.toml and data/tokens.toml) and need a finding, or none for the
 # PASS row; bar-colour changes one channel of one bar pixel by one.
 # The hidden-* rows (Replikanti/interviewscam#103) hold what render rule 9
-# reads of an image: nothing but the path of a file that is a card
-# (png_problems) with one whole zlib stream of exactly its pixels, and every
-# byte of any other file. One cmd_render run reads one file per row, in a copy
-# of render/pass-hidden-persona whose hidden persona also has the alias "Q Zx".
+# reads of an image: nothing but the path of a .png file that is a card
+# (png_problems) with one whole zlib stream of exactly its pixels, every
+# filter type valid, and every byte of any other file. One cmd_render run
+# reads one file per row, in a copy of render/pass-hidden-persona whose hidden
+# persona also has the alias "Q Zx".
 # -B: no tools/__pycache__.
 preview_png_runner() {
   python3 -I -B - "$1" "$2" <<'PY'
@@ -3789,8 +3790,9 @@ with tempfile.TemporaryDirectory() as tmp:
 # without a finding hold the alias in the pixels and are the false finding of
 # #103; each first checks that the name's pattern does match the file read as
 # text, so it cannot turn into a row that tests nothing. Every other row holds
-# the persona's name in a file that is not wholly pixels, and needs the
-# finding. The blank after the name matters: the next byte may be a letter.
+# the persona's name in a file that is no .png of pixels alone, or in its
+# path, and needs the finding. The blank after the name matters: the next byte
+# may be a letter.
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
 import io  # noqa: E402
@@ -3804,9 +3806,9 @@ def adler(raw):
     return struct.pack(">I", zlib.adler32(raw))
 
 
-def stream(text, size=RGB_BYTES, check=adler):
-    """A zlib stream of size bytes: text, then zeros."""
-    raw = text + bytes(size - len(text))
+def stream(text, size=RGB_BYTES, check=adler, tail=b""):
+    """A zlib stream of size bytes: text, then zeros, then tail."""
+    raw = text + bytes(size - len(text) - len(tail)) + tail
     rest = zlib.compressobj(9, zlib.DEFLATED, -15)
     return (b"\x78\x01" + b"\x00" + struct.pack("<HH", len(text), len(text) ^ 0xFFFF) + text
             + rest.compress(raw[len(text):]) + rest.flush() + check(raw))
@@ -3854,10 +3856,26 @@ images = {
     "hidden-filter-method": image(named, methods=(0, 1, 0)),
     "hidden-interlace": image(named, methods=(0, 0, 1)),
     "hidden-not-png": b"GIF89a" + NAME,
+    # The first byte of every row is its filter type, 0 to 4: 4 is a card, 5
+    # and a letter of the name are none, in the last row of an RGBA card too.
+    "hidden-filter-type-4": image(stream(b"\4" + PIXEL_NAME[1:])),
+    "hidden-filter-type-5": image(stream(b"\5" + NAME[1:])),
+    "hidden-filter-type-name": image(stream(NAME[2:])),
+    "hidden-filter-type-last-row": image(
+        stream(NAME, height * (width * 4 + 1), tail=b"\5" + bytes(width * 4)), colour=6),
 }
-clean = {"hidden-pixels", "hidden-pixels-rgba", "hidden-pixels-two-idat"}
-files = {name: f"{name}.png" for name in images} | {"hidden-path": "morgan_placeholder.png"}
-images["hidden-path"] = image(empty)
+clean = {"hidden-pixels", "hidden-pixels-rgba", "hidden-pixels-two-idat", "hidden-filter-type-4"}
+files = {name: f"{name}.png" for name in images}
+# Good cards whose path decides: the name in it, as it is and percent-encoded,
+# and a path that does not end in .png, the only form the site links
+# (PREVIEW_IMAGE_URL), so .PNG is none.
+for name, file, body in (
+        ("hidden-path", "morgan_placeholder.png", empty),
+        ("hidden-path-percent", "morgan%20placeholder.png", empty),
+        ("hidden-suffix-other", "hidden-suffix-other.png.txt", named),
+        ("hidden-suffix-none", "hidden-suffix-none-png", named),
+        ("hidden-suffix-upper", "hidden-suffix-upper.PNG", named)):
+    files[name], images[name] = file, image(body)
 with tempfile.TemporaryDirectory() as tmp:
     tree = Path(tmp) / "tree"
     shutil.copytree(root / "tests/fixtures/render/pass-hidden-persona", tree)
