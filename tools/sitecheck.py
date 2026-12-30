@@ -5674,6 +5674,26 @@ IN_CONTRACTION = "(?<=[^\\W_]['\u2019])"
 # initial instead ("Riley 'S' Smith").
 CONTRACTION_ENDS = "dmst"
 AFTER_ELEMENT = "(?<= ['\u2019])"
+# The ASCII marks that end a sentence; NFKC brings the ellipsis and the
+# fullwidth forms to them (Replikanti/interviewscam#104).
+SENTENCE_END = re.compile("[.!?]")
+
+
+def sentence_break(skip):
+    """A lookahead for label_covers between two words of a name: no cover where
+    a sentence mark followed by a blank stands between them
+    (Replikanti/interviewscam#104). Any non-word characters may stand between
+    the mark and the blank, and a blank is whitespace or APART. Neither run
+    goes over a character of skip, one that a word on either side can be: a
+    stroke, the sign a lone letter before it reads as, and the sign the word
+    after it starts with, so that the blank found stands before that word. The
+    search stays linear: the first run takes no mark, the second is lazy, and
+    without skip a run of such characters is scanned again from every
+    position."""
+    step = rf"(?:(?![{skip}])[\W_])"
+    return rf"(?!(?:(?!{SENTENCE_END.pattern}){step})*{SENTENCE_END.pattern}{step}*?[\s{APART}])"
+
+
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
                                 KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
@@ -6954,7 +6974,11 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     folded as it is written, with its case, marks and invisibles, as the text
     of a page is in its first or its second reading (skeleton_fold). With cover,
     also for label_covers only, no lone letter that the name writes without a
-    period needs one, not even those of lone_word. alone is for the call that
+    period needs one, not even those of lone_word, and the name does not run
+    across a sentence end between two of its words (sentence_break), unless the
+    word before it is a one-letter word with capitals or the name has such a
+    mark there (Replikanti/interviewscam#104). alone is for
+    the call that
     name_pattern makes itself: V1 to V3 search a name whose apostrophe at an end
     touches a word of more than one letter as it is drawn alone, and as it is
     drawn inside text of the direction of that word."""
@@ -7137,6 +7161,15 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                 parts.append(rf"(?!(?:{'|'.join(near)})(?!{words[i]}{gaps[i]}\.))")
             parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
             last = i == len(tokens) - 1
+            initial_stop = lone[i] and tok.upper() != tok.lower()
+            if cover and not last and not initial_stop and not SENTENCE_END.search(apart[i + 1]):
+                skip = STROKES + (own[i] if own[i] not in (None, STROKES) else "")
+                # The next word may read as a sign too ("ノ" as "/"): the blank
+                # has to stand before it, or the one after it would count.
+                sign = texts[i + 1][:1]
+                if not sign.isalnum():
+                    skip += re.escape(sign)
+                parts.append(sentence_break(skip))
             if wanted[i + 1] and apart[i + 1][0] == "'":
                 parts.append(rf"{gaps[i]}\\*{APOSTROPHE if last else APOSTROPHE_RUN}")
             elif wanted[i + 1]:
@@ -7197,9 +7230,10 @@ def label_covers(name, reading):
     reads the name once and without its marks, so it misses "Riley Zoë2010"
     in the second reading, which holds the digits, and "Riley Ḫana" in both,
     where the table reads the letter with its mark (Replikanti/interviewscam#97
-    fix round 1). The words may stand apart, the initials take their period,
-    or the apostrophe of the name, and a lone letter that the name writes
-    without a period needs none, as in name_pattern, so
+    fix round 1). The words may stand apart, but not across a sentence end
+    (sentence_break, Replikanti/interviewscam#104), the initials take their
+    period, or the apostrophe of the name, and a lone letter that the name
+    writes without a period needs none, as in name_pattern, so
     "Riley-Zoë2010" covers too, and the name may stand in small or capital
     letters, which only R2 and V2 read alike (fix round 3). These patterns
     only cover; no rule finds a name with them. So the letters that ordinary

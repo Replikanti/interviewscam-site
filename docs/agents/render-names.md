@@ -213,7 +213,13 @@ rule 4: the label of a longer name covers a shorter one inside it ("Riley" in a 
 Zoë2010"), and the longer one is then looked for with `name_pattern` and as the page writes it, in
 both readings of a text, with the separators of `name_pattern` between the words and also in small
 and in capital letters (`label_covers`; it only covers and finds no name; rows
-`render-persona/*alias-inside-longer-*`, `confusables/name-second-reading-longer-name`);
+`render-persona/*alias-inside-longer-*`, `confusables/name-second-reading-longer-name`). A cover
+does not run across a sentence end between two words: `.`, `!` or `?` followed by a blank
+(whitespace or a Hangul filler), after any non-word characters (`sentence_break`,
+Replikanti/interviewscam#104). It does after a one-letter word with capitals (an initial) and where
+the stored name has one of the three marks. Neither run of the lookahead goes over a sign that a
+word on either side reads as (`ノ` as `/`). Rows `confusables/name-cover-sentence`, `-keeps`,
+`-cost` and `render-persona/*alias-inside-longer-sentence-*`;
 
 the label after a name is read with the same reading (`label_pattern`), so each reading finds a case
 alone (rows `label-r1-only`, `-r2-only`, `-v1-only`, `-v2-only`, `*-times-for-space*` for R0,
