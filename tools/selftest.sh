@@ -6816,8 +6816,9 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-apostrophe-mixed-word", got == [], f"{len(mixed)} cases, wrong: {got!r}")
 # The match takes the signs that the name itself has after its last word, so
 # the label after "Sean Jr." or "Sean Neil (HR)" stands right after the match.
-# They decide only where the match ends: a text with fewer of them holds the
-# name as before, and one with more, or with others, keeps its label off. In R0
+# They decide only where the match ends: a text with none or only the first of
+# them holds the name too, and its label counts, and one with more, or with
+# others, keeps its label off. In R0
 # an apostrophe there is any of the 20 that the name could have; past R0 they
 # are all the same one. Rule 4 as in name-second-reading-longer-name: a
 # shorter alias in the labelled name is covered, and bare it is a finding.

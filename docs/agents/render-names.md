@@ -117,9 +117,12 @@ touches a longer word is searched as it is drawn alone and as it is drawn inside
 (`alone`, Replikanti/interviewscam#91, `confusables/name-apostrophe-mixed-word`);
 
 after the last word the match takes the signs that the name itself has there ("Sean Jr.", "Sean Neil
-(HR)"), each after an optional space, so the label right after them counts; they never decide whether
-the name is found, a text with other or more signs keeps its label off, and a text with fewer has it
-counted as before (Replikanti/interviewscam#91, `confusables/name-own-end-*`,
+(HR)"), or only the first of them if the text has no more ("Sean O'Neil Jr." for the name "Sean
+O'Neil Jr.,"), each after an optional space, so the label right after them counts; they never decide
+whether the name is found, and a text with other or more signs keeps its label off; the period after a
+lone last letter, or right after the last word of a name that has another lone letter without a period
+or with an apostrophe, may also stand after the stroke that R3 and V3 read for the space of a voiced
+kana, and there it does decide (Replikanti/interviewscam#91, `confusables/name-own-end-*`,
 `render-persona/*alias-end-punctuation-*`);
 
 a match runs over the marks right after its end (possessive, after the last token only) that attach
