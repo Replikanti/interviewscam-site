@@ -63,7 +63,9 @@ Replikanti/interviewscam#44; `preview_problems` and `preview_image_problems`):
 - (o10) that file is a card PNG (`png_problems`: signature, IHDR first, 1200 x 630, bit depth 8,
   colour type 2 or 6, no interlace, then only IDAT chunks and an empty IEND, every CRC right,
   nothing after IEND) and `og:image:type`, `:width` and `:height` are exactly `image/png`, `1200`,
-  `630`;
+  `630`; render rule 9 relies on `png_problems` too: it does not read the bytes of a file that passes
+  it and `pixels_only`, so a looser form here opens that rule (Replikanti/interviewscam#103,
+  `docs/agents/render-names.md`);
 - (o11) `og:image:alt` equals `twitter:image:alt`, both text keys for (o7);
 - (o12) every file under the built `og/` is some page's `og:image`, and no font file (`.ttf`,
   `.otf`, `.ttc`, `.woff`, `.woff2`, folded) is anywhere in the built tree;
@@ -281,6 +283,14 @@ From the third PR of Replikanti/interviewscam#44 (ADR-0009 parts 7 and 8):
   dates and type, the in-word pair below, a page without `og:image` or its alt, a shared image whose
   alts differ in whitespace, an alternative page under a record directory, an unreadable
   `data/preview.toml` and a record without a value its card needs);
+- `preview-png/hidden-*` (Replikanti/interviewscam#103, what render rule 9 reads of an image: one
+  `cmd_render` run on a copy of `render/pass-hidden-persona` with one small image per row; no finding
+  for a name's pattern in the pixels of a card, `hidden-pixels`, `-rgba` and `-two-idat`, nor for the
+  committed cards, `hidden-built-cards`; a finding for the name in the path, in a chunk of each
+  type, after the IDAT or IEND chunk, in the body of IEND, after or without a zlib stream, in a
+  stream one byte short or long or with a missing or wrong Adler-32, with a wrong CRC, without IEND,
+  in another size, depth, compression, filter method or interlace, and in a file that is no PNG;
+  `hidden-render` needs the run to find nothing outside the row files);
 - `site-preview` rows for a scheme after a digit and every bound of `PREVIEW_ISO_TIME`;
 - and the fixture records `example-accent-mark-studio` (U+0301), the 185-character company name and
   `Talentacquisitionrecruitmentpartnershipsexecutivesearch Group` (a word too wide for a line at

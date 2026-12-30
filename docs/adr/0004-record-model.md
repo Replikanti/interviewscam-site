@@ -33,6 +33,8 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - Amended in Replikanti/interviewscam#28 PR 3 (plan decision 1, approved at its STOP 1; operator decision at
   - Amended in Replikanti/interviewscam#101: an apostrophe next to a lone letter
   - Amended in Replikanti/interviewscam#102: a lone letter without a period
+- [Part 5, file g](0004-record-model.part-05g.md)
+  - Amended in Replikanti/interviewscam#103: the pixels of a card are not text
 - [Parts 6 to 9](0004-record-model.parts-06-09.md)
   - 6. Campaign links and attribution only through cited sources
   - 7. The feed is a custom JSON document; disableKinds stays as it is
