@@ -7048,6 +7048,85 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 finally:
     signal.alarm(0)
 row("name-own-end-cost", isinstance(got, list) and all(s < 5 for s in got), f"got (seconds) {got!r}")
+# A label does not cover a shorter name across a sentence end between two words
+# of the longer one (label_covers, Replikanti/interviewscam#104): the sentence
+# that ends there names the shorter one, without a label. An initial keeps the
+# cover, and so does a mark that the stored name has there.
+def covered(name, aliases, text):
+    record = types.SimpleNamespace(
+        section="reports", rel="content/reports/persona-1.md", data={}, artifacts=[],
+        params={"name_type": "persona", "name": name, "aliases": aliases})
+    page = sc.parse_render_page(f"<!doctype html><html lang=en><head><title>x.</title></head><body>"
+                                f"<p>{text}</p></body></html>")
+    return [m[1] for p in sc.persona_label_problems(page, [record])
+            if (m := re.search(r"the params\.(\S+) .* renders without", p))]
+
+
+both, long = ["Riley", "Taylor"], "Riley Example Taylor"
+try:
+    got = [(n, t, out) for n, a, t in (
+                (long, both, "Riley. Example Taylor"), ("Riley A Taylor", both, "They met Riley. A Taylor"),
+                (long, both, "Riley! Example Taylor"), (long, both, "Riley? Example Taylor"),
+                (long, both, "Riley\u2026 Example Taylor"), (long, both, 'Riley." Example Taylor'),
+                (long, both, "Riley_. Example Taylor"), (long, both, "Riley._ Example Taylor"),
+                (long, both, "Riley.\u00a0Example Taylor"), (long, both, "Riley.\u3164Example Taylor"),
+                (long, both, "R\u0456ley. Example Taylor"), ("Riley 10 Taylor", both, "Riley 10. Taylor"),
+                ("Riley Jr. Example Taylor", both, "Riley. Jr. Example Taylor"),
+                ("Riley O'Neil", ["Riley"], "Riley. O'Neil"), ("\u8fbb Riley", ["\u8fbb"], "\u8fbb. Riley"),
+                # The mark at the end of an element, and a period that the
+                # stored name does not have.
+                (long, both, "Riley.</p><p>Example Taylor"), ("Riley Jr Example", both, "Riley Jr. Example"))
+           if (out := covered(n, a, t + L)) != ["aliases[0]"]]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-cover-sentence", got == [], f"wrong {got!r}")
+# The last one has no label: the pattern that finds a name still runs across the
+# mark.
+try:
+    got = [(n, t, out) for n, a, t, want in (
+                ("Riley J. Example", both, f"Riley J. Example{L}", []),
+                ("Riley Jr. Example", both, f"Riley Jr. Example{L}", []),
+                ("Quinn.Jos\u00e910", ["Quinn"], f"Quinn.Jos\u00e910{L}", []),
+                ("Riley J Example", both, f"Riley J. Example{L}", []),
+                (long, both, f"Riley.Example Taylor{L}", []), (long, both, f"Riley .Example Taylor{L}", []),
+                (long, both, f"Riley, Example Taylor{L}", []), (long, both, f"Riley: Example Taylor{L}", []),
+                # The next word reads as a sign past R0 ("/"), so the blank
+                # before the label is after the name, not between its words.
+                ("Riley \u30ce", both, f"Riley.\u30ce{L}", []),
+                # An initial or an abbreviation stored with its period, also in
+                # Hebrew; and a paragraph break without a mark still covers.
+                ("St. John Smith", ["John"], f"St. John Smith{L}", []),
+                ("Taylor J Jr.", both, f"Taylor J Jr.{L}", []),
+                ("\u05db\u05d4\u05df. \u05d3\u05d5\u05d3", ["\u05db\u05d4\u05df"], f"\u05db\u05d4\u05df. \u05d3\u05d5\u05d3{L}", []),
+                ("\u05d0. Page", ["Page"], f"\u05d0. Page{L}", []),
+                (long, both, f"Riley</p><p>Example Taylor{L}", []),
+                ("Riley Example", [], "Riley. Example", ["name"]))
+           if (out := covered(n, a, t)) != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-cover-sentence-keeps", got == [], f"wrong {got!r}")
+# The search for the sentence end stays linear over runs of marks, blanks and
+# the strokes or signs that a lone letter of a name reads as.
+try:
+    got = []
+    signal.signal(signal.SIGALRM, too_slow)
+    for name, text in ((long, "Riley. " * 8000), (long, "Riley" + ". " * 25_000 + "x"),
+                       (long, "Riley" + "." * 50_000), (long, "Riley" + '."' * 25_000),
+                       (long, "Riley" + " " * 50_000), ("\u30ce Taylor", "/" * 50_000),
+                       ("\u4e28\u4e28 Smith", "\u4e28\u4e28 " * 8000)):
+        folds = [sc.name_fold(text, r) for r in R]
+        patterns = [sc.label_covers(name, r) for r in R]
+        start = time.process_time()
+        signal.alarm(60)
+        hit = [r for r in R if any(p.search(folds[r]) for p in patterns[r])]
+        signal.alarm(0)
+        got.append((hit, round(time.process_time() - start, 3)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+finally:
+    signal.alarm(0)
+row("name-cover-sentence-cost", isinstance(got, list) and all(h == [] and s < 5 for h, s in got),
+    f"got (found, seconds) {got!r}")
 # R18 lets a name that ends in a mark drawn apart stand only where R5 finds it
 # before a next word (r5_past_r0, Replikanti/interviewscam#95). The second
 # reading of that text drops the mark as well, so R18 judges a name as with no
