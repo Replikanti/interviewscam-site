@@ -6824,7 +6824,7 @@ row("name-apostrophe-mixed-word", got == [], f"{len(mixed)} cases, wrong: {got!r
 own_end = ("Sean Jr.", "Sean Neil (HR)", "Sean O'Neil (HR)", "Riley J (HR)", "Riley P'.", "Sean (B.)",
            "Sean 'Neil'", "Sean \u201cNeil\u201d", "Sean \u201aNeil\u2018", "Riley Examples'", f"Riley Examples{C}",
            "Riley Examples\u00b4", "Sean Neil \u2026", "Riley |", "Riley ガ.", "Riley |.", "Riley J. (HR)",
-           "Sean Neil ( HR )", "Riley P' (HR)")
+           "Sean Neil ( HR )", "Riley P' (HR)", "Sean O'Neil Jr.,", "Riley J Jr.)")
 try:
     got = [(n, t, labelled(n, f"Ask {t}{L}")) for n in own_end for t in (n, n.replace("'", C))
            if labelled(n, f"Ask {t}{L}") != STORED]
