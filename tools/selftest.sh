@@ -7126,6 +7126,7 @@ try:
                 ("Riley \u01c3 \u01c3", ["Riley"], f"Riley \u01c3 \u01c3{L}", []),
                 # A next word that a run of strokes can be.
                 ("Rowan \u4e28", ["Rowan"], f"Rowan.\u4e28{L}", []),
+                ("Riley li", ["Riley"], f"R|ley.||{L}", []),
                 # Stored marks, also two of them.
                 ("Yahoo! Smith", ["Yahoo"], f"Yahoo! Smith{L}", []), ("Who? Smith", ["Who"], f"Who? Smith{L}", []),
                 ("Yahoo?! Smith", ["Yahoo"], f"Yahoo?! Smith{L}", []),
