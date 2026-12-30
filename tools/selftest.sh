@@ -6834,6 +6834,12 @@ try:
         ("Sean Neil (HR)", "Sean Neil (HR )", STORED), ("Sean Neil (HR)", "Sean Neil(HR)", STORED),
         ("Sean Neil ( HR )", "Sean Neil ( HR)", STORED), ("Sean Jr.", "Sean Jr", STORED), ("Sean Jr.", "Sean Jr .", STORED),
         ("Sean Neil ! !", "Sean Neil !!", STORED),
+        # Only the first of the signs: main counted those after a period.
+        ("Sean O'Neil Jr.,", "Sean O'Neil Jr.", STORED), ("Sean O'Neil (Jr.)", "Sean O'Neil (Jr.", STORED),
+        ("(Sean O'Neil Jr.)", "Sean O'Neil Jr.", STORED), ('"Riley J Jr."', "Riley J Jr.", STORED),
+        ("Sean Jr.)", "Sean Jr.", STORED), ("Sean Neil (HR).", "Sean Neil (HR)", STORED),
+        # None of the signs, but the period that a text may write after a lone letter.
+        ("Riley J)", "Riley J.", STORED),
         ("Sean 'Neil'", "Sean 'Neil", STORED), ("Riley J (HR)", "Riley J. (HR)", STORED),
         ("Sean Neil", "Sean Neil", STORED)) if labelled(n, f"Ask {t}{L}") != want]
     got += [(ascii(end), r) for end in (d * 3, m) for r in (1, 2, 3)
@@ -6853,7 +6859,9 @@ try:
     got += [(n, t, hits(n, f"Ask {t}{L}"), labelled(n, f"Ask {t}{L}")) for n, t in (
         ("Sean Neil (HR)", "Sean Neil (HR)."), ("Sean Neil", "Sean Neil."), ("Sean Neil (HR)", "Sean Neil (HR]"),
         ("Sean Neil (HR)", "Sean Neil (HR))"), ("Sean Jr.", "Sean Jr.."), ("Sean Jr.", "Sean Jr!"),
-        ("Sean Neil!", "Sean Neil?"), ("Sean 'Neil'", "Sean 'Neil''"))
+        ("Sean Neil!", "Sean Neil?"), ("Sean 'Neil'", "Sean 'Neil''"),
+        ("Sean Neil.)", "Sean Neil)"), ("Sean O'Neil Jr.,", "Sean O'Neil Jr,"),
+        ("Sean O'Neil Jr", "Sean O'Neil Jr."), ("Riley O'Neil J.", "Riley O'Neil J.."))
             if (hits(n, f"Ask {t}{L}"), labelled(n, f"Ask {t}{L}")) != (STORED, [])]
     got += [(n, t, hits(n, f"Ask {t} x")) for n, t in (("Sean Jr.", "Sean Jr.Smiths"), ("Sean Neil (HR)", "Sean Neil (HR)s"))
             if hits(n, f"Ask {t} x") != STORED]
@@ -6864,6 +6872,18 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-own-end-punctuation-bare", got == [], f"wrong (found, labelled): {got!r}")
+# The period at such an end may stand after the stroke that R3 reads for the
+# space of a voiced kana, and there it does decide whether the name is found:
+# after a lone last letter, and after a longer last word where the name has a
+# lone letter without a period, or one with an apostrophe, elsewhere.
+try:
+    ends = [(f"Riley ガ{h}", "Riley 力|."), (f"Sean O'Neil ガ{h}", "Sean O'Neil 力|."),
+            (f"Riley J ミガ{h}.", "Riley J ミ力|."), (f"Sean O'Neil ミガ{h}.", "Sean O'Neil ミ力|.")]
+    got = [(ascii(n), hits(n, f"Ask {t} x"), labelled(n, f"Ask {t}{L}")) for n, t in ends
+           if (hits(n, f"Ask {t} x"), labelled(n, f"Ask {t}{L}")) != ([3], [3])]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-own-end-stroke-period", got == [], f"wrong (found, labelled): {got!r}")
 try:
     got = []
     signal.signal(signal.SIGALRM, too_slow)

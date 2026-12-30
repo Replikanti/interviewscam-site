@@ -6930,7 +6930,7 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     (Replikanti/interviewscam#101).
 
     What the name itself has after its last word ("Sean Jr.", "Sean Neil (HR)")
-    is never needed, but where the text has it too the match ends after it, so
+    is not needed, but the match ends after as much of it as the text has, so
     the label there is right after the name. An initial that ends in a voiced
     kana ("ガ. Page") takes a space before its period or apostrophe, because the
     fold of the text has one there (both Replikanti/interviewscam#91).
@@ -7153,20 +7153,27 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                 parts.append(between + ("*" if joinable or period else "+"))
             if last:
                 # What the name has after its last word ("Sean Jr.", "Sean Neil
-                # (HR)") is not needed, but the match takes it, so the label
-                # after it is right after the match; so is a period of the text
-                # after a lone letter. The bound stands before it as well, so it
-                # never decides whether the name is found.
+                # (HR)") is not needed, but the match takes it, or as much of it
+                # from its start as the text has, so the label after it is right
+                # after the match. The bound stands before these signs as well,
+                # so they never decide whether the name is found.
                 rest = apart[-1]
                 if wanted[-1] or (period and rest[:1] == "."):
                     rest = rest[1:]
                 rest = read(rest).replace(" ", "")
-                signs = "".join(space + (quote if c == "'" else re.escape(c)) for c in rest)
-                ends = [signs] if signs else []
-                if plain[i]:
+                signs = ""
+                for c in reversed(rest):
+                    signs = "(?:" + space + (quote if c == "'" else re.escape(c)) + signs + ")?"
+                # The first sign is needed here, or this way would match nothing
+                # and the period below would never be tried.
+                ends = [after + signs[:-1]] if signs else []
+                # So is a period of the text after a lone letter, and the one of
+                # such a name's end. No bound before it: in R3 and V3 its gap may
+                # start with the stroke of a voiced kana, which the bound refuses.
+                if plain[i] or ((any(wanted) or any(plain)) and not period and apart[-1][:1] == "."):
                     ends.append(rf"{gaps[i]}\.")
                 if ends:
-                    parts.append(f"(?:{after}(?:{'|'.join(ends)}))?")
+                    parts.append(f"(?:{'|'.join(ends)})?")
         return "".join(parts)
     spelled = "|".join(map(spelling, spellings))
     if len(spellings) > 1:
