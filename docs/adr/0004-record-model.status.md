@@ -46,6 +46,8 @@ A file of [ADR-0004](0004-record-model.md), which lists all of them.
 
 *Amended 2026-12-25 (Replikanti/interviewscam#102, `Closes Replikanti/interviewscam#102`; decisions D1 to D11 taken by the planner under the operator's rule of 2026-11-20 for this project):* a lone letter that a persona name writes without a period (`J Example`, `김 민수`) is found without one, so render rules 4, 9 and 12 and records rule R17 find such a name; `A`, `I`, a letter that reads as strokes, a name of single letters with capitals, a contraction, and a stroke on the letter keep the period rule, but not in the patterns whose label covers a shorter name (part 5 amendment "A lone letter without a period"), with two Numbers rows.
 
+*Amended 2026-12-30 (Replikanti/interviewscam#91, `Part of Replikanti/interviewscam#91`; decisions taken by the planner under the operator's rule of 2026-11-20 for this project):* an initial that ends in a voiced kana or in stacked marks (`ガ. Page`) and a name with an apostrophe at an end of a word of two scripts are found by render rules 4, 9 and 12 and records rule R17, and the label counts right after a name that ends in signs of its own (`Sean Jr.`, `Sean Neil (HR)`) (part 5 amendment "Initials with marks and the end of a name"), with no Numbers row.
+
 *Amended 2026-12-24 (Replikanti/interviewscam#100, decided by the planner under the operator's standing rule for this project):* split into files of at most 32,768 bytes ([ADR-0012](0012-document-files.md)). No decision and no number changes.
 
 ## Context
