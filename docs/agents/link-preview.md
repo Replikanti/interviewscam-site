@@ -63,8 +63,8 @@ Replikanti/interviewscam#44; `preview_problems` and `preview_image_problems`):
 - (o10) that file is a card PNG (`png_problems`: signature, IHDR first, 1200 x 630, bit depth 8,
   colour type 2 or 6, no interlace, then only IDAT chunks and an empty IEND, every CRC right,
   nothing after IEND) and `og:image:type`, `:width` and `:height` are exactly `image/png`, `1200`,
-  `630`; render rule 9 relies on `png_problems` too: it does not read the bytes of a file that passes
-  it and `pixels_only`, so a looser form here opens that rule (Replikanti/interviewscam#103,
+  `630`; render rule 9 relies on `png_problems` too: it does not read the bytes of a `.png` file
+  that passes it and `pixels_only`, so a looser form here opens that rule (Replikanti/interviewscam#103,
   `docs/agents/render-names.md`);
 - (o11) `og:image:alt` equals `twitter:image:alt`, both text keys for (o7);
 - (o12) every file under the built `og/` is some page's `og:image`, and no font file (`.ttf`,
@@ -285,8 +285,10 @@ From the third PR of Replikanti/interviewscam#44 (ADR-0009 parts 7 and 8):
   `data/preview.toml` and a record without a value its card needs);
 - `preview-png/hidden-*` (Replikanti/interviewscam#103, what render rule 9 reads of an image: one
   `cmd_render` run on a copy of `render/pass-hidden-persona` with one small image per row; no finding
-  for a name's pattern in the pixels of a card, `hidden-pixels`, `-rgba` and `-two-idat`, nor for the
-  committed cards, `hidden-built-cards`; a finding for the name in the path, in a chunk of each
+  for a name's pattern in the pixels of a card, `hidden-pixels`, `-rgba`, `-two-idat` and
+  `hidden-filter-type-4`, nor for the committed cards, `hidden-built-cards`; a finding for the name in
+  the path, percent-encoded too, in a card whose path does not end in `.png` (another suffix, none,
+  `.PNG`), in one with a filter type above 4 in its first or last row, in a chunk of each
   type, after the IDAT or IEND chunk, in the body of IEND, after or without a zlib stream, in a
   stream one byte short or long or with a missing or wrong Adler-32, with a wrong CRC, without IEND,
   in another size, depth, compression, filter method or interlace, and in a file that is no PNG;

@@ -232,12 +232,13 @@ strings, and every string of any file that parses as JSON, a search index includ
 path, and from Replikanti/interviewscam#28 PR 2 the shown text and both `bidi_text` forms, read
 under every reading of (4); a file that is not UTF-8 is read with replacement characters, with one
 exception (Replikanti/interviewscam#103, [ADR-0004](../adr/0004-record-model.md) part 5 amendment
-"the pixels of a card are not text"): a file that is a link preview card and nothing but its pixels
-(`pixels_only`: the card form of site rule (o10), `png_problems`, and one whole zlib stream of
-exactly the pixels in its IDAT chunks) is read by its path alone, because a short name matches
-compressed pixels by chance; a card with any other chunk, a stray byte or a wrong checksum is read
-whole (rows `preview-png/hidden-*`, `docs/agents/link-preview.md`); the finding names the field,
-never the name;
+"the pixels of a card are not text"): a `.png` file (lower case) that is a link preview card and
+nothing but its pixels (`pixels_only`: the card form of site rule (o10), `png_problems`, and one
+whole zlib stream of exactly the pixels in its IDAT chunks, every row with a filter type of 0 to 4)
+is read by its path alone, because a short name matches compressed pixels by chance; a card with
+any other chunk, a stray byte, a wrong checksum or another suffix is read whole; letters stored as
+the plain bytes of valid pixels are not found, which fails open (known limit (c) there; rows
+`preview-png/hidden-*`, `docs/agents/link-preview.md`); the finding names the field, never the name;
 
 ## Rule 19: no bidi control and no direction change
 
