@@ -236,8 +236,8 @@ exception (Replikanti/interviewscam#103, [ADR-0004](../adr/0004-record-model.md)
 nothing but its pixels (`pixels_only`: the card form of site rule (o10), `png_problems`, and one
 whole zlib stream of exactly the pixels in its IDAT chunks, every row with a filter type of 0 to 4)
 is read by its path alone, because a short name matches compressed pixels by chance; a card with
-any other chunk, a stray byte, a wrong checksum or another suffix is read whole; letters stored as
-the plain bytes of valid pixels are not found, which fails open (known limit (c) there; rows
+any other chunk, a stray byte, a wrong checksum or another suffix is read whole; letters that
+stand in the bytes of the image data, stored or compressed, are not found, which fails open (known limit (c) there; rows
 `preview-png/hidden-*`, `docs/agents/link-preview.md`); the finding names the field, never the name;
 
 ## Rule 19: no bidi control and no direction change

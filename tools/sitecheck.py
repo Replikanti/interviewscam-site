@@ -15999,9 +15999,9 @@ def pixels_only(data):
     """True when data is a card image (png_problems) whose image data is one
     whole zlib stream of exactly its pixels, every row with a filter type of
     PNG (0 to 4), so every byte of it has a place in the image (file_texts,
-    Replikanti/interviewscam#103). The pixels themselves are not judged: a
-    name stored as their plain bytes passes (ADR-0004 part 5, known limit (c)
-    of "the pixels of a card are not text")."""
+    Replikanti/interviewscam#103). What the image data spells is not
+    judged: a name that stands in its bytes, stored or compressed, passes
+    (ADR-0004 part 5, known limit (c) of "the pixels of a card are not text")."""
     if png_problems(data):
         return False
     chunks, _ = png_chunks(data)
