@@ -213,7 +213,20 @@ rule 4: the label of a longer name covers a shorter one inside it ("Riley" in a 
 Zoë2010"), and the longer one is then looked for with `name_pattern` and as the page writes it, in
 both readings of a text, with the separators of `name_pattern` between the words and also in small
 and in capital letters (`label_covers`; it only covers and finds no name; rows
-`render-persona/*alias-inside-longer-*`, `confusables/name-second-reading-longer-name`);
+`render-persona/*alias-inside-longer-*`, `confusables/name-second-reading-longer-name`). A cover
+does not run across a sentence end between two words: `.`, `!` or `?` followed by a blank
+(whitespace or a Hangul filler), after any non-word characters (`sentence_break`,
+Replikanti/interviewscam#104). Exempt per mark: those the stored name has at that place with a
+blank behind them in that reading (the name as written folded as a text is; past R0 `一` is a blank), each
+once and in order, a later one only behind the earlier (`Yahoo! Smith` for
+a stored `Yahoo?! Smith` is a finding); where it has none, one full stop after a one-letter word
+with capitals. A stop that the pattern itself takes and nothing exempts ends the sentence before a
+blank. The runs of
+the lookahead stop at strokes next to a word of `i`, `l`, signs and strokes alone, and at the sign
+a word on either side starts with (`ノ` as `/`). Before words that read as marks (`ʔ` as `?`) a
+mark counts only with all of them after its blank. Rows
+`confusables/name-cover-sentence`, `-keeps`, `-cost` and
+`render-persona/*alias-inside-longer-sentence-*`;
 
 the label after a name is read with the same reading (`label_pattern`), so each reading finds a case
 alone (rows `label-r1-only`, `-r2-only`, `-v1-only`, `-v2-only`, `*-times-for-space*` for R0,
