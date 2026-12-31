@@ -133,8 +133,7 @@ gives the same matches in linear time, and refuses (exit 2) any regex syntax it 
 new syntax in `name_pattern` or `stroke_pattern` has to be taught to it, with a case in
 `name-linear-language` (Replikanti/interviewscam#91, rows `confusables/name-linear-language`,
 `name-linear-cost`, `name-linear-only-where-needed`, `name-linear-unknown-syntax`; why not for every
-name: ADR-0004 part
-5, "The time of the name search");
+name: ADR-0004 part 5, "The time of the name search");
 
 a match runs over the marks right after its end (possessive, after the last token only) that attach
 to its last letter (`end_marks`: the marks of the letter's script by `script_word`, the first word
