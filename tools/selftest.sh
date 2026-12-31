@@ -5766,7 +5766,7 @@ row("name-marks-named", not bad, f"{len(sc.mark_code_points())} marks, unnamed: 
 APART_RANGES = """
     0483-0489 0616-061A 065F 0897-089F 08CA-08E1 08E3-0900 093A-093B 094E-094F 0953-0957
     09FE 0AFA-0AFF 0B55 0B82 0C04 0C3C 0CF3 0D00-0D01 0D3B-0D3C 0D81 0EBA 0ECC 0ECE
-    0F18-0F19 0F35 0F37 0F3E-0F3F 0F86-0F87 0F8D-0F8F 0F96 0FA9 0FAC 0FAE-0FB0 0FB8-0FBA
+    0F18-0F19 0F35 0F37 0F3E-0F3F 0F86-0F87 0F8D-0F8F 0F96 0FAC 0FAE-0FB0 0FB8-0FBA
     0FBC 0FC6 135D-135F 17D3 1885-1886 1A60 1B6B-1B73 1BAB 2CEF-2CF1 2D7F 2DE0-2DFF
     302A-302F A66F-A672 A674-A67D A69E-A69F A8E0-A8F1 A8FF AAEB-AAEF AAF5-AAF6 102E0
     10EFC-10EFF 10F82-10F85 1107F 110C2 111CE-111CF 11241 115B2-115B5 115BC-115BD
@@ -5854,9 +5854,10 @@ row("name-script-marks-apart-run", not bad, f"{len(bad)} wrong: {bad[:8]}")
 # Glued to the next letter the text is one longer word, before the label the
 # name is labelled, as before. So do the marks that the pixel code put apart
 # and the screenshots do not (LOOKED_AT): each stands in its normal place on
-# the letters that carry it.
+# the letters that carry it. The subjoined tsa U+0FA9 is one of them, drawn on
+# ར and ས: a name with it is not found at the start of a longer word.
 LOOKED_AT = """
-    05BA 05C2 0CBC 0D41-0D44 0F93 0F99-0F9E 0FA2 0FAA 0FBB 180C-180D 180F 18A9 AAB0
+    05BA 05C2 0CBC 0D41-0D44 0F93 0F99-0F9E 0FA2 0FA9-0FAA 0FBB 180C-180D 180F 18A9 AAB0
     AAB2-AAB4 AAB7-AAB8 AABE-AABF AAC1 11727 11729 16AF0-16AF4 16F4F 1E2AE 1E4ED 1E945"""
 try:
     bad = []
@@ -5877,6 +5878,10 @@ try:
             got = (hits(n, n + m + n[0]), labelled(n, n + m + L))
             if got != ([], want):
                 bad.append((f"U+{ord(m):04X}", got))
+    tsa = "ཀརྨ་བརྩེ"
+    got = (hits(tsa, tsa + "གས"), hits(tsa, tsa + "་ག"))
+    if got != ([], STORED):
+        bad.append(("tsa", got))
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     bad = [repr(exc)]
 row("name-script-marks-kept", not bad, f"got (glued, labelled) {bad!r}")
@@ -5957,7 +5962,8 @@ try:
              (n, "\u1106\u302f\u1161라", [1, 2, 3]), (n, "마\u3139\u302e\u314f", [1, 2, 3]),
              (n, "마\u302e라", [1, 2, 3]), (n, "마라\u302e가", STORED),
              (n, "마라\u302e\u1100", STORED), (n, "마\u1105\u20d2\u1161", []),
-             (n, "마\u1105\u302e\u20d2\u1161", []), ("마\u1106", "마\u1106\u302e\ud7c6", [0]),
+             (n, "마\u1105\u302e\u20d2\u1161", []),
+             ("마\u1105", "마\u1105\u0900\u1161", STORED), ("마\u1106", "마\u1106\u302e\ud7c6", [0]),
              *((f"\u1106{v}", f"\u1106\u302e{v}", [1, 2, 3]) for v in "\u1176\u11a7\ud7b0\ud7c6")]
     bad = []
     for m, t, want in cases:

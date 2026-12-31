@@ -60,7 +60,7 @@ A file of [ADR-0004](0004-record-model.md), which lists all of them.
 
 *Amended 2026-12-31 (Replikanti/interviewscam#93, `Closes Replikanti/interviewscam#93`; decisions D1 to D6 taken by the planner under the operator's rule of 2026-11-20 for this project):* records rule R16 and render rule 19 also refuse U+007F, which a browser draws as nothing, so a persona name or a verdict phrase split by it is reported (last amendment of the record rules, file b), and the Numbers row `ZERO_WIDTH_CONTROLS` is extended.
 
-*Amended 2026-12-31 (Replikanti/interviewscam#65, `Closes Replikanti/interviewscam#65`; decisions D1 to D6 taken by the planner under the operator's rule of 2026-11-20 for this project):* the 319 marks of a script itself that Fedora, macOS or Windows draws apart from their letter leave the end run of a name, so render rules 4, 9 and 12 and records rule R17 find a name before one, and a name stored with such a mark is found without it past R0 (part 5 amendment "script-own marks drawn apart"), with one Numbers row.
+*Amended 2026-12-31 (Replikanti/interviewscam#65, `Closes Replikanti/interviewscam#65`; decisions D1 to D6 taken by the planner under the operator's rule of 2026-11-20 for this project):* the 318 marks of a script itself that Fedora, macOS or Windows draws apart from their letter leave the end run of a name, so render rules 4, 9 and 12 and records rule R17 find a name before one, and a name stored with such a mark is found without it past R0 (part 5 amendment "script-own marks drawn apart"), with one Numbers row.
 
 ## Context
 

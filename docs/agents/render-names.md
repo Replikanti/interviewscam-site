@@ -153,7 +153,7 @@ name's own final marks, `defer_apart_marks`, `confusables/name-deferred-marks`,
 `render/fail-persona-alias-reordered-mark-about-page`,
 `records-persona/alias-reordered-mark-in-body`;
 
-from Replikanti/interviewscam#65 so do the 319 marks of a script itself in `SCRIPT_MARKS_APART`, which
+from Replikanti/interviewscam#65 so do the 318 marks of a script itself in `SCRIPT_MARKS_APART`, which
 Fedora, macOS or Windows draws in a box, on a circle or off their place (U+0900), and past R0 a persona
 name drops its own (`drop_own_apart_marks`), so a text may have them or not; R0 keeps their order and a
 Hangul tone mark before a vowel jamo is dropped, both as before (`script_marks`),
