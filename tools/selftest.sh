@@ -7170,6 +7170,9 @@ try:
                 ("Quinn._ Jos\u00e910", ["Quinn"], f"Quinn._ Jos\u00e910{L}", []),
                 # The other marks stay exempt behind a stop that the pattern takes.
                 ("Riley J.! Taylor", ["Riley J."], f"Riley J.! Taylor{L}", []),
+                # A right-to-left word elsewhere, so V1 to V3 read the text
+                # too: they judge the stored name in the order it is drawn.
+                ("Riley Jr. Example", ["Riley"], f"Riley Jr. Example{L} \u05d0\u05d1", []),
                 ("\u8fbb.\u5c71\u7530", ["\u8fbb"], f"\u8fbb.\u5c71\u7530{L}", []),
                 ("\u8fbb. \u5c71\u7530", ["\u8fbb"], f"\u8fbb. \u5c71\u7530{L}", []),
                 ("Riley Example", [], "Riley. Example", ["name"]))
