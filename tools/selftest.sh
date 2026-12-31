@@ -7050,12 +7050,169 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 finally:
     signal.alarm(0)
 row("name-own-end-cost", isinstance(got, list) and all(s < 5 for s in got), f"got (seconds) {got!r}")
+# A label does not cover a shorter name across a sentence end between two words
+# of the longer one (label_covers, Replikanti/interviewscam#104): the sentence
+# that ends there names the shorter one, without a label. The one full stop of an
+# initial keeps the cover, and so do the marks that the stored name has there.
+def covered(name, aliases, text):
+    record = types.SimpleNamespace(
+        section="reports", rel="content/reports/persona-1.md", data={}, artifacts=[],
+        params={"name_type": "persona", "name": name, "aliases": aliases})
+    page = sc.parse_render_page(f"<!doctype html><html lang=en><head><title>x.</title></head><body>"
+                                f"<p>{text}</p></body></html>")
+    return [m[1] for p in sc.persona_label_problems(page, [record])
+            if (m := re.search(r"the params\.(\S+) .* renders without", p))]
+
+
+both, long = ["Riley", "Taylor"], "Riley Example Taylor"
+try:
+    got = [(n, t, out) for n, a, t in (
+                (long, both, "Riley. Example Taylor"), ("Riley A Taylor", both, "They met Riley. A Taylor"),
+                (long, both, "Riley! Example Taylor"), (long, both, "Riley? Example Taylor"),
+                (long, both, "Riley\u2026 Example Taylor"), (long, both, 'Riley." Example Taylor'),
+                (long, both, "Riley_. Example Taylor"), (long, both, "Riley._ Example Taylor"),
+                (long, both, "Riley.\u00a0Example Taylor"), (long, both, "Riley.\u3164Example Taylor"),
+                (long, both, "R\u0456ley. Example Taylor"), ("Riley 10 Taylor", both, "Riley 10. Taylor"),
+                ("Riley Jr. Example Taylor", both, "Riley. Jr. Example Taylor"),
+                ("Riley O'Neil", ["Riley"], "Riley. O'Neil"), ("\u8fbb Riley", ["\u8fbb"], "\u8fbb. Riley"),
+                # The mark at the end of an element, and a period that the
+                # stored name does not have.
+                (long, both, "Riley.</p><p>Example Taylor"), ("Riley Jr Example", both, "Riley Jr. Example"),
+                # An initial takes one full stop: no other mark, no second one.
+                ("Riley J Taylor", ["Riley J"], "Did you meet Riley J? Taylor"),
+                ("Riley J Taylor", ["Riley J"], "Riley J! Taylor"), ("Riley J Taylor", ["Riley J"], "Riley J\u2026 Taylor"),
+                ("Riley J Taylor", ["Riley J"], "Riley J.. Taylor"), ("Riley J Taylor", ["Riley J"], "Riley J.! Taylor"),
+                ("Riley J. Taylor", ["Riley J."], "Riley J.. Taylor"), ("Riley J. Taylor", ["Riley J."], "Riley J.? Taylor"),
+                # A stored mark exempts that mark alone, once.
+                ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr.? Taylor"), ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr! Taylor"),
+                ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr.. Taylor"), ("Riley Jr. Example", both, "Riley Jr! Example"),
+                ("Quinn.Jos\u00e910", ["Quinn"], "Quinn? Jos\u00e910"),
+                # A stored mark with no blank behind it exempts nothing.
+                ("Quinn.Jos\u00e910", ["Quinn"], "They met Quinn. Jos\u00e910"),
+                ("Quinn .Jos\u00e910", ["Quinn"], "They met Quinn . Jos\u00e910"),
+                ("Quinn.-Jos\u00e910", ["Quinn"], "They met Quinn. Jos\u00e910"),
+                ("Quinn?!Jos\u00e910", ["Quinn"], "They met Quinn? Jos\u00e910"),
+                # "\u4e00" reads as a blank past R0; R0 reads none there.
+                ("Quinn.\u4e00\u90ce", ["Quinn"], "Quinn. \u4e00\u90ce"),
+                # Only a blank right behind the mark counts, not one inside
+                # the next word.
+                ("Quinn.\u90ce\u4e00x", ["Quinn"], "Qu\u0456nn. \u90ce\u4e00x"),
+                # Also where the pattern takes that full stop itself, for a
+                # letter without capitals.
+                ("\u8fbb.\u5c71\u7530", ["\u8fbb"], "\u8fbb. \u5c71\u7530"),
+                ("\u8fbb. \u8fbb Riley", ["\u8fbb. \u8fbb"], "\u8fbb. \u8fbb. Riley"),
+                # A stroke before or after the mark, past R0, on a name that
+                # only the stroke reading finds.
+                (long, ["Riley"], "R|ley |. Example Taylor"), (long, ["Riley"], "R|ley.| Example Taylor"),
+                # A sentence end before a word that itself reads as a mark.
+                ("Riley \u0294", ["Riley"], "R\u0456ley? \u0294"), ("Riley \u0294", ["Riley"], "R\u0456ley. \u0294"),
+                # Further marks before the word are behind the same stop.
+                ("Riley \ua4f8", ["Riley"], "R\u0456ley.. \ua4f8"),
+                ("Riley \u0294", ["Riley"], "R\u0456ley. (\u0294"),
+                ("Riley \u01c3 \u01c3", ["Riley"], "R\u0456ley. \u01c3 \u01c3"),
+                # The spaced period of a voiced kana initial
+                # (Replikanti/interviewscam#91), with a sentence end behind it.
+                ("\u30ac. Page Taylor", ["\u30ac. Page"], "\u30ac . Page. Taylor"))
+           if (out := covered(n, a, t + L)) != ["aliases[0]"]]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-cover-sentence", got == [], f"wrong {got!r}")
+# The last one has no label: the pattern that finds a name still runs across the
+# mark.
+try:
+    got = [(n, t, out) for n, a, t, want in (
+                ("Riley J. Example", both, f"Riley J. Example{L}", []),
+                ("Riley Jr. Example", both, f"Riley Jr. Example{L}", []),
+                ("Quinn.Jos\u00e910", ["Quinn"], f"Quinn.Jos\u00e910{L}", []),
+                ("Riley J Example", both, f"Riley J. Example{L}", []),
+                (long, both, f"Riley.Example Taylor{L}", []), (long, both, f"Riley .Example Taylor{L}", []),
+                (long, both, f"Riley, Example Taylor{L}", []), (long, both, f"Riley: Example Taylor{L}", []),
+                # The next word reads as a sign past R0 ("/"), so the blank
+                # before the label is after the name, not between its words.
+                ("Riley \u30ce", both, f"Riley.\u30ce{L}", []),
+                # An initial or an abbreviation stored with its period, also in
+                # Hebrew; and a paragraph break without a mark still covers.
+                ("St. John Smith", ["John"], f"St. John Smith{L}", []),
+                ("Taylor J Jr.", both, f"Taylor J Jr.{L}", []),
+                ("\u05db\u05d4\u05df. \u05d3\u05d5\u05d3", ["\u05db\u05d4\u05df"], f"\u05db\u05d4\u05df. \u05d3\u05d5\u05d3{L}", []),
+                ("\u05d0. Page", ["Page"], f"\u05d0. Page{L}", []),
+                (long, both, f"Riley</p><p>Example Taylor{L}", []),
+                ("\u30ac. Page Taylor", ["\u30ac. Page"], f"\u30ac . Page Taylor{L}", []),
+                # A word that itself reads as "?", ".", "!" or "." past R0.
+                ("Riley \u0294", ["Riley"], f"Riley \u0294{L}", []), ("Riley \u0660", ["Riley"], f"Riley \u0660{L}", []),
+                ("Riley \u01c3", ["Riley"], f"Riley \u01c3{L}", []), ("Riley \ua4f8", ["Riley"], f"Riley \ua4f8{L}", []),
+                ("Riley \u0294 Taylor", both, f"Riley \u0294 Taylor{L}", []),
+                # Two of them in a row are no stop, a blank and a word.
+                ("Riley \u01c3 \u01c3", ["Riley"], f"Riley \u01c3 \u01c3{L}", []),
+                # A next word that a run of strokes can be.
+                ("Rowan \u4e28", ["Rowan"], f"Rowan.\u4e28{L}", []),
+                ("Riley li", ["Riley"], f"R|ley.||{L}", []),
+                # Stored marks, also two of them.
+                ("Yahoo! Smith", ["Yahoo"], f"Yahoo! Smith{L}", []), ("Who? Smith", ["Who"], f"Who? Smith{L}", []),
+                ("Yahoo?! Smith", ["Yahoo"], f"Yahoo?! Smith{L}", []),
+                # The stop of an initial, also where the name has it unspaced.
+                ("Riley J.Example", ["Riley"], f"Riley J. Example{L}", []),
+                # A stored mark whose blank only the readings past R0 see.
+                ("Quinn.\u4e00\u90ce", ["Quinn"], f"Quinn.\u4e00\u90ce{L}", []),
+                ("St.\u4e00\u90ce Riley", ["St"], f"St.\u4e00\u90ce Riley{L}", []),
+                ("\u738b.\u4e00\u9e23", ["\u738b."], f"\u738b.\u4e00\u9e23{L}", []),
+                ("Quinn.\u2800Jos\u00e910", ["Quinn"], f"Quinn.\u2800Jos\u00e910{L}", []),
+                # What only the name as written shows: the fold of a name drops a
+                # filler and reads U+00B4 as an apostrophe.
+                ("Quinn.\u3164Jos\u00e910", ["Quinn"], f"Quinn.\u3164Jos\u00e910{L}", []),
+                ("Quinn.\u00b4Jos\u00e910", ["Quinn"], f"Quinn.\u00b4Jos\u00e910{L}", []),
+                # A zero-width space splits a word of the name as written.
+                ("Qu\u200binn.\u4e00\u90ce", ["Quinn"], f"Qu\u200binn.\u4e00\u90ce{L}", []),
+                # Letters that read as a blank, and a combining mark, which
+                # the fold of a name drops.
+                ("Abu.\u02bfAli", ["Abu"], f"Abu.\u02bfAli{L}", []),
+                ("Quinn.\u30fcAli", ["Quinn"], f"Quinn.\u30fcAli{L}", []),
+                ("Abu.\u044aAli", ["Abu"], f"Abu.\u044aAli{L}", []),
+                ("Quinn.\u0305Jose", ["Quinn"], f"Quinn.\u0305Jose{L}", []),
+                ("Quinn._ Jos\u00e910", ["Quinn"], f"Quinn._ Jos\u00e910{L}", []),
+                # The other marks stay exempt behind a stop that the pattern takes.
+                ("Riley J.! Taylor", ["Riley J."], f"Riley J.! Taylor{L}", []),
+                # A right-to-left word elsewhere, so V1 to V3 read the text
+                # too: they judge the stored name in the order it is drawn.
+                ("Riley Jr. Example", ["Riley"], f"Riley Jr. Example{L} \u05d0\u05d1", []),
+                ("\u8fbb.\u5c71\u7530", ["\u8fbb"], f"\u8fbb.\u5c71\u7530{L}", []),
+                ("\u8fbb. \u5c71\u7530", ["\u8fbb"], f"\u8fbb. \u5c71\u7530{L}", []),
+                ("Riley Example", [], "Riley. Example", ["name"]))
+           if (out := covered(n, a, t)) != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-cover-sentence-keeps", got == [], f"wrong {got!r}")
+# The search for the sentence end stays linear over runs of marks, blanks and
+# the strokes or signs that a lone letter of a name reads as.
+try:
+    got = []
+    signal.signal(signal.SIGALRM, too_slow)
+    for name, text in ((long, "Riley. " * 8000), (long, "Riley" + ". " * 25_000 + "x"),
+                       (long, "Riley" + "." * 50_000), (long, "Riley" + '."' * 25_000),
+                       (long, "Riley" + " " * 50_000), ("\u30ce Taylor", "/" * 50_000),
+                       ("\u30ce'Taylor", "/" * 50_000), ("L'Taylor", "| " * 25_000),
+                       ("\u0294 \u0294 Smith", "? " * 25_000),
+                       # Only the first blank after a mark is tried.
+                       ("Riley \u0294", "Riley" + ". " * 25_000 + "x")):
+        folds = [sc.name_fold(text, r) for r in R]
+        patterns = [sc.label_covers(name, r) for r in R]
+        start = time.process_time()
+        signal.alarm(60)
+        hit = [r for r in R if any(p.search(folds[r]) for p in patterns[r])]
+        signal.alarm(0)
+        got.append((hit, round(time.process_time() - start, 3)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+finally:
+    signal.alarm(0)
+row("name-cover-sentence-cost", isinstance(got, list) and all(h == [] and s < 5 for h, s in got),
+    f"got (found, seconds) {got!r}")
 # LinearPattern (Replikanti/interviewscam#91) runs the pattern of a name that re
 # can search slowly. name-linear-language: it gives the matches of re on the same
 # pattern. Small patterns, each with one thing the two could do differently
 # (which alternative, how long a run, a lookaround at an edge of the text), on
 # every text of up to 5 characters of 3; names on every text of up to 4 of the 6
-# characters that such a pattern tells apart; and drawn names, by name_pattern
+# characters that such a pattern tells apart, also as they cover; and drawn names, by name_pattern
 # or label_covers, on texts made of their own parts. It fails too where few of
 # them match, so it cannot pass on nothing.
 APART_MARK = "\u20d2"  # drawn apart, so an APART past R0
@@ -7066,7 +7223,17 @@ small_patterns = (
     "[ab]*+ ", "[ab]*+b", "a*+b", "a?ab", "(?:ab)?a", "a(?:b(?: a?)?)?", "a(?: ?b)?(?![ab])", "(?:a(?!b)| )[ab]",
     "(?<!a)b", "(?<=a)b", "(?<= |a)b", "(?<=ab)a", "(?<=ab|b )a", "(?<!ab)a", "(?<!a|b)[ab]", "(?<=[^b])a",
     "b(?!a)", "b(?=a)", "b(?=a| )", "b(?=ab)", "(?!ab)[ab]", "(?!(?:a|b)(?!b))[ab]", "(?!)a", "a(?!b)|ab",
-    "(?:(?!a)[ab ])+", r"(?:(?!a)[\w ])*b", "(?:(?<=a)b|(?<!a)a)+", r"\w+", r"\W*a", r"\ [^\W_]*+(?!b)", "a|\\\n")
+    "(?:(?!a)[ab ])+", r"(?:(?!a)[\w ])*b", "(?:(?<=a)b|(?<!a)a)+", r"\w+", r"\W*a", r"\ [^\W_]*+(?!b)", "a|\\\n",
+    # A lazy run, an atomic group and "?+", as in sentence_break: each next to
+    # the plain form that matches where it does not, or ends elsewhere, in a
+    # row, in a choice, in each other and in a lookahead.
+    "[ab]*?b", "a*?a", "a[ab]*?(?: |b)", "[ab]*? ", "a[ab]*?(?! )", "[ab]*?b|a", "(?>a|ab)b", "(?>ab|a)b", "(?>[ab]*)b",
+    "(?>[ab]*b)", "(?>[ab]*?b)a", "a(?>[ab]*?b)(?:a| )", "(?>a?)a", "(?>(?:a|ab)(?:b|ba))a", "(?>a(?=b)|ab)b",
+    "(?>(?>a|ab)b?)b", "(?>a(?!b)|ab)b", "(?>a+)[ab]", "(?>a+b?)b", "(?>[ab]*+ ?)a", "(?>[ab]?+b)a",
+    "(?>(?>a?)b|a)[ab]", "(?>a(?>b*)|ab)b", "(?:(?>a|ab)|a)b", "(?>)a", "a?+a", "(?:ab)?+a",
+    "(?:a|ab)?+b", "(?:a(?:b)?+)?+b", "(?:a(?: b)?+)?+[ab]", "(?:[ab]*?b)?+a", "(?!(?>[ab]*? )a)[ab]", "(?!(?:a|ab)?+b)[ab]",
+    "[ab](?!(?>[ab]*b)a)", "(?=(?>a*?b)a)[ab]+", "(?!(?:a(?:b)?+)?+(?>[ab]*? )b)[ab]", "(?!(?:[ab]*+ (?:a)?+)?+b)[ab ]",
+    "a(?!(?:b*+a)?+b*+a(?>[ab]*? )b)")
 try:
     linear, plain_re = functools.cache(sc.LinearPattern), functools.cache(re.compile)
 
@@ -7091,11 +7258,16 @@ try:
     for name in ("A", "L", "Al", "A L", "A. L", "Il A", f"A{APART_MARK}l", "A (.)"):
         for r in (1, 3):
             same(sc.name_pattern(name, r).pattern, texts)
+    # The patterns that only cover, with the sentence end between two words.
+    counts.append([0, 0])
+    for name in ("A L", "A. L", "La L", "辻 L", "A \u0660 L"):
+        for r in (1, 3):
+            same(sc.name_pattern(name, r, cover=True).pattern, texts)
     counts.append([0, 0])
     draw = random.Random(91)
     parts = ("Avery", "Il", "I.", "J", "J.", "11", "10", "く", "くく", "辻", "O'Neil", "I'I", "'t", "ガ.", "ガ\u309a", "Smith",
              f"Bo{APART_MARK}do", f"I{APART_MARK}l", f"I{OWN_KANA}l", f"Neil{HS}'", HS, "一", "ノ")
-    typed = (" ", "  ", ".", "'", "-", "|", "l", "1", "(", ")", APART_MARK, "\u3099", F, "x", "\u0430", "")
+    typed = (" ", "  ", ".", ". ", "! ", "?", "'", "-", "|", "l", "1", "(", ")", APART_MARK, "\u3099", F, "x", "\u0430", "")
     for i in range(250):
         name = " ".join(draw.choice(parts) for _ in range(draw.randint(1, 3))) + draw.choice(("", "", " (HR)", ".", f" ({APART_MARK})"))
         r = i % len(sc.NAME_READINGS)
@@ -7108,15 +7280,17 @@ try:
     got = wrong[:5]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("name-linear-language", got == [] and [n for n, _ in counts] == [364 * len(small_patterns), 1555 * 16, 5000]
-    and all(hit >= least for (_, hit), least in zip(counts, (5000, 500, 1000))), f"[compared, with a match] {counts!r}, wrong {got!r}")
+row("name-linear-language", got == [] and [n for n, _ in counts] == [364 * len(small_patterns), 1555 * 16, 1555 * 10, 5000]
+    and all(hit >= least for (_, hit), least in zip(counts, (5000, 500, 100, 1000))), f"[compared, with a match] {counts!r}, wrong {got!r}")
 # name-linear-cost: the texts that re needs minutes or years for, each of
 # about 100,000 characters: the ones of the issue, two for a KANA_MARK of the
 # name's own (one mark on separators, 14 on strokes), two for names of signs
 # alone with marks of their own (an APART, and a KANA_MARK with the signs
-# apart), a name of 40 words of strokes, and three that hold the name, once at
-# the end, 5,555 times, and as one match of 99,012 characters. The slowest took
-# 1.4 s, so 5 s leaves room for a slow runner.
+# apart), two for a sentence end in a cover (stored marks between words of
+# strokes, and words that read as marks), a name of 40 words of strokes, and
+# three that hold the name, once at the end, 5,555 times, and as one match of
+# 99,012 characters. The slowest took 1.4 s, so 5 s leaves room for a slow
+# runner.
 try:
     got, bad = [], []
     signal.signal(signal.SIGALRM, too_slow)
@@ -7133,6 +7307,7 @@ try:
             (f"{OWN_KANA}Smith", F * 99_999 + "Q", 0), ("Avery " + f"I{OWN_KANA}" * 14, "Avery " + "|" * 99_990 + "x", 0),
             ("(" + f"{APART_MARK}(" * 6, ("(" + APART_MARK * 60) * 1_600 + "x", 228),
             ("/\u309a " * 24 + "/", (f"/{OWN_KANA}" * 24 + "x ") * 1_350, 0),
+            ("Il?! " * 6 + "Smith", "||?! " * 20_000 + "x", 0), ("\u0660 " * 7 + "Page", ". " * 50_000 + "x", 0),
             ("Il Smith", "x " * 49_990 + "Il Smith", 1), ("Il Smith", "Il Smith, Riley x " * 5_555, 5_555),
             ("Avery Il Smith", "Avery" + "|" * 99_002 + "Smith", 1)):
         folds = [sc.name_fold(text, r) for r in R]
@@ -7173,9 +7348,9 @@ row("name-linear-only-where-needed", got == {
 # the pattern is made, before any text is searched. Only a match of no
 # character shows later, on a text that has one.
 refused = []
-for pattern in ("a{2}", "(ab)", "(?:ab)+", "a|b)", "(?:a", "(?:a|b", "^a", "a$", ".", "(?:a|bc)*", "(?:)*", "(?:a(?=b))*", "a??", "a*?",
-                "a++", "a?+", "a**", "*a", "(?P<n>a)", "(?>a)", "(?i)a", "(?#a)b", r"a\b", r"(?:a)\1", r"\x61", "[a", "[]a]",
-                "[^]a]", "a\\", "(?<=ab+)a", "(?<=a(?=b))b"):
+for pattern in ("a{2}", "(ab)", "(?:ab)+", "a|b)", "(?:a", "(?:a|b", "^a", "a$", ".", "(?:a|bc)*", "(?:)*", "(?:a(?=b))*", "a??", "a+?",
+                "a++", "a**", "*a", "(?:ab)*?", "(?>a)*", "(?>a", "a*?+", "a?+?", "a*+?", "(?P<n>a)", "(?i)a", "(?#a)b", r"a\b", r"(?:a)\1", r"\x61", "[a", "[]a]",
+                "[^]a]", "a\\", "(?<=ab+)a", "(?<=a(?=b))b", "(?<=(?>a))b", "(?<=a?+)b"):
     try:
         sc.LinearPattern(pattern)
         refused.append(f"{pattern} is read")
@@ -7183,7 +7358,7 @@ for pattern in ("a{2}", "(ab)", "(?:ab)+", "a|b)", "(?:a", "(?:a|b", "^a", "a$",
         pass
     except Exception as exc:  # noqa: BLE001 - the row reports any crash
         refused.append(f"{pattern} {exc!r}")
-for pattern in ("a*", "a?", "(?=b)", "(?:)"):
+for pattern in ("a*", "a?", "a*?", "a?+", "(?>a*)", "(?=b)", "(?:)"):
     try:
         list(sc.LinearPattern(pattern).finditer("b"))
         refused.append(f"{pattern} matches nothing")

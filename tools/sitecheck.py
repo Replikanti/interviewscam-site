@@ -5676,6 +5676,42 @@ IN_CONTRACTION = "(?<=[^\\W_]['\u2019])"
 # initial instead ("Riley 'S' Smith").
 CONTRACTION_ENDS = "dmst"
 AFTER_ELEMENT = "(?<= ['\u2019])"
+# The ASCII marks that end a sentence; NFKC brings the ellipsis and the
+# fullwidth forms to them (Replikanti/interviewscam#104).
+SENTENCE_END = re.compile("[.!?]")
+
+
+def sentence_break(skip, sign, exempt, rest, taken):
+    """A lookahead for label_covers between two words of a name: no cover where
+    a sentence mark followed by a blank stands between them
+    (Replikanti/interviewscam#104). Any non-word characters may stand between
+    the mark and the blank, and a blank is whitespace or APART. exempt are the
+    marks that may stand there, each once and in this order: a further mark, or
+    another one, refuses the cover as before. skip are the characters that the
+    word before can be, and sign the one that the next word starts with where
+    it is no letter or digit: no run goes over one, so that the blank found
+    stands before the next word, and a run of them is not scanned again from
+    every position. rest is the pattern of the words that follow where the next
+    one itself reads as a mark, it and the ones like it behind it: then a mark
+    ends a sentence only with all of them after its blank, or a word would count
+    as the mark, and the run to the blank goes over sign, or the stop before the
+    word would end it. The search stays linear: the runs before a mark take no
+    mark and give nothing back, and only the first blank after it is tried.
+    taken says that the pattern has taken a full stop that ends a sentence where
+    a blank follows, so no further mark is looked for."""
+    def step(barred):
+        return rf"(?:(?![{barred}])[\W_])" if barred else r"[\W_]"
+    run = rf"(?:(?!{SENTENCE_END.pattern}){step(skip + sign)})*+"
+    allowed = ""
+    for mark in reversed(exempt):
+        allowed = rf"(?:{run}{re.escape(mark)}{allowed})?+"
+    gap, then = step(skip if rest else skip + sign), ""
+    if rest:
+        then = rf"{step(skip + sign)}*+{rest}"
+    mark = "" if taken else f"{allowed}{run}{SENTENCE_END.pattern}"
+    return rf"(?!{mark}(?>{gap}*?[\s{APART}]){then})"
+
+
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
                                 KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
@@ -6910,7 +6946,7 @@ def class_bits(char, text):
 
 # The parts a pattern is written in: an escape, a class, the start of a group or
 # a lookaround, a quantifier, any other character.
-PATTERN_PARTS = re.compile(r"\\.|\[\^?+(?:\\.|[^\\\]])+\]|\(\?(?:[:=!]|<[=!])|[*+?]\+?|.", re.DOTALL)
+PATTERN_PARTS = re.compile(r"\\.|\[\^?+(?:\\.|[^\\\]])+\]|\(\?(?:[:=!>]|<[=!])|[*+?][+?]?|.", re.DOTALL)
 
 
 class Found(typing.NamedTuple):
@@ -6946,18 +6982,23 @@ class LinearPattern:
     each choice takes what re would take, the first alternative or the longest
     run that still leads to a match. No way is tried and given up.
 
+    An atomic group keeps the match that re finds for it alone, also where
+    another one would let the rest match (sentence_break). So a second set of
+    places goes with the first: from where that match ends on a place that the
+    rest matches from. starts explains it.
+
     It reads the text of the pattern itself, so a name is described once. It
-    knows characters and classes, groups without a number, "|", lookarounds,
-    "?", and "*", "+" and "*+" over one character. Anything else, and a match of
-    no character, is a UsageError: a later change of name_pattern then stops the
-    check and is never read wrongly."""
+    knows characters and classes, groups without a number and atomic ones, "|",
+    lookarounds, "?" and "?+", and "*", "+", "*+" and "*?" over one character.
+    Anything else, and a match of no character, is a UsageError: a later change
+    of name_pattern then stops the check and is never read wrongly."""
 
     def __init__(self, pattern):
         self.pattern, self.parts = pattern, PATTERN_PARTS.findall(pattern)[::-1]
         self.tree = self.read_either()
         if self.parts:
             self.refuse()
-        self.starts(self.tree, 1, "", {})  # meets every part, so it refuses here
+        self.starts(self.tree, [1], "", {})  # meets every part, so it refuses here
 
     def __eq__(self, other):
         return isinstance(other, LinearPattern) and self.pattern == other.pattern
@@ -6984,14 +7025,19 @@ class LinearPattern:
                 if not self.parts:
                     self.refuse()
                 self.parts.pop()
-                if part != "(?:":
+                if part == "(?>":
+                    piece = ("atomic", piece)
+                elif part != "(?:":
                     piece = ("look", piece, "<" in part, "!" in part)
             elif part in tuple("^$.{([\\") or part[0] in "*+?" or \
                     (part[0] == "\\" and part[1].isalnum() and part[1] not in "dDsSwW"):
                 self.refuse()
             else:
                 piece = ("char", part)
-            if self.parts and self.parts[-1] in ("*", "+", "?", "*+"):
+            if self.parts and self.parts[-1] == "?+":  # an atomic group around "?"
+                self.parts.pop()
+                piece = ("atomic", ("times", piece, "?"))
+            elif self.parts and self.parts[-1] in ("*", "+", "?", "*+", "*?"):
                 piece = ("times", piece, self.parts.pop())
             row.append(piece)
         return row[0] if len(row) == 1 else ("row", row)
@@ -7023,35 +7069,60 @@ class LinearPattern:
                     bits &= self.chars(n, text) >> i
                 at |= bits
         else:
-            at = self.starts(piece, everywhere, text, {})
+            at = self.starts(piece, [everywhere], text, {})[0]
         return everywhere & ~at if never else at
 
     def starts(self, piece, ends, text, choices):
-        """The places from which piece leads to one of ends. A place is a bit:
-        the highest one stands for the start of the text, the lowest for its
-        end, so there is one more than text has characters. choices keeps, per
-        piece, what finditer needs to choose there."""
+        """For each set of ends, a set of places. A place is a bit: the highest
+        one stands for the start of the text, the lowest for its end, so there
+        is one more than text has characters. choices keeps, per piece, what
+        finditer needs to choose there.
+
+        What follows the piece matches from the places of ends[0], so the first
+        set of the result is where the piece and all that follows match. There
+        re takes one way through the piece, the first alternative or the longest
+        run that leads to ends[0], or for "*?" the shortest. Each further set of
+        ends is a part of ends[0], and its result is where that one way ends in
+        it. An atomic group asks for it: it is matched as if nothing followed,
+        so its ends[0] is every place, and what follows it is the next set. So
+        each atomic group around a part, where something follows the group,
+        costs one more set; sentence_break needs two."""
         kind, inner = piece[:2]
         if kind == "char":
-            return (ends & class_bits(inner, text)) << 1
+            bits = class_bits(inner, text)
+            return [(at & bits) << 1 for at in ends]
         if kind == "row":
             for n in reversed(inner):
                 ends = self.starts(n, ends, text, choices)
             return ends
-        if kind == "either":
-            choices[id(piece)] = [self.starts(way, ends, text, choices) for way in inner]
-            return functools.reduce(operator.or_, choices[id(piece)])
         if kind == "look":
-            return ends & self.holds(piece, text)
-        if piece[2] == "?":
-            choices[id(piece)] = [self.starts(inner, ends, text, choices)]
-            return ends | choices[id(piece)][0]
+            bits = self.holds(piece, text)
+            return [at & bits for at in ends]
+        if kind == "atomic":
+            everywhere = (2 << len(text)) - 1
+            if ends[0] == everywhere:  # nothing follows it that could fail
+                return self.starts(inner, ends, text, choices)
+            return self.starts(inner, [everywhere, *ends], text, choices)[1:]
+        if kind == "either" or piece[2] == "?":
+            ways = [self.starts(way, ends, text, choices) for way in (inner if kind == "either" else [inner])]
+            choices[id(piece)] = [way[0] for way in ways]
+            taken, found = 0, [0] * len(ends)
+            for way in ways if kind == "either" else [*ways, ends]:
+                found = [at | new & ~taken for at, new in zip(found, way)]
+                taken |= way[0]
+            return found
         run = self.chars(inner, text)
-        choices[id(piece)] = [ends, run << 1]
         if piece[2] == "*+":
-            ends &= ~(run << 1)  # it stops only where its run does
-        ends |= passed(ends, run)
-        return (ends & run) << 1 if piece[2] == "+" else ends
+            ends = [at & ~(run << 1) for at in ends]  # it stops only where its run does
+        choices[id(piece)] = [ends[0], run << 1]
+        first = ends[0] | passed(ends[0], run)
+        if len(ends) > 1 and piece[2] == "*?":
+            run &= ~(ends[0] >> 1)  # it goes on only from where nothing that follows matches
+        elif len(ends) > 1:
+            last = ends[0] & ~((first & run) << 1)  # no later stop in the same run
+            ends = [at & last for at in ends]
+        found = [first, *(at | passed(at, run) for at in ends[1:])]
+        return [(at & run) << 1 for at in found] if piece[2] == "+" else found
 
     def finditer(self, text):
         """The matches in text, one after the other, as re.finditer gives them."""
@@ -7076,12 +7147,15 @@ class LinearPattern:
                 return end_of(next(way for way, at in zip(inner, places(piece)) if at[i] == "1"), i)
             if kind == "look":
                 return i
+            if kind == "atomic":
+                return end_of(inner, i)
             if piece[2] == "?":
                 return end_of(inner, i) if places(piece)[0][i] == "1" else i
             ends, run = places(piece)
-            return ends.rfind("1", i, run.find("0", i) + 1)
+            stop = run.find("0", i) + 1
+            return ends.find("1", i, stop) if piece[2] == "*?" else ends.rfind("1", i, stop)
 
-        first = f"{self.starts(self.tree, (2 << len(text)) - 1, text, choices):0{len(text) + 1}b}"
+        first = f"{self.starts(self.tree, [(2 << len(text)) - 1], text, choices)[0]:0{len(text) + 1}b}"
         i = first.find("1")
         while i >= 0:
             end = end_of(self.tree, i)
@@ -7157,10 +7231,15 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     folded as it is written, with its case, marks and invisibles, as the text
     of a page is in its first or its second reading (skeleton_fold). With cover,
     also for label_covers only, no lone letter that the name writes without a
-    period needs one, not even those of lone_word. alone is for the call that
-    name_pattern makes itself: V1 to V3 search a name whose apostrophe at an end
-    touches a word of more than one letter as it is drawn alone, and as it is
-    drawn inside text of the direction of that word."""
+    period needs one, not even those of lone_word, and the name does not run
+    across a sentence end between two of its words (sentence_break). Only the
+    marks that the name has at that place with a blank behind them may stand
+    there, or else the one full stop of a one-letter word with capitals
+    (Replikanti/interviewscam#104).
+
+    alone is for the call that name_pattern makes itself: V1 to V3 search a name
+    whose apostrophe at an end touches a word of more than one letter as it is
+    drawn alone, and as it is drawn inside text of the direction of that word."""
     visual = reading != 0 and NAME_READING_FORMS[reading][2]
     source, both = name, False
     if visual:
@@ -7275,6 +7354,7 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         tuple(w and i < len(tokens) and sep[-1] == "'" for i, (w, sep) in enumerate(zip(wanted, apart)))]))
     strokes = reading > 0 and NAME_READING_FORMS[reading][1]
     texts, words, gaps = [], [], []
+    raw = list(name_token().finditer(source))
     for i, tok in enumerate(tokens):
         tok = cased[i] if cased else tok
         text = read(tok)
@@ -7346,6 +7426,39 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                 parts.append(rf"(?!(?:{'|'.join(near)})(?!{words[i]}{gaps[i]}\.))")
             parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
             last = i == len(tokens) - 1
+            if cover and not last:
+                # The marks that may stand there: those of the name that have
+                # a blank behind them there, else the full stop of an initial.
+                # "Quinn.José10" needs none, so "Quinn. José10" is a sentence end.
+                # The blank is judged as this reading folds a text, on the
+                # separator and the next word as the name writes them: past R0
+                # "一" reads as one ("Quinn.一郎"). Where the fold splits or
+                # joins the words, they are the ones of the name's own fold.
+                initial_stop = lone[i] and tok.upper() != tok.lower()
+                piece = (source[raw[i].end():raw[i + 1].end()] if len(raw) == len(tokens)
+                         else apart[i + 1] + tokens[i + 1])
+                behind = name_fold(piece, reading, drawn=True, name=True)
+                gap = re.match(r"[\W_]*", behind)[0]
+                stored_marks = SENTENCE_END.findall(re.sub(rf"[^\s{APART}]+\Z", "", gap))
+                exempt = stored_marks or (["."] if initial_stop else [])
+                # A letter without capitals that the name writes with a period
+                # has it in the pattern above ("辻.山田"): where nothing exempts
+                # that stop, a blank behind it ends the sentence.
+                taken = period and "." not in exempt
+                if period and not taken:
+                    exempt.remove(".")  # the pattern has taken it above
+                # A word of i, l and strokes alone can be a run of strokes, and
+                # a word that starts with a sign ("ノ" as "/") a run of it.
+                pair = texts[i:i + 2]
+                skip = STROKES if any(all(c in "il" or not c.isalnum() for c in t) for t in pair) else ""
+                own_sign, next_sign = ("" if t[0].isalnum() else re.escape(t[0]) for t in pair)
+                # The words from here on that read as marks, one behind the
+                # other: possessive, so no run of marks is split in every way.
+                marks = 0
+                while i + 1 + marks < len(tokens) and SENTENCE_END.match(texts[i + 1 + marks]):
+                    marks += 1
+                rest = rf"(?:(?!{SENTENCE_END.pattern})[\W_])*+".join(words[i + 1:i + 1 + marks])
+                parts.append(sentence_break(skip + own_sign, next_sign, exempt, rest, taken))
             if wanted[i + 1] and apart[i + 1][0] == "'":
                 parts.append(rf"{gaps[i]}\\*{APOSTROPHE if last else APOSTROPHE_RUN}")
             elif wanted[i + 1]:
@@ -7418,9 +7531,10 @@ def label_covers(name, reading):
     reads the name once and without its marks, so it misses "Riley Zoë2010"
     in the second reading, which holds the digits, and "Riley Ḫana" in both,
     where the table reads the letter with its mark (Replikanti/interviewscam#97
-    fix round 1). The words may stand apart, the initials take their period,
-    or the apostrophe of the name, and a lone letter that the name writes
-    without a period needs none, as in name_pattern, so
+    fix round 1). The words may stand apart, but not across a sentence end
+    (sentence_break, Replikanti/interviewscam#104), the initials take their
+    period, or the apostrophe of the name, and a lone letter that the name
+    writes without a period needs none, as in name_pattern, so
     "Riley-Zoë2010" covers too, and the name may stand in small or capital
     letters, which only R2 and V2 read alike (fix round 3). These patterns
     only cover; no rule finds a name with them. So the letters that ordinary
