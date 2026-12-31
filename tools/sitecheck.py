@@ -6464,13 +6464,14 @@ def stroke_pattern(text, reading):
     space or without it, for a voiced kana without the KANA_MARK as well
     (Replikanti/interviewscam#91). A name of nothing else matches nothing, as one
     that folds to no text. No two GAPs meet over a run of separators unless
-    the name holds an APART of its own, so without one the search of re is
-    linear in the length of such a run. It is not linear in the text for a
-    name with a word that is made only of characters that also read as strokes
-    ("I", "i", "l", "1", and "L", which folds to "l", so "ii", a single "1" and
-    a digit word of "1"s too) and is not its last word: under R3 and V3 a
+    the name holds an APART or, before its end, a KANA_MARK of its own, so
+    without one the search of re is linear in the length of such a run. It is
+    not linear in the text for a name with a word that is made only of
+    characters that also read as strokes ("I", "i", "l", "1", and "L",
+    which folds to "l", so "ii", a single "1" and a digit word of "1"s too)
+    and is not its last word: under R3 and V3 a
     stroke also stands for a space, so re reads a text of strokes in more ways
-    than it is long. name_pattern gives both kinds of name, and those with a
+    than it is long. name_pattern gives these kinds of name, and those with a
     word of signs or of digits that reads in two ways, to LinearPattern, which
     is linear for each of them (Replikanti/interviewscam#91). Where a lone
     letter that reads as a stroke or a sign needs no period, there or in
@@ -6979,26 +6980,26 @@ class LinearPattern:
         while self.parts and self.parts[-1] not in ("|", ")"):
             part = self.parts.pop()
             if part[:2] == "(?":
-                node = self.read_either()
+                piece = self.read_either()
                 if not self.parts:
                     self.refuse()
                 self.parts.pop()
                 if part != "(?:":
-                    node = ("look", node, "<" in part, "!" in part)
+                    piece = ("look", piece, "<" in part, "!" in part)
             elif part in tuple("^$.{([\\") or part[0] in "*+?" or \
                     (part[0] == "\\" and part[1].isalnum() and part[1] not in "dDsSwW"):
                 self.refuse()
             else:
-                node = ("char", part)
+                piece = ("char", part)
             if self.parts and self.parts[-1] in ("*", "+", "?", "*+"):
-                node = ("times", node, self.parts.pop())
-            row.append(node)
+                piece = ("times", piece, self.parts.pop())
+            row.append(piece)
         return row[0] if len(row) == 1 else ("row", row)
 
-    def chars(self, node, text):
-        """class_bits of a node that reads one character, which may have
+    def chars(self, piece, text):
+        """class_bits of a piece that reads one character, which may have
         lookarounds before it."""
-        kind, inner = node[:2]
+        kind, inner = piece[:2]
         if kind == "char":
             return class_bits(inner, text)
         if kind == "either":
@@ -7012,25 +7013,25 @@ class LinearPattern:
 
     def holds(self, look, text):
         """The places where a lookahead or a lookbehind holds, as in starts."""
-        _, node, behind, never = look
+        _, piece, behind, never = look
         everywhere = (2 << len(text)) - 1
         if behind:
             at = 0
-            for way in node[1] if node[0] == "either" else [node]:
+            for way in piece[1] if piece[0] == "either" else [piece]:
                 bits = everywhere
                 for i, n in enumerate(reversed(way[1] if way[0] == "row" else [way])):
                     bits &= self.chars(n, text) >> i
                 at |= bits
         else:
-            at = self.starts(node, everywhere, text, {})
+            at = self.starts(piece, everywhere, text, {})
         return everywhere & ~at if never else at
 
-    def starts(self, node, ends, text, choices):
-        """The places from which node leads to one of ends. A place is a bit:
+    def starts(self, piece, ends, text, choices):
+        """The places from which piece leads to one of ends. A place is a bit:
         the highest one stands for the start of the text, the lowest for its
         end, so there is one more than text has characters. choices keeps, per
-        node, what finditer needs to choose there."""
-        kind, inner = node[:2]
+        piece, what finditer needs to choose there."""
+        kind, inner = piece[:2]
         if kind == "char":
             return (ends & class_bits(inner, text)) << 1
         if kind == "row":
@@ -7038,33 +7039,33 @@ class LinearPattern:
                 ends = self.starts(n, ends, text, choices)
             return ends
         if kind == "either":
-            choices[id(node)] = [self.starts(way, ends, text, choices) for way in inner]
-            return functools.reduce(operator.or_, choices[id(node)])
+            choices[id(piece)] = [self.starts(way, ends, text, choices) for way in inner]
+            return functools.reduce(operator.or_, choices[id(piece)])
         if kind == "look":
-            return ends & self.holds(node, text)
-        if node[2] == "?":
-            choices[id(node)] = [self.starts(inner, ends, text, choices)]
-            return ends | choices[id(node)][0]
+            return ends & self.holds(piece, text)
+        if piece[2] == "?":
+            choices[id(piece)] = [self.starts(inner, ends, text, choices)]
+            return ends | choices[id(piece)][0]
         run = self.chars(inner, text)
-        choices[id(node)] = [ends, run << 1]
-        if node[2] == "*+":
+        choices[id(piece)] = [ends, run << 1]
+        if piece[2] == "*+":
             ends &= ~(run << 1)  # it stops only where its run does
         ends |= passed(ends, run)
-        return (ends & run) << 1 if node[2] == "+" else ends
+        return (ends & run) << 1 if piece[2] == "+" else ends
 
     def finditer(self, text):
         """The matches in text, one after the other, as re.finditer gives them."""
         choices, written = {}, {}
 
-        def places(node):
+        def places(piece):
             """The bits of a choice as text, where place i is character i."""
-            if id(node) not in written:
-                written[id(node)] = [f"{bits:0{len(text) + 1}b}" for bits in choices[id(node)]]
-            return written[id(node)]
+            if id(piece) not in written:
+                written[id(piece)] = [f"{bits:0{len(text) + 1}b}" for bits in choices[id(piece)]]
+            return written[id(piece)]
 
-        def end_of(node, i):
-            """Where the match of node from place i ends."""
-            kind, inner = node[:2]
+        def end_of(piece, i):
+            """Where the match of piece from place i ends."""
+            kind, inner = piece[:2]
             if kind == "char":
                 return i + 1
             if kind == "row":
@@ -7072,12 +7073,12 @@ class LinearPattern:
                     i = end_of(n, i)
                 return i
             if kind == "either":
-                return end_of(next(way for way, at in zip(inner, places(node)) if at[i] == "1"), i)
+                return end_of(next(way for way, at in zip(inner, places(piece)) if at[i] == "1"), i)
             if kind == "look":
                 return i
-            if node[2] == "?":
-                return end_of(inner, i) if places(node)[0][i] == "1" else i
-            ends, run = places(node)
+            if piece[2] == "?":
+                return end_of(inner, i) if places(piece)[0][i] == "1" else i
+            ends, run = places(piece)
             return ends.rfind("1", i, run.find("0", i) + 1)
 
         first = f"{self.starts(self.tree, (2 << len(text)) - 1, text, choices):0{len(text) + 1}b}"
@@ -7218,7 +7219,8 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         whole = name_fold(source, reading, drawn=True)
         if not whole and reading:
             return NEVER  # R0 keeps its old pattern, which fails closed
-        # re or LinearPattern as at the end, by the one reason that signs can give.
+        # re or LinearPattern as at the end, by the one reason that signs can give:
+        # a KANA_MARK among them follows a sign that the text must hold too.
         search = LinearPattern if reading and APART in whole else re.compile
         return search(f"{before}{stroke_pattern(whole, reading)}{after}")
     # The stroke readings fold each token as the name writes it, so a
@@ -7392,12 +7394,14 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
             pattern = f"{drawn_alone}|{pattern}"
     # re tries every way to read a text, so a name goes to LinearPattern where a
     # text can be read in many (Replikanti/interviewscam#91): where a run of
-    # separators can also stand for a mark of the name's own, where a digit word
+    # separators can also stand for a mark of the name's own (APART, or KANA_MARK,
+    # which may be a space, separators or nothing), where a digit word
     # looks along a run for one, and where it can stand for a word before the
     # last one, which then holds nothing but what separates too. re is faster for
     # every other name.
     signs = f"il1{STROKES}" if strokes else ""
-    if reading and (any(APART in text for text in texts) or any(f"(?<={APART})" in word for word in words)
+    if reading and (any(APART in text or KANA_MARK in text for text in texts)
+                    or any(f"(?<={APART})" in word for word in words)
                     or any(all(c in signs or not c.isalnum() for c in text) for text in texts[:-1])):
         return LinearPattern(pattern)
     return re.compile(pattern)

@@ -7059,6 +7059,7 @@ row("name-own-end-cost", isinstance(got, list) and all(s < 5 for s in got), f"go
 # or label_covers, on texts made of their own parts. It fails too where few of
 # them match, so it cannot pass on nothing.
 APART_MARK = "\u20d2"  # drawn apart, so an APART past R0
+OWN_KANA = "ヽ\u309a"  # a KANA_MARK of the name's own in R3 and V3
 counts, wrong = [], []
 small_patterns = (
     "a", "ab|a", "a|ab", "(?:a|ab)b", "(?:ab|a)b?", "(?:|a)b", "(?:a|b )(?:b|a)", "[ab]*b", "[ab]+b", "a+", "a+ab",
@@ -7093,7 +7094,7 @@ try:
     counts.append([0, 0])
     draw = random.Random(91)
     parts = ("Avery", "Il", "I.", "J", "J.", "11", "10", "く", "くく", "辻", "O'Neil", "I'I", "'t", "ガ.", "ガ\u309a", "Smith",
-             f"Bo{APART_MARK}do", f"I{APART_MARK}l", f"Neil{HS}'", HS, "一", "ノ")
+             f"Bo{APART_MARK}do", f"I{APART_MARK}l", f"I{OWN_KANA}l", f"Neil{HS}'", HS, "一", "ノ")
     typed = (" ", "  ", ".", "'", "-", "|", "l", "1", "(", ")", APART_MARK, "\u3099", F, "x", "\u0430", "")
     for i in range(250):
         name = " ".join(draw.choice(parts) for _ in range(draw.randint(1, 3))) + draw.choice(("", "", " (HR)", ".", f" ({APART_MARK})"))
@@ -7110,9 +7111,10 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-linear-language", got == [] and [n for n, _ in counts] == [364 * len(small_patterns), 1555 * 16, 5000]
     and all(hit >= least for (_, hit), least in zip(counts, (5000, 500, 1000))), f"[compared, with a match] {counts!r}, wrong {got!r}")
 # name-linear-cost: the texts that re needs minutes or years for, each of
-# about 100,000 characters: the ones of the issue, a name of 40 words of
+# about 100,000 characters: the ones of the issue, two for a KANA_MARK of the
+# name's own (one mark on separators, 14 on strokes), a name of 40 words of
 # strokes, and three that hold the name, once at the end, 5,555 times, and as
-# one match of 99,012 characters. The slowest took 0.9 s, so 5 s leaves
+# one match of 99,012 characters. The slowest took 1.4 s, so 5 s leaves
 # room for a slow runner.
 try:
     got, bad = [], []
@@ -7127,6 +7129,7 @@ try:
             ("Avery 11 11 11 Smith", "Avery" + f"{F}1" * 50_000 + " x", 0),
             ("11 " * 9 + "Smith", (f"{F}1" * 60 + " x") * 820, 0), ("I'I Smith", "I'" * 50_000, 0),
             ("I. Anson", "I." * 50_000, 0), ("くく Smith", "くく " * 33_000, 0),
+            (f"{OWN_KANA}Smith", F * 99_999 + "Q", 0), ("Avery " + f"I{OWN_KANA}" * 14, "Avery " + "|" * 99_990 + "x", 0),
             ("(" + f"{APART_MARK}(" * 6, ("(" + APART_MARK * 60) * 1_600 + "x", 228),
             ("Il Smith", "x " * 49_990 + "Il Smith", 1), ("Il Smith", "Il Smith, Riley x " * 5_555, 5_555),
             ("Avery Il Smith", "Avery" + "|" * 99_002 + "Smith", 1)):
@@ -7145,14 +7148,14 @@ finally:
     signal.alarm(0)
 row("name-linear-cost", bad == [], f"wrong (name, seconds, matches) {bad!r}, seconds {got!r}")
 # name-linear-only-where-needed: re is several times faster, so a name leaves it
-# only for one of the reasons in name_pattern: a mark of its own (in a word, and
-# in a name of signs alone), a digit word with two spellings, and a word before
-# the last one of characters that separate too. Two that are equal are one pattern
-# for label_covers, as two of re are.
+# only for one of the reasons in name_pattern: a mark of its own (an APART or a
+# KANA_MARK in a word, an APART in a name of signs alone), a digit word with two
+# spellings, and a word before the last one of characters that separate too. Two
+# LinearPatterns that are equal are one for label_covers, as two of re are.
 twice = []
 try:
     got = {n: [r for r in R if isinstance(sc.name_pattern(n, r), sc.LinearPattern)] for n in (
-        "Riley Example", "Sean O'Neil", "ガ. Page", "Avery Il", "Page くく", "Agent 42", "(((", f"Bo{APART_MARK}do Page", f"({APART_MARK}(",
+        "Riley Example", "Sean O'Neil", "ガ. Page", "Avery Il", "Page くく", "Agent 42", "(((", f"Bo{APART_MARK}do Page", f"({APART_MARK}(", f"{OWN_KANA}Smith",
         "Avery 10", "Il Page", "1 Page", "くく Page")}
     twice = [(n, r) for n in ("Il Page", "Avery 10", "くく Page") for r in R
              if len({p.pattern for p in sc.label_covers(n, r)}) != len(sc.label_covers(n, r))]
@@ -7160,7 +7163,7 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-linear-only-where-needed", got == {
     "Riley Example": [], "Sean O'Neil": [], "ガ. Page": [], "Avery Il": [], "Page くく": [], "Agent 42": [], "(((": [],
-    f"Bo{APART_MARK}do Page": [3, 6], f"({APART_MARK}(": [1, 2, 3, 4, 5, 6], "Avery 10": [1, 2, 3, 4, 5, 6], "Il Page": [3, 6],
+    f"Bo{APART_MARK}do Page": [3, 6], f"({APART_MARK}(": [1, 2, 3, 4, 5, 6], f"{OWN_KANA}Smith": [3, 6], "Avery 10": [1, 2, 3, 4, 5, 6], "Il Page": [3, 6],
     "1 Page": [3, 6], "くく Page": [1, 2, 3, 4, 5, 6]} and twice == [],
     f"got (name, readings with the matcher) {got!r}, the same pattern twice {twice!r}")
 # name-linear-unknown-syntax: what the matcher cannot read stops the check when
