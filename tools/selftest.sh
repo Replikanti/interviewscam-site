@@ -7090,6 +7090,11 @@ try:
                 ("Quinn .Jos\u00e910", ["Quinn"], "They met Quinn . Jos\u00e910"),
                 ("Quinn.-Jos\u00e910", ["Quinn"], "They met Quinn. Jos\u00e910"),
                 ("Quinn?!Jos\u00e910", ["Quinn"], "They met Quinn? Jos\u00e910"),
+                # "\u4e00" reads as a blank past R0; R0 reads none there.
+                ("Quinn.\u4e00\u90ce", ["Quinn"], "Quinn. \u4e00\u90ce"),
+                # Only a blank right behind the mark counts, not one inside
+                # the next word.
+                ("Quinn.\u90ce\u4e00x", ["Quinn"], "Qu\u0456nn. \u90ce\u4e00x"),
                 # Also where the pattern takes that full stop itself, for a
                 # letter without capitals.
                 ("\u8fbb.\u5c71\u7530", ["\u8fbb"], "\u8fbb. \u5c71\u7530"),
@@ -7145,6 +7150,26 @@ try:
                 ("Yahoo?! Smith", ["Yahoo"], f"Yahoo?! Smith{L}", []),
                 # The stop of an initial, also where the name has it unspaced.
                 ("Riley J.Example", ["Riley"], f"Riley J. Example{L}", []),
+                # A stored mark whose blank only the readings past R0 see.
+                ("Quinn.\u4e00\u90ce", ["Quinn"], f"Quinn.\u4e00\u90ce{L}", []),
+                ("St.\u4e00\u90ce Riley", ["St"], f"St.\u4e00\u90ce Riley{L}", []),
+                ("\u738b.\u4e00\u9e23", ["\u738b."], f"\u738b.\u4e00\u9e23{L}", []),
+                ("Quinn.\u2800Jos\u00e910", ["Quinn"], f"Quinn.\u2800Jos\u00e910{L}", []),
+                # What only the name as written shows: the fold of a name drops a
+                # filler and reads U+00B4 as an apostrophe.
+                ("Quinn.\u3164Jos\u00e910", ["Quinn"], f"Quinn.\u3164Jos\u00e910{L}", []),
+                ("Quinn.\u00b4Jos\u00e910", ["Quinn"], f"Quinn.\u00b4Jos\u00e910{L}", []),
+                # A zero-width space splits a word of the name as written.
+                ("Qu\u200binn.\u4e00\u90ce", ["Quinn"], f"Qu\u200binn.\u4e00\u90ce{L}", []),
+                # Letters that read as a blank, and a combining mark, which
+                # the fold of a name drops.
+                ("Abu.\u02bfAli", ["Abu"], f"Abu.\u02bfAli{L}", []),
+                ("Quinn.\u30fcAli", ["Quinn"], f"Quinn.\u30fcAli{L}", []),
+                ("Abu.\u044aAli", ["Abu"], f"Abu.\u044aAli{L}", []),
+                ("Quinn.\u0305Jose", ["Quinn"], f"Quinn.\u0305Jose{L}", []),
+                ("Quinn._ Jos\u00e910", ["Quinn"], f"Quinn._ Jos\u00e910{L}", []),
+                # The other marks stay exempt behind a stop that the pattern takes.
+                ("Riley J.! Taylor", ["Riley J."], f"Riley J.! Taylor{L}", []),
                 ("\u8fbb.\u5c71\u7530", ["\u8fbb"], f"\u8fbb.\u5c71\u7530{L}", []),
                 ("\u8fbb. \u5c71\u7530", ["\u8fbb"], f"\u8fbb. \u5c71\u7530{L}", []),
                 ("Riley Example", [], "Riley. Example", ["name"]))

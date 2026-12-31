@@ -217,7 +217,8 @@ and in capital letters (`label_covers`; it only covers and finds no name; rows
 does not run across a sentence end between two words: `.`, `!` or `?` followed by a blank
 (whitespace or a Hangul filler), after any non-word characters (`sentence_break`,
 Replikanti/interviewscam#104). Exempt per mark: those the stored name has at that place with a
-blank behind them, each once and in order, a later one only behind the earlier (`Yahoo! Smith` for
+blank behind them in that reading (the name as written folded as a text is; past R0 `一` is a blank), each
+once and in order, a later one only behind the earlier (`Yahoo! Smith` for
 a stored `Yahoo?! Smith` is a finding); where it has none, one full stop after a one-letter word
 with capitals. A stop that the pattern itself takes and nothing exempts ends the sentence before a
 blank. The runs of

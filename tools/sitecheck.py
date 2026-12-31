@@ -7107,6 +7107,7 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         tuple(w and i < len(tokens) and sep[-1] == "'" for i, (w, sep) in enumerate(zip(wanted, apart)))]))
     strokes = reading > 0 and NAME_READING_FORMS[reading][1]
     texts, words, gaps = [], [], []
+    raw = list(name_token().finditer(source))
     for i, tok in enumerate(tokens):
         tok = cased[i] if cased else tok
         text = read(tok)
@@ -7182,8 +7183,16 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                 # The marks that may stand there: those of the name that have
                 # a blank behind them there, else the full stop of an initial.
                 # "Quinn.José10" needs none, so "Quinn. José10" is a sentence end.
+                # The blank is judged as this reading folds a text, on the
+                # separator and the next word as the name writes them: past R0
+                # "一" reads as one ("Quinn.一郎"). Where the fold splits or
+                # joins the words, they are the ones of the name's own fold.
                 initial_stop = lone[i] and tok.upper() != tok.lower()
-                stored_marks = SENTENCE_END.findall(re.sub(r"\S+\Z", "", apart[i + 1]))
+                piece = (source[raw[i].end():raw[i + 1].end()] if len(raw) == len(tokens)
+                         else apart[i + 1] + tokens[i + 1])
+                behind = name_fold(piece, reading, drawn=True, name=True)
+                gap = re.match(r"[\W_]*", behind)[0]
+                stored_marks = SENTENCE_END.findall(re.sub(rf"[^\s{APART}]+\Z", "", gap))
                 exempt = stored_marks or (["."] if initial_stop else [])
                 # A letter without capitals that the name writes with a period
                 # has it in the pattern above ("辻.山田"): where nothing exempts
