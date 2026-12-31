@@ -64,7 +64,7 @@ char-trailing-space	public/about/index.html	<p>A fixture page without records.</
 char-tab	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\tb">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
 char-newline	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\nb">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
 char-c0	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\u{0001}">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
-char-del	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\u{007F}b">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-del	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\u{007F}b">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 in its address
 char-backslash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\b">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
 char-backslash-host	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example\x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
 char-nonascii-path	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/\u{00E9}">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address

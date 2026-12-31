@@ -171,7 +171,7 @@ a fail fixture under `tests/fixtures/records/` or, when it needs its own policy 
 
 ## Characters, labels and markup (R16 to R20)
 
-### R16, bidi controls
+### R16, bidi controls and U+007F
 
 R16, bidi controls (Replikanti/interviewscam#28, [ADR-0004](../adr/0004-record-model.md) amendment
 after its record rules; `bidi_problems`, on every record and every `_index.md`): no front-matter
@@ -183,11 +183,18 @@ A browser draws the text around a bidi control in another order than it is store
 override reverses a sentence or a file name), while every fold here strips it as invisible, so it is
 refused instead; drop it, and where the trick matters describe it in `evidence`.
 
+R16 refuses a code point of `ZERO_WIDTH_CONTROLS` (U+007F) in the same places and forms, with a
+finding of its own (Replikanti/interviewscam#93; `zero_width_names`): a browser draws nothing for it,
+so a name or a phrase that a reader sees whole is split for every check. `html.unescape` drops
+`&#127;` while Hugo prints the character, so `bidi_forms` decodes that reference itself.
+
 `records-bidi/<row>` (`tests/fixtures/records/bidi-cases.tsv` through `search_cases_runner` with the
-`records` command on `records/pass-fixture-site`: one row per member, which covers the four ranges
-of the property, a string's first and last character, an artifact value, a source URL raw and
-percent-encoded, a body entity and `&rlm;`, a body line's first character, an `_index.md`
-description, and PASS rows for the neighbours U+200D, U+202F and U+206A), `records-bidi/coverage`
+`records` command on `records/pass-fixture-site`: one row per member of both sets, which covers the
+four ranges of the property, a string's first and last character, an artifact value, a source URL
+raw and percent-encoded, a body entity and `&rlm;`, a body line's first character, an `_index.md`
+description, and PASS rows for the neighbours U+200D, U+202F and U+206A; the `zero-width-*` rows
+hold U+007F in a persona name, an alias, a phrase and each form, with PASS rows for the neighbours
+U+007E and U+0080, `&amp;#127;`, `&#x7F0;` and a fourth percent-encoding), `records-bidi/coverage`
 and `records-bidi/coverage-fails-on-missing-row`, as for render rule 19.
 
 ### R17, labelled artifacts

@@ -4966,7 +4966,8 @@ PY
 
 # bidi_coverage <sitecheck.py> <cases table> <label> [drop]
 # (Replikanti/interviewscam#28): the table has a row member-<XXXX> for
-# every code point of BIDI_CONTROLS, taken from the code, so a member left
+# every code point of BIDI_CONTROLS and of ZERO_WIDTH_CONTROLS
+# (Replikanti/interviewscam#93), taken from the code, so a member left
 # without a row fails <label>/coverage. With drop, that row is left out of
 # the table first, so the line must fail (the negative proof). -B: no
 # tools/__pycache__.
@@ -4982,7 +4983,7 @@ spec.loader.exec_module(sitecheck)
 label, drop = sys.argv[3], sys.argv[4]
 names = {line.split("\t", 1)[0] for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines()
          if line and not line.startswith("#")} - {drop}
-want = {f"member-{cp:04X}" for cp in sitecheck.BIDI_CONTROLS}
+want = {f"member-{cp:04X}" for cp in (*sitecheck.BIDI_CONTROLS, *sitecheck.ZERO_WIDTH_CONTROLS)}
 missing = sorted(want - names)
 if missing:
     print(f"FAIL {label}/coverage: {len(missing)} member(s) without a row: " + ", ".join(missing))
@@ -7681,6 +7682,15 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("verdict-zero-width-controls", got == ((0x7F,), [], []), f"got (set, missed, wrongly found) {got!r}")
+# name-zero-width-control (Replikanti/interviewscam#93): fold_words keeps
+# U+007F, so rule 4 still finds the name Li Ke written with it between the
+# words; rule 19 refuses the character itself, once per file.
+try:
+    got = (sc.fold_words("Li\x7fKe"), flagged("Li Ke", "Quinn Vale", "Ask Li\x7fKe x"),
+           [len(sc.bidi_file_problems([text, text])) for text in ("Ask Li\x7fKe x", "Ask Li Ke x")])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-zero-width-control", got == ("li\x7fke", ["name"], [1, 0]), f"got (fold, rule 4, rule 19) {got!r}")
 # verdict-lookalike-linear: no two quantified atoms side by side in a
 # look-alike pattern, read from the pattern's text, so no run can be split
 # in two ways and the cost stays linear.
@@ -13629,10 +13639,11 @@ PY
   if selftest_wants render-bidi; then
     # render-bidi/<row> (Replikanti/interviewscam#28): render rule 19 from
     # tests/fixtures/render/bidi-cases.tsv on a copy of
-    # render/pass-report-pins, one row per member of BIDI_CONTROLS and per
-    # place a page or JSON file can carry one; then the coverage of the
-    # table against BIDI_CONTROLS and its negative proof (a member row left
-    # out, the first and the last member).
+    # render/pass-report-pins, one row per member of BIDI_CONTROLS and of
+    # ZERO_WIDTH_CONTROLS (Replikanti/interviewscam#93) and per place a page
+    # or JSON file can carry one; then the coverage of the table against both
+    # sets and its negative proof (a member row left out: U+007F and the first
+    # and the last bidi control).
     search_cases_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
       "$FIXTURES/render/bidi-cases.tsv" "$FIXTURES/render/pass-report-pins" \
       "$SELFTEST_ROOT/schema" render-bidi >"$out" 2>&1
@@ -13667,7 +13678,8 @@ PY
     # tests/fixtures/records/bidi-cases.tsv on a copy of
     # records/pass-fixture-site (search_cases_runner with the records
     # command), one row per member of BIDI_CONTROLS, which covers all four
-    # ranges of the property, and per place a record carries text; then the
+    # ranges of the property, and of ZERO_WIDTH_CONTROLS
+    # (Replikanti/interviewscam#93), and per place a record carries text; then the
     # coverage and its negative proof, as for render-bidi.
     search_cases_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
       "$FIXTURES/records/bidi-cases.tsv" "$FIXTURES/records/pass-fixture-site" \
@@ -13771,7 +13783,7 @@ PY
       sed 's/^/     | /' "$out"
       n_failed=$((n_failed + 1))
     fi
-    for bidi_drop in member-061C member-2069; do
+    for bidi_drop in member-007F member-061C member-2069; do
       bidi_coverage "$SELFTEST_ROOT/tools/sitecheck.py" "$bidi_table" "$bidi_label" \
         "$bidi_drop" >"$out" 2>&1
       if grep -q "^FAIL $bidi_label/coverage: 1 member(s) without a row: $bidi_drop\$" "$out"; then
