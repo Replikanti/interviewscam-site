@@ -7112,10 +7112,11 @@ row("name-linear-language", got == [] and [n for n, _ in counts] == [364 * len(s
     and all(hit >= least for (_, hit), least in zip(counts, (5000, 500, 1000))), f"[compared, with a match] {counts!r}, wrong {got!r}")
 # name-linear-cost: the texts that re needs minutes or years for, each of
 # about 100,000 characters: the ones of the issue, two for a KANA_MARK of the
-# name's own (one mark on separators, 14 on strokes), a name of 40 words of
-# strokes, and three that hold the name, once at the end, 5,555 times, and as
-# one match of 99,012 characters. The slowest took 1.4 s, so 5 s leaves
-# room for a slow runner.
+# name's own (one mark on separators, 14 on strokes), two for names of signs
+# alone with marks of their own (an APART, and a KANA_MARK with the signs
+# apart), a name of 40 words of strokes, and three that hold the name, once at
+# the end, 5,555 times, and as one match of 99,012 characters. The slowest took
+# 1.4 s, so 5 s leaves room for a slow runner.
 try:
     got, bad = [], []
     signal.signal(signal.SIGALRM, too_slow)
@@ -7131,6 +7132,7 @@ try:
             ("I. Anson", "I." * 50_000, 0), ("くく Smith", "くく " * 33_000, 0),
             (f"{OWN_KANA}Smith", F * 99_999 + "Q", 0), ("Avery " + f"I{OWN_KANA}" * 14, "Avery " + "|" * 99_990 + "x", 0),
             ("(" + f"{APART_MARK}(" * 6, ("(" + APART_MARK * 60) * 1_600 + "x", 228),
+            ("/\u309a " * 24 + "/", (f"/{OWN_KANA}" * 24 + "x ") * 1_350, 0),
             ("Il Smith", "x " * 49_990 + "Il Smith", 1), ("Il Smith", "Il Smith, Riley x " * 5_555, 5_555),
             ("Avery Il Smith", "Avery" + "|" * 99_002 + "Smith", 1)):
         folds = [sc.name_fold(text, r) for r in R]
@@ -7149,13 +7151,13 @@ finally:
 row("name-linear-cost", bad == [], f"wrong (name, seconds, matches) {bad!r}, seconds {got!r}")
 # name-linear-only-where-needed: re is several times faster, so a name leaves it
 # only for one of the reasons in name_pattern: a mark of its own (an APART or a
-# KANA_MARK in a word, an APART in a name of signs alone), a digit word with two
-# spellings, and a word before the last one of characters that separate too. Two
+# KANA_MARK, also in a name of signs alone), a digit word with two spellings,
+# and a word before the last one of characters that separate too. Two
 # LinearPatterns that are equal are one for label_covers, as two of re are.
 twice = []
 try:
     got = {n: [r for r in R if isinstance(sc.name_pattern(n, r), sc.LinearPattern)] for n in (
-        "Riley Example", "Sean O'Neil", "ガ. Page", "Avery Il", "Page くく", "Agent 42", "(((", f"Bo{APART_MARK}do Page", f"({APART_MARK}(", f"{OWN_KANA}Smith",
+        "Riley Example", "Sean O'Neil", "ガ. Page", "Avery Il", "Page くく", "Agent 42", "(((", f"Bo{APART_MARK}do Page", f"({APART_MARK}(", "/\u309a /", f"{OWN_KANA}Smith",
         "Avery 10", "Il Page", "1 Page", "くく Page")}
     twice = [(n, r) for n in ("Il Page", "Avery 10", "くく Page") for r in R
              if len({p.pattern for p in sc.label_covers(n, r)}) != len(sc.label_covers(n, r))]
@@ -7163,7 +7165,8 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-linear-only-where-needed", got == {
     "Riley Example": [], "Sean O'Neil": [], "ガ. Page": [], "Avery Il": [], "Page くく": [], "Agent 42": [], "(((": [],
-    f"Bo{APART_MARK}do Page": [3, 6], f"({APART_MARK}(": [1, 2, 3, 4, 5, 6], f"{OWN_KANA}Smith": [3, 6], "Avery 10": [1, 2, 3, 4, 5, 6], "Il Page": [3, 6],
+    f"Bo{APART_MARK}do Page": [3, 6], f"({APART_MARK}(": [1, 2, 3, 4, 5, 6],
+    "/\u309a /": [1, 2, 3, 4, 5, 6], f"{OWN_KANA}Smith": [3, 6], "Avery 10": [1, 2, 3, 4, 5, 6], "Il Page": [3, 6],
     "1 Page": [3, 6], "くく Page": [1, 2, 3, 4, 5, 6]} and twice == [],
     f"got (name, readings with the matcher) {got!r}, the same pattern twice {twice!r}")
 # name-linear-unknown-syntax: what the matcher cannot read stops the check when

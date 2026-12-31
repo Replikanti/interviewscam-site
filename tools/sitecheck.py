@@ -7219,9 +7219,12 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         whole = name_fold(source, reading, drawn=True)
         if not whole and reading:
             return NEVER  # R0 keeps its old pattern, which fails closed
-        # re or LinearPattern as at the end, by the one reason that signs can give:
-        # a KANA_MARK among them follows a sign that the text must hold too.
-        search = LinearPattern if reading and APART in whole else re.compile
+        # re or LinearPattern as at the end, by the one reason that signs can
+        # give, a mark of the name's own. The space of a name can be a KANA_MARK
+        # of the text too, so with signs that stand apart ("/" + U+309A + " /")
+        # each mark of the name doubles the ways of re.
+        marked = APART in whole or KANA_MARK in whole
+        search = LinearPattern if reading and marked else re.compile
         return search(f"{before}{stroke_pattern(whole, reading)}{after}")
     # The stroke readings fold each token as the name writes it, so a
     # capital I keeps its stroke (fix round 2, delta review 2); the
