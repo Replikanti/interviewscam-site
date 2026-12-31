@@ -5679,7 +5679,7 @@ AFTER_ELEMENT = "(?<= ['\u2019])"
 SENTENCE_END = re.compile("[.!?]")
 
 
-def sentence_break(skip, sign, exempt, rest):
+def sentence_break(skip, sign, exempt, rest, taken):
     """A lookahead for label_covers between two words of a name: no cover where
     a sentence mark followed by a blank stands between them
     (Replikanti/interviewscam#104). Any non-word characters may stand between
@@ -5694,7 +5694,9 @@ def sentence_break(skip, sign, exempt, rest):
     ends a sentence only with all of them after its blank, or a word would count
     as the mark, and the run to the blank goes over sign, or the stop before the
     word would end it. The search stays linear: the runs before a mark take no
-    mark and give nothing back, and only the first blank after it is tried."""
+    mark and give nothing back, and only the first blank after it is tried.
+    taken says that the pattern has taken a full stop that ends a sentence where
+    a blank follows, so no further mark is looked for."""
     def step(barred):
         return rf"(?:(?![{barred}])[\W_])" if barred else r"[\W_]"
     run = rf"(?:(?!{SENTENCE_END.pattern}){step(skip + sign)})*+"
@@ -5704,7 +5706,8 @@ def sentence_break(skip, sign, exempt, rest):
     gap, then = step(skip if rest else skip + sign), ""
     if rest:
         then = rf"{step(skip + sign)}*+{rest}"
-    return rf"(?!{allowed}{run}{SENTENCE_END.pattern}(?>{gap}*?[\s{APART}]){then})"
+    mark = "" if taken else f"{allowed}{run}{SENTENCE_END.pattern}"
+    return rf"(?!{mark}(?>{gap}*?[\s{APART}]){then})"
 
 
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
@@ -6989,8 +6992,9 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     also for label_covers only, no lone letter that the name writes without a
     period needs one, not even those of lone_word, and the name does not run
     across a sentence end between two of its words (sentence_break). Only the
-    marks that the name has at that place may stand there, or else the one full
-    stop of a one-letter word with capitals (Replikanti/interviewscam#104).
+    marks that the name has at that place with a blank behind them may stand
+    there, or else the one full stop of a one-letter word with capitals
+    (Replikanti/interviewscam#104).
 
     alone is for the call that name_pattern makes itself: V1 to V3 search a name
     whose apostrophe at an end touches a word of more than one letter as it is
@@ -7175,11 +7179,17 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
             parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
             last = i == len(tokens) - 1
             if cover and not last:
-                # The marks that may stand there: those of the name, else the
-                # full stop of an initial.
+                # The marks that may stand there: those of the name that have
+                # a blank behind them there, else the full stop of an initial.
+                # "Quinn.José10" needs none, so "Quinn. José10" is a sentence end.
                 initial_stop = lone[i] and tok.upper() != tok.lower()
-                exempt = SENTENCE_END.findall(apart[i + 1]) or (["."] if initial_stop else [])
-                if period and "." in exempt:
+                stored_marks = SENTENCE_END.findall(re.sub(r"\S+\Z", "", apart[i + 1]))
+                exempt = stored_marks or (["."] if initial_stop else [])
+                # A letter without capitals that the name writes with a period
+                # has it in the pattern above ("辻.山田"): where nothing exempts
+                # that stop, a blank behind it ends the sentence.
+                taken = period and "." not in exempt
+                if period and not taken:
                     exempt.remove(".")  # the pattern has taken it above
                 # A word of i, l and strokes alone can be a run of strokes, and
                 # a word that starts with a sign ("ノ" as "/") a run of it.
@@ -7192,7 +7202,7 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                 while i + 1 + marks < len(tokens) and SENTENCE_END.match(texts[i + 1 + marks]):
                     marks += 1
                 rest = rf"(?:(?!{SENTENCE_END.pattern})[\W_])*+".join(words[i + 1:i + 1 + marks])
-                parts.append(sentence_break(skip + own_sign, next_sign, exempt, rest))
+                parts.append(sentence_break(skip + own_sign, next_sign, exempt, rest, taken))
             if wanted[i + 1] and apart[i + 1][0] == "'":
                 parts.append(rf"{gaps[i]}\\*{APOSTROPHE if last else APOSTROPHE_RUN}")
             elif wanted[i + 1]:

@@ -216,8 +216,11 @@ and in capital letters (`label_covers`; it only covers and finds no name; rows
 `render-persona/*alias-inside-longer-*`, `confusables/name-second-reading-longer-name`). A cover
 does not run across a sentence end between two words: `.`, `!` or `?` followed by a blank
 (whitespace or a Hangul filler), after any non-word characters (`sentence_break`,
-Replikanti/interviewscam#104). Exempt per mark: those the stored name has at that place, each once
-and in order; where it has none, one full stop after a one-letter word with capitals. The runs of
+Replikanti/interviewscam#104). Exempt per mark: those the stored name has at that place with a
+blank behind them, each once and in order, a later one only behind the earlier (`Yahoo! Smith` for
+a stored `Yahoo?! Smith` is a finding); where it has none, one full stop after a one-letter word
+with capitals. A stop that the pattern itself takes and nothing exempts ends the sentence before a
+blank. The runs of
 the lookahead stop at strokes next to a word of `i`, `l`, signs and strokes alone, and at the sign
 a word on either side starts with (`ノ` as `/`). Before words that read as marks (`ʔ` as `?`) a
 mark counts only with all of them after its blank. Rows

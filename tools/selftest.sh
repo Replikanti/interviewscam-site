@@ -7085,6 +7085,15 @@ try:
                 ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr.? Taylor"), ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr! Taylor"),
                 ("Riley Jr. Taylor", ["Riley Jr."], "Riley Jr.. Taylor"), ("Riley Jr. Example", both, "Riley Jr! Example"),
                 ("Quinn.Jos\u00e910", ["Quinn"], "Quinn? Jos\u00e910"),
+                # A stored mark with no blank behind it exempts nothing.
+                ("Quinn.Jos\u00e910", ["Quinn"], "They met Quinn. Jos\u00e910"),
+                ("Quinn .Jos\u00e910", ["Quinn"], "They met Quinn . Jos\u00e910"),
+                ("Quinn.-Jos\u00e910", ["Quinn"], "They met Quinn. Jos\u00e910"),
+                ("Quinn?!Jos\u00e910", ["Quinn"], "They met Quinn? Jos\u00e910"),
+                # Also where the pattern takes that full stop itself, for a
+                # letter without capitals.
+                ("\u8fbb.\u5c71\u7530", ["\u8fbb"], "\u8fbb. \u5c71\u7530"),
+                ("\u8fbb. \u8fbb Riley", ["\u8fbb. \u8fbb"], "\u8fbb. \u8fbb. Riley"),
                 # A stroke before or after the mark, past R0, on a name that
                 # only the stroke reading finds.
                 (long, ["Riley"], "R|ley |. Example Taylor"), (long, ["Riley"], "R|ley.| Example Taylor"),
@@ -7130,6 +7139,10 @@ try:
                 # Stored marks, also two of them.
                 ("Yahoo! Smith", ["Yahoo"], f"Yahoo! Smith{L}", []), ("Who? Smith", ["Who"], f"Who? Smith{L}", []),
                 ("Yahoo?! Smith", ["Yahoo"], f"Yahoo?! Smith{L}", []),
+                # The stop of an initial, also where the name has it unspaced.
+                ("Riley J.Example", ["Riley"], f"Riley J. Example{L}", []),
+                ("\u8fbb.\u5c71\u7530", ["\u8fbb"], f"\u8fbb.\u5c71\u7530{L}", []),
+                ("\u8fbb. \u5c71\u7530", ["\u8fbb"], f"\u8fbb. \u5c71\u7530{L}", []),
                 ("Riley Example", [], "Riley. Example", ["name"]))
            if (out := covered(n, a, t)) != want]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
