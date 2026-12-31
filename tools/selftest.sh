@@ -7102,7 +7102,10 @@ try:
                 # Further marks before the word are behind the same stop.
                 ("Riley \ua4f8", ["Riley"], "R\u0456ley.. \ua4f8"),
                 ("Riley \u0294", ["Riley"], "R\u0456ley. (\u0294"),
-                ("Riley \u01c3 \u01c3", ["Riley"], "R\u0456ley. \u01c3 \u01c3"))
+                ("Riley \u01c3 \u01c3", ["Riley"], "R\u0456ley. \u01c3 \u01c3"),
+                # The spaced period of a voiced kana initial
+                # (Replikanti/interviewscam#91), with a sentence end behind it.
+                ("\u30ac. Page Taylor", ["\u30ac. Page"], "\u30ac . Page. Taylor"))
            if (out := covered(n, a, t + L)) != ["aliases[0]"]]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
@@ -7127,6 +7130,7 @@ try:
                 ("\u05db\u05d4\u05df. \u05d3\u05d5\u05d3", ["\u05db\u05d4\u05df"], f"\u05db\u05d4\u05df. \u05d3\u05d5\u05d3{L}", []),
                 ("\u05d0. Page", ["Page"], f"\u05d0. Page{L}", []),
                 (long, both, f"Riley</p><p>Example Taylor{L}", []),
+                ("\u30ac. Page Taylor", ["\u30ac. Page"], f"\u30ac . Page Taylor{L}", []),
                 # A word that itself reads as "?", ".", "!" or "." past R0.
                 ("Riley \u0294", ["Riley"], f"Riley \u0294{L}", []), ("Riley \u0660", ["Riley"], f"Riley \u0660{L}", []),
                 ("Riley \u01c3", ["Riley"], f"Riley \u01c3{L}", []), ("Riley \ua4f8", ["Riley"], f"Riley \ua4f8{L}", []),
