@@ -1,8 +1,9 @@
 # render rule 19 (Replikanti/interviewscam#28): no bidi control in a built
 # page or JSON file, in any text the checks read (raw text and comments,
 # entity- and percent-decoded text, attribute values, JSON-LD strings, every
-# JSON string, the path). One row per member of BIDI_CONTROLS
-# (render-bidi/coverage holds the table to the code) and per place, on a copy
+# JSON string, the path). One row per member of BIDI_CONTROLS and of
+# ZERO_WIDTH_CONTROLS (Replikanti/interviewscam#93; render-bidi/coverage holds
+# the table to the code) and per place, on a copy
 # of render/pass-report-pins (search_cases_runner, label render-bidi). Columns:
 # name, file, find, replace, expect. Every find string occurs exactly once in
 # its file.
@@ -48,3 +49,18 @@ stylesheet-direction-escaped	public/css/x.css	+	p{\64irection:rtl}	rule 19: decl
 stylesheet-unicode-bidi	public/css/x.css	+	p{unicode-bidi:isolate}	rule 19: declares the CSS property unicode-bidi
 pass-stylesheet-flex-direction	public/css/x.css	+	p{flex-direction:row}/* direction:rtl */	PASS
 dir-rtl-heading-word-swap	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h3 dir=rtl id=no-real-company>this name׀No real company, person or product was found behind</h3><h2 id=evidence>Evidence reviewed</h2><p>	rule 19: <h3> carries the attribute dir
+# U+007F, the member of ZERO_WIDTH_CONTROLS (Replikanti/interviewscam#93), with a
+# finding of its own: a visible and a hidden persona name and a verdict phrase
+# (rule 5 is its second finding) split by it, an attribute, the feed, and the
+# numeric reference, which the markup: reading refuses. Written as \u{007F}
+# here, in JSON as \u007f, which the runner leaves alone.
+member-007F	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x\u{007F}y 	COUNT=1 rule 19: holds the zero-width control U+007F
+zero-width-name	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>Ri\u{007F}ley Placeholder 	COUNT=1 rule 19: holds the zero-width control U+007F
+zero-width-hidden-name	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>Mor\u{007F}gan Placeholder 	COUNT=1 rule 19: holds the zero-width control U+007F
+zero-width-phrase	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>This is a \u{007F}scam. 	COUNT=2 rule 19: holds the zero-width control U+007F
+zero-width-attribute-percent	public/reports/example-abused-company/index.html	</main>	<p title="a%7Fb">x</p></main>	rule 19: holds the zero-width control U+007F
+zero-width-feed	public/feed.json	"statement":"Linked to	"statement":"\u007fLinked to	rule 19: holds the zero-width control U+007F
+zero-width-text-entity	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x&#127;y 	COUNT=1 markup: a numeric character reference to U+007F
+zero-width-and-bidi	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x\u{007F}\u{202E}y 	COUNT=2 rule 19: holds the zero-width control U+007F
+pass-neighbour-007E	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x~y 	PASS
+pass-neighbour-0080	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x\u{0080}y 	PASS

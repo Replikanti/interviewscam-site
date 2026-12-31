@@ -1,7 +1,8 @@
 # records rule R16 (Replikanti/interviewscam#28): no bidi control in any
 # front-matter string or body of a record or an _index.md page, as written,
-# entity-decoded or percent-decoded. One row per member of BIDI_CONTROLS
-# (records-bidi/coverage holds the table to the code) and per place, on a copy
+# entity-decoded or percent-decoded. One row per member of BIDI_CONTROLS and
+# of ZERO_WIDTH_CONTROLS (Replikanti/interviewscam#93; records-bidi/coverage
+# holds the table to the code) and per place, on a copy
 # of records/pass-fixture-site (search_cases_runner with the records
 # command). Columns: name, file, find, replace, expect. Every find string
 # occurs exactly once in its file.
@@ -29,3 +30,31 @@ index-description	content/campaigns/_index.md	The campaign families	The؜ campai
 pass-neighbour-200D	content/reports/example-front-company.md	The take-home task in	The take-home‍ task in	PASS
 pass-neighbour-202F	content/reports/example-front-company.md	The take-home task in	The take-home  task in	PASS
 pass-neighbour-206A	content/reports/example-front-company.md	The take-home task in	The take-home⁪ task in	PASS
+# U+007F, the member of ZERO_WIDTH_CONTROLS (Replikanti/interviewscam#93), with a
+# finding of its own, in the forms and places of the rows above. Written as
+# \u{007F} here; in front matter as TOML's own escape \u007f, which the
+# runner leaves alone, because TOML refuses the raw character
+# (zero-width-raw-front-matter). A COUNT=2 row has a second reason: R17 (the
+# labelled handle no longer holds the name), R14 (the phrase), R5 (it reads
+# &#127; as nothing, so it finds the name) or the bidi control.
+member-007F	content/reports/example-front-company.md	The take-home task in	The take-home\u{007F} task in	COUNT=1 body line 64: holds the zero-width control U+007F
+zero-width-name-field	content/reports/persona-3.md	name = "Riley Placeholder"	name = "Ri\u007fley Placeholder"	COUNT=2 params.name: holds the zero-width control U+007F
+zero-width-alias-field	content/reports/persona-1.md	"Avery E."]	"Avery E.", "Avery Ex\u007fample"]	COUNT=1 params.aliases[2]: holds the zero-width control U+007F
+zero-width-name-in-summary	content/reports/example-front-company.md	summary = "A recruiting company	summary = "Ri\u007fley Placeholder wrote for a recruiting company	COUNT=1 params.summary: holds the zero-width control U+007F
+zero-width-name-in-body	content/reports/example-front-company.md	The take-home task in	Ri\u{007F}ley Placeholder sent it. The take-home task in	COUNT=1 body line 64: holds the zero-width control U+007F
+zero-width-phrase-in-summary	content/reports/example-front-company.md	summary = "A recruiting company	summary = "This is a \u007fscam. A recruiting company	COUNT=2 params.summary: holds the zero-width control U+007F
+zero-width-phrase-in-body	content/reports/example-front-company.md	The take-home task in	This is a \u{007F}scam. The take-home task in	COUNT=2 body line 64: holds the zero-width control U+007F
+zero-width-body-entity	content/reports/example-front-company.md	The take-home task in	Ri&#127;ley Placeholder sent it. The take-home task in	COUNT=2 body line 64: holds the zero-width control U+007F
+zero-width-body-entity-hex	content/reports/example-front-company.md	The take-home task in	The take-home&#x7F; task in	COUNT=1 body line 64: holds the zero-width control U+007F
+zero-width-body-entity-zeros	content/reports/example-front-company.md	The take-home task in	The take-home&#x007f task in	COUNT=1 body line 64: holds the zero-width control U+007F
+zero-width-source-url-percent	content/reports/example-front-company.md	https://vendor.example/research/fake-meeting-apps	https://vendor.example/research/fake%7F-meeting-apps	COUNT=1 params.sources[0].url: holds the zero-width control U+007F
+zero-width-source-url-percent-nested	content/reports/example-front-company.md	https://vendor.example/research/fake-meeting-apps	https://vendor.example/research/fake%25257F-meeting-apps	COUNT=1 params.sources[0].url: holds the zero-width control U+007F
+zero-width-artifact-value	content/reports/example-front-company.md	"FrontCoMeet[.]dmg"	"FrontCo\u007fMeet[.]dmg"	COUNT=1 params.artifacts.file_names[1]: holds the zero-width control U+007F
+zero-width-index	content/campaigns/_index.md	The campaign families	The\u007f campaign families	COUNT=1 description: holds the zero-width control U+007F
+zero-width-raw-front-matter	content/reports/example-front-company.md	summary = "A recruiting company	summary = "A re\u{007F}cruiting company	COUNT=1 front matter is not valid TOML
+zero-width-and-bidi	content/reports/example-front-company.md	The take-home task in	The\u{007F} take-home\u{202E} task in	COUNT=2 body line 64: holds the zero-width control U+007F
+pass-neighbour-007E	content/reports/example-front-company.md	The take-home task in	The take-home~ task in	PASS
+pass-neighbour-0080	content/reports/example-front-company.md	The take-home task in	The take-home\u{0080} task in	PASS
+pass-text-escaped-entity	content/reports/example-front-company.md	The take-home task in	The take-home&amp;#127; task in	PASS
+pass-text-longer-entity	content/reports/example-front-company.md	The take-home task in	The take-home&#x7F0; task in	PASS
+pass-source-url-percent-fourth-level	content/reports/example-front-company.md	https://vendor.example/research/fake-meeting-apps	https://vendor.example/research/fake%2525257F-meeting-apps	PASS
