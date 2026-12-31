@@ -5710,6 +5710,50 @@ def sentence_break(skip, sign, exempt, rest, taken):
     return rf"(?!{mark}(?>{gap}*?[\s{APART}]){then})"
 
 
+# What cover_gap reads as a blank: whitespace and the braille blank, which is
+# drawn as one. R0 has no APART.
+COVER_BLANK = "[\\s\u2800]"
+# The signs that set words apart also with no blank next to them, because they
+# are normally set without one: the em dash, the horizontal bar, and the comma
+# and the full stop of Japanese and Chinese (Replikanti/interviewscam#105).
+UNSPACED_SIGNS = "\u2014\u2015\u3001\u3002"
+
+
+@functools.cache
+def cover_signs():
+    """A regex character class of the signs that end a cover next to a blank
+    (cover_gap): every code point of the General_Category P or S, but for the
+    marks that sentence_break judges, the quotes and apostrophes ("van 't",
+    'Riley "Ri" Taylor'), and U+2800, a blank."""
+    free = {*map(ord, ".!?\u2800'\"\u201a\u201e"), *apostrophes()}
+    return mark_class(cp for cp in range(sys.maxunicode + 1) if cp not in free
+                      and (kind := unicodedata.category(chr(cp)))[0] in "PS" and kind not in ("Pi", "Pf"))
+
+
+@functools.cache
+def dash_class():
+    """A regex character class of every dash (General_Category Pd)."""
+    return mark_class(cp for cp in range(sys.maxunicode + 1) if unicodedata.category(chr(cp)) == "Pd")
+
+
+def cover_gap(gap):
+    """A lookahead for label_covers between two words of a name, in R0 only:
+    what may stand there (Replikanti/interviewscam#105). Either no blank and
+    none of UNSPACED_SIGNS ("Riley-Example"), or no sign (cover_signs) but
+    those of gap, what the stored name has there: each once and in this order,
+    a run of dashes for a run of dashes, because Hugo prints "--" as U+2013.
+    They count only where the stored gap itself has a blank or one of
+    UNSPACED_SIGNS: a stored "Riley-Taylor" exempts nothing, so "Riley -
+    Taylor" is a finding. The search stays linear: every run is possessive, and
+    no sign is in the run before it."""
+    sign, dash = cover_signs(), dash_class()
+    other = rf"(?:(?!{sign})[\W_])*+"
+    signs = re.findall(rf"{dash}+|{sign}", gap) if re.search(rf"{COVER_BLANK}|[{UNSPACED_SIGNS}]", gap) else []
+    stored = other + "".join(f"(?:{f'{dash}+' if re.match(dash, s) else re.escape(s)}{other})?+" for s in signs)
+    joined = rf"(?:(?!{COVER_BLANK}|[{UNSPACED_SIGNS}])[\W_])*+"
+    return rf"(?=(?:{joined}|{stored})[^\W_])"
+
+
 STROKE_FORGERY = str.maketrans({STROKE: "\ufffd", STROKE_CJK: "\ufffd", APART: "\ufffd",
                                 KANA_MARK: "\ufffd"})
 # A run of 2 or more ASCII digits that no letter or digit touches stays
@@ -6994,7 +7038,9 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     across a sentence end between two of its words (sentence_break). Only the
     marks that the name has at that place with a blank behind them may stand
     there, or else the one full stop of a one-letter word with capitals
-    (Replikanti/interviewscam#104).
+    (Replikanti/interviewscam#104). In R0 it does not run across any other sign
+    next to a blank either, but for those the name has there (cover_gap,
+    Replikanti/interviewscam#105).
 
     alone is for the call that name_pattern makes itself: V1 to V3 search a name
     whose apostrophe at an end touches a word of more than one letter as it is
@@ -7108,6 +7154,10 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     strokes = reading > 0 and NAME_READING_FORMS[reading][1]
     texts, words, gaps = [], [], []
     raw = list(name_token().finditer(source))
+    # The separators of the name as R0 folds the text of a page (cover_gap).
+    stored_gaps = name_token().split(name_fold(source, 0))
+    if len(stored_gaps) != len(apart):
+        stored_gaps = apart
     for i, tok in enumerate(tokens):
         tok = cased[i] if cased else tok
         text = read(tok)
@@ -7186,10 +7236,11 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                 # The blank is judged as this reading folds a text, on the
                 # separator and the next word as the name writes them: past R0
                 # "一" reads as one ("Quinn.一郎"). Where the fold splits or
-                # joins the words, they are the ones of the name's own fold.
+                # joins one of the two words, or their places differ ("½ Abu."
+                # is "1⁄2 abu."), they are the ones of the name's own fold.
                 initial_stop = lone[i] and tok.upper() != tok.lower()
-                piece = (source[raw[i].end():raw[i + 1].end()] if len(raw) == len(tokens)
-                         else apart[i + 1] + tokens[i + 1])
+                same = len(raw) == len(tokens) and all(fold(raw[j][0]) == tokens[j] for j in (i, i + 1))
+                piece = source[raw[i].end():raw[i + 1].end()] if same else apart[i + 1] + tokens[i + 1]
                 behind = name_fold(piece, reading, drawn=True, name=True)
                 gap = re.match(r"[\W_]*", behind)[0]
                 stored_marks = SENTENCE_END.findall(re.sub(rf"[^\s{APART}]+\Z", "", gap))
@@ -7212,6 +7263,8 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                     marks += 1
                 rest = rf"(?:(?!{SENTENCE_END.pattern})[\W_])*+".join(words[i + 1:i + 1 + marks])
                 parts.append(sentence_break(skip + own_sign, next_sign, exempt, rest, taken))
+                if not reading:
+                    parts.append(cover_gap(stored_gaps[i + 1]))
             if wanted[i + 1] and apart[i + 1][0] == "'":
                 parts.append(rf"{gaps[i]}\\*{APOSTROPHE if last else APOSTROPHE_RUN}")
             elif wanted[i + 1]:
@@ -7273,7 +7326,9 @@ def label_covers(name, reading):
     in the second reading, which holds the digits, and "Riley Ḫana" in both,
     where the table reads the letter with its mark (Replikanti/interviewscam#97
     fix round 1). The words may stand apart, but not across a sentence end
-    (sentence_break, Replikanti/interviewscam#104), the initials take their
+    (sentence_break, Replikanti/interviewscam#104) nor, in R0, across another
+    sign next to a blank, as in "Riley, Zoë2010" (cover_gap,
+    Replikanti/interviewscam#105), the initials take their
     period, or the apostrophe of the name, and a lone letter that the name
     writes without a period needs none, as in name_pattern, so
     "Riley-Zoë2010" covers too, and the name may stand in small or capital

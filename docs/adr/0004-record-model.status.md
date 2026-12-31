@@ -54,6 +54,8 @@ A file of [ADR-0004](0004-record-model.md), which lists all of them.
 
 *Amended 2026-12-30 (Replikanti/interviewscam#104, `Closes Replikanti/interviewscam#104`; decisions D1 to D7 taken by the planner under the operator's rule of 2026-11-20 for this project):* the label of a longer persona name no longer covers a shorter name across a sentence end between its words, so render rule 4 reports the shorter one there (part 5 amendment "A cover stops at a sentence end"), with one Numbers row.
 
+*Amended 2026-12-31 (Replikanti/interviewscam#105, `Closes Replikanti/interviewscam#105`; decisions D1 to D4 taken by the planner under the operator's rule of 2026-11-20 for this project):* in the reading of a page as written, that label no longer covers a shorter name across a comma, colon, dash, bracket or any other sign next to a blank either, unless the stored name has the sign there (part 5 amendment "A cover stops at a sign next to a blank"), with one Numbers row.
+
 ## Context
 
 Milestone 3 turns the M1 placeholder schemas into the real record model and builds the report, campaign and index pages, the JSON feed, structured data and the Copy button. Several of its choices change a §4 decision (D6, D8), so they are decided here before any code.
