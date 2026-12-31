@@ -37,6 +37,8 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - Amended in Replikanti/interviewscam#103: the pixels of a card are not text
   - Amended in Replikanti/interviewscam#91: initials with marks and the end of a name
   - Amended in Replikanti/interviewscam#104: a cover stops at a sentence end
+- [Part 5, file h](0004-record-model.part-05h.md)
+  - Amended in Replikanti/interviewscam#91: the time of the name search
 - [Parts 6 to 9](0004-record-model.parts-06-09.md)
   - 6. Campaign links and attribution only through cited sources
   - 7. The feed is a custom JSON document; disableKinds stays as it is
@@ -132,6 +134,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - row: KANA_MARK U+E005, one per run (Replikanti/interviewscam#86)
   - row: ZERO_WIDTH_CONTROLS
   - row: char_bits, word_bits and before_apart caches
+  - row: class_bits cache
   - row: Apostrophes
   - row: LONE_IN_COPY
   - row: CONTRACTION_ENDS
