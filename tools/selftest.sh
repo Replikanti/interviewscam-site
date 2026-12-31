@@ -7290,7 +7290,7 @@ try:
                        # Only the first blank after a mark is tried.
                        ("Riley \u0294", "Riley" + ". " * 25_000 + "x"),
                        # A run that cover_gap walks to its end.
-                       (long, "Riley" + "' " * 50_000 + "x"),
+                       (long, "Riley" + "' " * 50_000 + ","),
                        # The signs next to a blank, also with 20 stored ones.
                        (long, "Riley" + ", " * 50_000 + "x"), (long, "Riley" + " (" * 50_000 + "x"),
                        ("Riley " + "- , " * 10 + "Taylor", "Riley" + " - ," * 25_000 + " x")):

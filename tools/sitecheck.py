@@ -5724,9 +5724,9 @@ def cover_signs():
     """A regex character class of the signs that end a cover next to a blank
     (cover_gap): every code point of the General_Category P or S, but for the
     marks that sentence_break judges, U+2800, a blank, and these quotes
-    ("van 't", 'Riley "Ri" Taylor'): the categories Pi and Pf, U+0022, U+201A,
-    U+201E and apostrophes(). Other quotes, such as U+300C, U+301D and U+275D,
-    are signs."""
+    ("van 't", 'Riley "Ri" Taylor'): the categories Pi and Pf, U+0022, U+0027,
+    U+201A, U+201E and apostrophes(). Other quotes, such as U+300C, U+301D and
+    U+275D, are signs."""
     free = {*map(ord, ".!?\u2800'\"\u201a\u201e"), *apostrophes()}
     return mark_class(cp for cp in range(sys.maxunicode + 1) if cp not in free
                       and (kind := unicodedata.category(chr(cp)))[0] in "PS" and kind not in ("Pi", "Pf"))
