@@ -125,6 +125,17 @@ or with an apostrophe, may also stand after the stroke that R3 and V3 read for t
 kana, and there it does decide (Replikanti/interviewscam#91, `confusables/name-own-end-*`,
 `render-persona/*alias-end-punctuation-*`);
 
+the search itself is that of `re`, but past R0 for a name that `re` can search in more time than the
+text is long: one with a mark of its own that reads as `APART` or `KANA_MARK` (U+30FD U+309A), also
+where the name is signs alone, with a digit word of two spellings ("Avery 10"), or with a word before
+the last one that folds to nothing but strokes or signs ("Il Page", "くく Page"); it is a
+`LinearPattern`, which reads the same regex and gives the same matches in linear time, and refuses
+(exit 2) any regex syntax it does not know (it knows the atomic group, `?+` and lazy `*?` of
+`sentence_break`), so new syntax in `name_pattern`, `stroke_pattern` or `sentence_break` has to be
+taught to it, with a case in `name-linear-language` (Replikanti/interviewscam#91, rows
+`confusables/name-linear-language`, `name-linear-cost`, `name-linear-only-where-needed`,
+`name-linear-unknown-syntax`; why not for every name: ADR-0004 part 5, "The time of the name search");
+
 a match runs over the marks right after its end (possessive, after the last token only) that attach
 to its last letter (`end_marks`: the marks of the letter's script by `script_word`, the first word
 of the Unicode name after a leading COMBINING, outside the five `INHERITED_MARK_BLOCKS`, which never
