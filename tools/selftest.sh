@@ -6387,7 +6387,7 @@ try:
            != ([], ["name", "aliases[0]"], ["aliases[0]"])]
     # The separators and the periods of initials as name_pattern takes them,
     # and the name in capitals or in small letters.
-    for n, a, texts in (("Quinn José10", "Quinn", ("Quinn-José10", "Quinn.José10", "Quinn_José10", "Quinn, José10",
+    for n, a, texts in (("Quinn José10", "Quinn", ("Quinn-José10", "Quinn.José10", "Quinn_José10",
                                                    f"Quinn{F}José10", "QUINN-JOSÉ10", "quinn-josé10")),
                         ("Ḫ. José10 Vale", "Vale", ("Ḫ.José10-Vale",)),
                         (f"Bi{Z}11{Z}y Петров1990", f"Bi{Z}11{Z}y", (f"BI{Z}11{Z}Y ПЕТРОВ1990",)),
@@ -7124,7 +7124,6 @@ try:
                 ("Quinn.Jos\u00e910", ["Quinn"], f"Quinn.Jos\u00e910{L}", []),
                 ("Riley J Example", both, f"Riley J. Example{L}", []),
                 (long, both, f"Riley.Example Taylor{L}", []), (long, both, f"Riley .Example Taylor{L}", []),
-                (long, both, f"Riley, Example Taylor{L}", []), (long, both, f"Riley: Example Taylor{L}", []),
                 # The next word reads as a sign past R0 ("/"), so the blank
                 # before the label is after the name, not between its words.
                 ("Riley \u30ce", both, f"Riley.\u30ce{L}", []),
@@ -7180,6 +7179,100 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-cover-sentence-keeps", got == [], f"wrong {got!r}")
+# Nor across any other sign next to a blank, or one of the four that are set
+# without one, in R0 (cover_gap, Replikanti/interviewscam#105): "Riley, Taylor"
+# names two. Free are signs with no blank among them ("Riley-Example"), quotes,
+# and the signs that the stored name has there, each once and in order.
+try:
+    named = ",:;-\u2013\u2014()[]{}\u3002\uff61\u0589\u06d4\u0964\u061f\u203d/&\u2022"
+    got = [(n, t, out) for n, a, t in (
+                *(("Riley A Taylor", both, f"Riley{c} A Taylor") for c in named),
+                # A blank before the sign only, and other blanks.
+                *(("Riley A Taylor", both, f"Riley {c}A Taylor") for c in "(-/"),
+                ("Riley A Taylor", both, "Riley,\u00a0A Taylor"), ("Riley A Taylor", both, "Riley,\u2800A Taylor"),
+                ("Riley A Taylor", both, "Riley\u2800-A Taylor"), ("Riley A Taylor", both, "Riley,\nA Taylor"),
+                (long, both, "Riley, Example Taylor"), (long, both, "Riley: Example Taylor"),
+                (long, both, 'Riley," Example Taylor'), (long, both, "Riley \u2212 Example Taylor"),
+                ("Quinn Jos\u00e910", ["Quinn"], "Quinn, Jos\u00e910"), ("Li Wei", ["Li"], "Li, Wei"),
+                # The four that are set without a blank.
+                *(("Riley A Taylor", both, f"Riley{c}A Taylor") for c in "\u2014\u2015\u3001\u3002"),
+                ("\u5c71\u7530 \u592a\u90ce", ["\u5c71\u7530"], "\u5c71\u7530\u3001\u592a\u90ce"),
+                # Another sign than the stored one, one more, or another order.
+                ("Riley, Taylor", ["Riley"], "Riley; Taylor"), ("Riley, Taylor", ["Riley"], "Riley,, Taylor"),
+                ("Riley (- Taylor", ["Riley"], "Riley -( Taylor"), ("Riley (Ri) Taylor", ["Riley"], "Riley - (Ri) Taylor"),
+                # A stored sign with no blank exempts nothing.
+                ("Riley-Taylor", ["Riley"], "Riley - Taylor"), ("Riley,Taylor", ["Riley"], "Riley, Taylor"),
+                # The fold splits one word of this name and joins two others, so
+                # the words as written are as many as the folded ones, but not
+                # the same: the stored stop is the one after "Riley".
+                ("\u00bd Abu Riley. Smi\u200bth", ["\u00bd Abu"], "\u00bd Abu. Riley Smi\u200bth"))
+           if (out := covered(n, a, t + L)) != ["aliases[0]"]]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-cover-sign", got == [], f"wrong {got!r}")
+# Every code point of the categories P and S after a word, before one, and
+# between blanks, on the R0 cover of one name. Free are the quotes, U+2800, the
+# signs that NFKC makes a blank and a mark of, and before a word also the marks
+# of a sentence, which sentence_break judges.
+try:
+    pattern = sc.name_pattern("Riley A Taylor", 0, cover=True)
+    quotes = {*MARKS, '"', "\u201a", "\u201e", "\u2800"}
+    signs, got, free = 0, [], 0
+    for cp in range(sys.maxunicode + 1):
+        c = chr(cp)
+        if unicodedata.category(c)[0] not in "PS":
+            continue
+        signs += 1
+        plain = unicodedata.normalize("NFKC", c)
+        keep = bool({c, *plain} & quotes or unicodedata.category(c) in ("Pi", "Pf")
+                or plain[0] == " " and all(unicodedata.category(x)[0] == "M" for x in plain[1:]))
+        free += keep
+        for t, want in ((f"Riley{c} A Taylor", keep), (f"Riley {c} A Taylor", keep),
+                        (f"Riley {c}A Taylor", keep or not set(plain) - set(".!?"))):
+            if bool(pattern.search(sc.name_fold(t, 0, cache=False))) != want:
+                got.append((f"{cp:04X}", t, want))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    signs, got, free = 0, repr(exc), 0
+row("name-cover-sign-class", got == [] and signs > 8000 and free == 80,
+    f"{signs} signs, {free} free, wrong {got[:20]!r}")
+try:
+    got = [(n, t, out) for n, a, t in (
+                # Joined with no blank.
+                *((long, both, f"Riley{c}Example Taylor") for c in "-_,:/\u2010\u2013\u30fb"),
+                (long, both, "Riley-Example-Taylor"), (long, both, "Riley Example/Taylor"),
+                # Quotes and apostrophes, straight as stored and curly as shown.
+                (long, both, 'Riley "Example" Taylor'), (long, both, "Riley \u201cExample\u201d Taylor"),
+                (long, both, "Riley \u201eExample\u201c Taylor"), (long, both, "Riley \u201aExample\u2018 Taylor"),
+                ('Riley "Ri" Taylor', ["Riley", "Taylor"], "Riley \u201cRi\u201d Taylor"),
+                ("Taylor van 't Example", ["Taylor"], "Taylor van \u2019t Example"),
+                # The signs as stored, also in capitals and in small letters.
+                *((n, a, t) for n, a in (
+                    ("Riley, Taylor", both), ("Riley - Taylor", both), ("Riley (Ri) Taylor", ["Riley", "Ri", "Taylor"]),
+                    ("Riley & Taylor", both), ("Riley\u2014Taylor", both), ("Riley ((Ri) Taylor", both),
+                    ("Riley, (Ri) - Taylor", both), ("Riley \u2212 Taylor", both),
+                    ("\u5c71\u7530\u3001\u592a\u90ce", ["\u5c71\u7530"]),
+                    # With one of the four the other signs there are exempt too.
+                    ("Quinn,\u2014Jose", ["Quinn"]),
+                    # The fold makes a full stop and a blank of these.
+                    ("Abu \u2488 Ali", ["Abu"]), ("Abu \u249b Ali", ["Abu"]), ("Abu \U0001f100 Ali", ["Abu"]),
+                    # It splits a word that is not next to the mark.
+                    ("\u2488 Quinn.\u0305Jose", ["Quinn"]))
+                  for t in (n, n.upper(), n.casefold())),
+                # The fold splits one word and joins two others. In capitals R1
+                # does not find this name, with or without the mark.
+                ("\u00bd Abu. Ali Qu\u200binn", ["\u00bd Abu"], "\u00bd Abu. Ali Qu\u200binn"),
+                # Fewer of the stored signs, and a dash for a dash: Hugo prints
+                # "--" as U+2013.
+                ("Riley (Ri) Taylor", ["Riley"], "Riley Ri Taylor"), ("Riley, - Taylor", ["Riley"], "Riley - Taylor"),
+                ("Riley -- Taylor", ["Riley"], "Riley \u2013 Taylor"), ("Riley - Taylor", ["Riley"], "Riley \u2014 Taylor"),
+                # That spelling as an alias covers it.
+                ("Li Wei", ["Li", "Li, Wei"], "Li, Wei"),
+                # What only a look-alike reading finds (limit of the amendment).
+                ("Riley A Taylor", both, "R\u0456ley, A Taylor"))
+           if (out := covered(n, a, t + L)) != []]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-cover-sign-keeps", got == [], f"wrong {got!r}")
 # The search for the sentence end stays linear over runs of marks, blanks and
 # the strokes or signs that a lone letter of a name reads as.
 try:
@@ -7191,7 +7284,10 @@ try:
                        ("\u30ce'Taylor", "/" * 50_000), ("L'Taylor", "| " * 25_000),
                        ("\u0294 \u0294 Smith", "? " * 25_000),
                        # Only the first blank after a mark is tried.
-                       ("Riley \u0294", "Riley" + ". " * 25_000 + "x")):
+                       ("Riley \u0294", "Riley" + ". " * 25_000 + "x"),
+                       # The signs next to a blank, also with 20 stored ones.
+                       (long, "Riley" + ", " * 50_000 + "x"), (long, "Riley" + " (" * 50_000 + "x"),
+                       ("Riley " + "- , " * 10 + "Taylor", "Riley" + " - ," * 25_000 + " x")):
         folds = [sc.name_fold(text, r) for r in R]
         patterns = [sc.label_covers(name, r) for r in R]
         start = time.process_time()
