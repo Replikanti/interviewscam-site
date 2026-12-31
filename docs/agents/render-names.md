@@ -288,7 +288,7 @@ any other chunk, a stray byte, a wrong checksum or another suffix is read whole;
 stand in the bytes of the image data, stored or compressed, are not found, which fails open (known limit (c) there; rows
 `preview-png/hidden-*`, `docs/agents/link-preview.md`); the finding names the field, never the name;
 
-## Rule 19: no bidi control and no direction change
+## Rule 19: no bidi control, no U+007F and no direction change
 
 (19) the bidi controls (Replikanti/interviewscam#28, [ADR-0004](../adr/0004-record-model.md)
 amendment after its record rules; `bidi_file_problems`, on both builds, no switch): no built page
@@ -299,7 +299,9 @@ as read (`file_texts`: the path, the raw text with its comments, entity- and per
 the joined text with hidden content, attribute values, JSON-LD strings and every JSON string),
 whatever template, label or data produced it, because a browser draws the text around one in another
 order than every fold, which strips them as invisible, reads it; the finding names each control by
-code point and name;
+code point and name; a code point of `ZERO_WIDTH_CONTROLS` (U+007F) is refused in the same texts with
+a finding of its own (Replikanti/interviewscam#93), because a browser draws nothing for it, so a name
+that a reader sees whole is split for every check;
 
 and (fix round 1, review finding 3; `bidi_markup_problems`) no element of `BIDI_ELEMENTS` (`bdo`,
 `bdi`), no attribute of `BIDI_ATTRS` (`dir`, and SVG's `direction` and `unicode-bidi`) on any
@@ -317,9 +319,11 @@ XML file, a file name, and PASS rows for the neighbours U+200D, U+202F and U+206
 `element-bdo`, `element-bdi`, `attribute-dir`, `attribute-dir-auto`, SVG `direction` and
 `unicode-bidi`, a `style` attribute, a `<style>` element, built stylesheets with `direction`, an
 escaped `direction` and `unicode-bidi`, the PASS row `pass-stylesheet-flex-direction` and the
-review's `dir-rtl-heading-word-swap`), `render-bidi/coverage` (a `member-<XXXX>` row per member of
-`BIDI_CONTROLS`, from the code) and `render-bidi/coverage-fails-on-missing-row` (the first and the
-last member row left out);
+review's `dir-rtl-heading-word-swap`; the `zero-width-*` rows split a shown name, a hidden one and a
+phrase with U+007F), `render-bidi/coverage` (a `member-<XXXX>` row per member of `BIDI_CONTROLS` and
+`ZERO_WIDTH_CONTROLS`, from the code) and `render-bidi/coverage-fails-on-missing-row` (U+007F and the
+first and the last bidi control left out); `confusables/name-zero-width-control` holds that rule 4
+still finds `Li` + U+007F + `Ke` for `Li Ke`;
 
 ## Self-test: `confusables` and `render-legacyref`
 

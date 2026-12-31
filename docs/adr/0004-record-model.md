@@ -77,6 +77,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
 - [Record rules R4 to R15, file b](0004-record-model.record-rules-b.md)
   - Amended in Replikanti/interviewscam#71 (plan decisions D1 to D5)
   - Amended in Replikanti/interviewscam#89 (plan decisions D1 to D7)
+  - Amended in Replikanti/interviewscam#93 (plan decisions D1 to D6)
 - [Numbers, file a](0004-record-model.numbers-a.md)
   - Numbers
   - row: Feed version

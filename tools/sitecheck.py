@@ -44,7 +44,8 @@ internal error, so a crash never reads as a finding or as a pass.
       in an artifact element and only source and lookup links out, JSON-LD
       of the allowed types only and no ClaimReview, no hidden persona name in
       any file, the index lists on /reports/, /campaigns/ and Home, and no
-      bidi control in any page or JSON file (rule 19).
+      bidi control and no zero-width control in any page or JSON file
+      (rule 19).
   tokens [--root DIR]
       data/tokens.toml is well formed and every listed colour pair meets its
       WCAG 2.2 contrast minimum with the ratio it states. No colour literal
@@ -210,7 +211,9 @@ HANGUL_FILLERS = (0x115F, 0x1160, 0x3164, 0xFFA0)
 # sign. A literal, because it is a measurement of the browser, not a Unicode
 # property. Only the look-alike reading of the verdict phrases
 # (verdict_look_fold) reads one as nothing: in fold_words a name written with
-# U+007F between its words would be glued and lost.
+# U+007F between its words would be glued and lost. A name with one inside a
+# word is found by no reading, so records rule R16 and render rule 19 refuse
+# the character itself (Replikanti/interviewscam#93, ADR-0004).
 ZERO_WIDTH_CONTROLS = (0x7F,)
 TO_DOT = str.maketrans(dict.fromkeys(DOT_CHARS, "."))
 # The bidi controls, Unicode's Bidi_Control property (PropList.txt): the
@@ -229,6 +232,12 @@ def bidi_names(text):
     "U+XXXX NAME"."""
     return [f"U+{cp:04X} {unicodedata.name(chr(cp))}"
             for cp in sorted({ord(ch) for ch in text} & BIDI_CONTROLS)]
+
+
+def zero_width_names(text):
+    """The zero-width controls (ZERO_WIDTH_CONTROLS) text holds, each as
+    "U+XXXX"; a control character has no Unicode name."""
+    return [f"U+{cp:04X}" for cp in ZERO_WIDTH_CONTROLS if chr(cp) in text]
 
 
 def norm(text):
@@ -1152,28 +1161,44 @@ def word_variants(text, reading=0, name=False):
 
 def bidi_forms(text):
     """text as written, entity-decoded and percent-decoded (both, up to
-    three rounds), the forms a page can carry a stored string in (R16)."""
-    return {form for variant in (text, html.unescape(text))
+    three rounds), the forms a page can carry a stored string in (R16). A
+    numeric reference to a ZERO_WIDTH_CONTROLS member is decoded here,
+    because html.unescape drops it (DROPPED_CHARREFS) while Hugo prints the
+    character (Replikanti/interviewscam#93)."""
+    def decoded(match):
+        hex_digits, digits = match.groups()
+        code = int(hex_digits, 16) if hex_digits is not None else int(digits)
+        return chr(code) if code in ZERO_WIDTH_CONTROLS else match.group(0)
+
+    return {form for variant in (text, html.unescape(NUMERIC_REFERENCE.sub(decoded, text)))
             for form in percent_decodings(variant)}
 
 
 def bidi_problems(record):
-    """R16: no bidi control (BIDI_CONTROLS) in any front-matter string,
-    artifacts and source URLs included, or in the body, as written,
-    entity-decoded or percent-decoded."""
+    """R16: no bidi control (BIDI_CONTROLS) and no zero-width control
+    (ZERO_WIDTH_CONTROLS, Replikanti/interviewscam#93) in any front-matter
+    string, artifacts and source URLs included, or in the body, as written,
+    entity-decoded or percent-decoded. One finding per text and kind,
+    because the reasons differ."""
+    kinds = (
+        ("bidi", bidi_names,
+         "; record text carries no bidi controls, because a browser draws the text "
+         "around one in another order than it is stored: drop it, and where the "
+         "trick matters (a reversed file name) describe it in evidence (R16)"),
+        ("zero-width", zero_width_names,
+         "; record text carries no zero-width controls, because a browser draws nothing "
+         "for one, so a reader sees a name or a phrase whole that the checks read as "
+         "split: drop it, and where the trick matters describe it in evidence (R16)"))
     problems = []
-    why = ("; record text carries no bidi controls, because a browser draws the text "
-           "around one in another order than it is stored: drop it, and where the "
-           "trick matters (a reversed file name) describe it in evidence (R16)")
-    for path, text in iter_strings(record.data, ""):
-        names = sorted({n for form in bidi_forms(text) for n in bidi_names(form)})
-        if names:
-            problems.append(f"{path}: holds the bidi control {', '.join(names)}{why}")
-    for offset, line in enumerate(record.body.split("\n")):
-        names = sorted({n for form in bidi_forms(line) for n in bidi_names(form)})
-        if names:
-            problems.append(f"body line {record.body_line + offset}: holds the bidi "
-                            f"control {', '.join(names)}{why}")
+    texts = list(iter_strings(record.data, ""))
+    texts += [(f"body line {record.body_line + offset}", line)
+              for offset, line in enumerate(record.body.split("\n"))]
+    for place, text in texts:
+        forms = bidi_forms(text)
+        for kind, names_of, why in kinds:
+            names = sorted({n for form in forms for n in names_of(form)})
+            if names:
+                problems.append(f"{place}: holds the {kind} control {', '.join(names)}{why}")
     return problems
 
 
@@ -8864,22 +8889,34 @@ def file_texts(rel, data, page):
 
 # Rule 19 reads these files: every page (HTML and XML suffixes, SVG among
 # them) and every JSON file, /feed.json among them. A raster image read with
-# replacement characters could hold the three bytes of a control by chance.
+# replacement characters could hold the three bytes of a bidi control, or the
+# one byte of U+007F, by chance.
 BIDI_SUFFIXES = HTML_SUFFIXES | XML_SUFFIXES | {".json"}
 
 
 def bidi_file_problems(texts):
     """Rule 19 (Replikanti/interviewscam#28): no bidi control
-    (BIDI_CONTROLS) in a built page or JSON file, in any text of its R3
+    (BIDI_CONTROLS) and no zero-width control (ZERO_WIDTH_CONTROLS,
+    Replikanti/interviewscam#93) in a built page or JSON file, in any text of its R3
     scan set as read (texts, from file_texts: its path, raw text and comments, entity- and
     percent-decoded text, attribute values, JSON-LD strings and every JSON
-    string), whatever template, label or data produced it."""
-    names = sorted({n for text in texts for n in bidi_names(text)})
-    if not names:
-        return []
-    return [f"rule 19: holds the bidi control {', '.join(names)}; a built page carries "
-            "no bidi controls, because a browser draws the text around one in another "
-            "order than the checks read it (ADR-0004, render rule 19)"]
+    string), whatever template, label or data produced it. One finding per
+    kind. A numeric reference that html.unescape drops is the markup:
+    reading's finding (dropped_charref_hits)."""
+    kinds = (
+        ("bidi", bidi_names,
+         "; a built page carries no bidi controls, because a browser draws the text "
+         "around one in another order than the checks read it (ADR-0004, render rule 19)"),
+        ("zero-width", zero_width_names,
+         "; a built page carries no zero-width controls, because a browser draws nothing "
+         "for one, so a reader sees a name or a phrase whole that the checks read as "
+         "split (ADR-0004, render rule 19)"))
+    problems = []
+    for kind, names_of, why in kinds:
+        names = sorted({n for text in texts for n in names_of(text)})
+        if names:
+            problems.append(f"rule 19: holds the {kind} control {', '.join(names)}{why}")
+    return problems
 
 
 # Rule 19, the direction markup (fix round 1, review finding 3): a dir
