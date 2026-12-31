@@ -228,8 +228,9 @@ mark counts only with all of them after its blank. Rows
 `confusables/name-cover-sentence`, `-keeps`, `-cost` and
 `render-persona/*alias-inside-longer-sentence-*`. In R0 a cover does not run across any other sign
 next to a blank either (`cover_gap`, `cover_signs`, Replikanti/interviewscam#105): a comma, colon,
-semicolon, dash, bracket, `/`, `&` and every other code point of category P or S, but for quotes and
-apostrophes; `—`, `―`, `、` and `。` (`UNSPACED_SIGNS`) also with no blank. Joined words still cover
+semicolon, dash, bracket, `/`, `&` and every other code point of category P or S, but for the quotes
+of category Pi and Pf, `"`, `‚`, `„` and `apostrophes()` (others, such as `「」`, `『』`, `〝〞`, `❝❞`, end
+the cover); `—`, `―`, `、` and `。` (`UNSPACED_SIGNS`) also with no blank. Joined words still cover
 (`Riley-Example`, `Riley,Taylor`), and so do the signs the stored name has there, each once and in
 order, where that gap holds a blank or one of the four. A page that needs another spelling
 (`Li, Wei` for `Li Wei`) gets it as an alias. Past R0 the table reads signs as other signs and as

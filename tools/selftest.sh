@@ -7205,7 +7205,9 @@ try:
                 # The fold splits one word of this name and joins two others, so
                 # the words as written are as many as the folded ones, but not
                 # the same: the stored stop is the one after "Riley".
-                ("\u00bd Abu Riley. Smi\u200bth", ["\u00bd Abu"], "\u00bd Abu. Riley Smi\u200bth"))
+                ("\u00bd Abu Riley. Smi\u200bth", ["\u00bd Abu"], "\u00bd Abu. Riley Smi\u200bth"),
+                # The word after the stop has to be the same one as well.
+                ("\u00bd Abu Abu. Smi\u200bth", ["\u00bd Abu"], "\u00bd Abu. Abu Smi\u200bth"))
            if (out := covered(n, a, t + L)) != ["aliases[0]"]]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
@@ -7261,6 +7263,8 @@ try:
                 # The fold splits one word and joins two others. In capitals R1
                 # does not find this name, with or without the mark.
                 ("\u00bd Abu. Ali Qu\u200binn", ["\u00bd Abu"], "\u00bd Abu. Ali Qu\u200binn"),
+                # The page's fold makes a blank of U+00B4, the name's an apostrophe.
+                ("Quinn,\u00b4Jose", ["Quinn"], "Quinn,\u00b4Jose"),
                 # Fewer of the stored signs, and a dash for a dash: Hugo prints
                 # "--" as U+2013.
                 ("Riley (Ri) Taylor", ["Riley"], "Riley Ri Taylor"), ("Riley, - Taylor", ["Riley"], "Riley - Taylor"),
@@ -7285,6 +7289,8 @@ try:
                        ("\u0294 \u0294 Smith", "? " * 25_000),
                        # Only the first blank after a mark is tried.
                        ("Riley \u0294", "Riley" + ". " * 25_000 + "x"),
+                       # A run that cover_gap walks to its end.
+                       (long, "Riley" + "' " * 50_000 + "x"),
                        # The signs next to a blank, also with 20 stored ones.
                        (long, "Riley" + ", " * 50_000 + "x"), (long, "Riley" + " (" * 50_000 + "x"),
                        ("Riley " + "- , " * 10 + "Taylor", "Riley" + " - ," * 25_000 + " x")):
