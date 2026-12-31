@@ -39,6 +39,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - Amended in Replikanti/interviewscam#104: a cover stops at a sentence end
 - [Part 5, file h](0004-record-model.part-05h.md)
   - Amended in Replikanti/interviewscam#91: the time of the name search
+  - Amended in Replikanti/interviewscam#105: a cover stops at a sign next to a blank
 - [Parts 6 to 9](0004-record-model.parts-06-09.md)
   - 6. Campaign links and attribution only through cited sources
   - 7. The feed is a custom JSON document; disableKinds stays as it is
@@ -139,6 +140,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - row: LONE_IN_COPY
   - row: CONTRACTION_ENDS
   - row: SENTENCE_END
+  - row: UNSPACED_SIGNS
   - row: R19's 5 code points (Replikanti/interviewscam#49 D3)
   - row: Render rule 20 vocabulary
   - row: Hidden placements P1 to P4 and P10 (Replikanti/interviewscam#51)
