@@ -5756,28 +5756,25 @@ row("name-end-mark-last-letter", got == [], f"got {got!r}")
 bad = [f"U+{cp:04X}" for cp in sc.mark_code_points() if not sc.script_word(chr(cp))]
 row("name-marks-named", not bad, f"{len(sc.mark_code_points())} marks, unnamed: {bad[:5]}")
 # Replikanti/interviewscam#65: the marks of a script itself that a
-# screenshot shows apart from their letter (a box, a dotted circle or a gap
-# after every tested letter, on Linux, Windows or macOS) are in
+# screenshot shows apart from their letter (a box, a dotted circle or a place
+# off the letter, on Linux, Windows or macOS) are in
 # SCRIPT_MARKS_APART and leave the end run. The ranges stand here a second
 # time, so a range dropped or widened by one in the constant fails: they
 # ascend, no two touch, none lies in INHERITED_MARK_BLOCKS and every member
 # is a mark, or unassigned in this Python (printed). Of the 26 marks that
-# the issue lists, 20 are members and 6 are not.
+# the issue lists, 16 are members and 10 are not.
 APART_RANGES = """
-    0483-0489 05BA 05C2 0616-061A 065F 0897-089F 08CA-08E1 08E3-0900 093A-093B 094E-094F
-    0953-0957 09FE 0AFA-0AFF 0B55 0B82 0C04 0C3C 0CBC 0CF3 0D00-0D01 0D3B-0D3C 0D41-0D44 0D81
-    0EBA 0ECC 0ECE 0F18-0F19 0F35 0F37 0F3E-0F3F 0F86-0F87 0F8D-0F8F 0F93 0F96 0F99-0F9E 0FA2
-    0FAA 0FAC 0FAE-0FB0 0FB8-0FBC 0FC6 135D-135F 17D3 180C-180D 180F 1885-1886 18A9 1A60
-    1B6B-1B73 1BAB 2CEF-2CF1 2D7F 2DE0-2DFF 302A-302F A66F-A672 A674-A67D A69E-A69F A8E0-A8F1
-    A8FF AAB0 AAB2-AAB4 AAB7-AAB8 AABE-AABF AAC1 AAEB-AAEF AAF5-AAF6 102E0 10EFC-10EFF
-    10F82-10F85 1107F 110C2 111CE-111CF 11241 115B2-115B5 115BC-115BD 115BF-115C0 115DC-115DD
-    11727 11729 11F5A 13440 13447-13455 16AF0-16AF4 16F4F 16F8F-16F92 1BC9D-1BC9E 1D242-1D244
-    1E000-1E006 1E008-1E018 1E01B-1E021 1E023-1E024 1E026-1E02A 1E08F 1E2AE 1E4ED 1E5EE-1E5EF
-    1E945"""
-APART_OF_ISSUE = (0x0897, 0x0900, 0x093A, 0x0955, 0x0956, 0x0957, 0x0B82, 0x0D00, 0x0D41, 0x0D42,
-                  0x0D43, 0x0D44, 0x0F18, 0x0F19, 0x0F35, 0x0F37, 0x1D242, 0x1D243, 0x1D244,
-                  0x1E08F)
-KEPT_OF_ISSUE = (0x0C4A, 0x0C4B, 0x0C4C, 0x0C63, 0x0CCC, 0x0CCD)
+    0483-0489 0616-061A 065F 0897-089F 08CA-08E1 08E3-0900 093A-093B 094E-094F 0953-0957
+    09FE 0AFA-0AFF 0B55 0B82 0C04 0C3C 0CF3 0D00-0D01 0D3B-0D3C 0D81 0EBA 0ECC 0ECE
+    0F18-0F19 0F35 0F37 0F3E-0F3F 0F86-0F87 0F8D-0F8F 0F96 0FA9 0FAC 0FAE-0FB0 0FB8-0FBA
+    0FBC 0FC6 135D-135F 17D3 1885-1886 1A60 1B6B-1B73 1BAB 2CEF-2CF1 2D7F 2DE0-2DFF
+    302A-302F A66F-A672 A674-A67D A69E-A69F A8E0-A8F1 A8FF AAEB-AAEF AAF5-AAF6 102E0
+    10EFC-10EFF 10F82-10F85 1107F 110C2 111CE-111CF 11241 115B2-115B5 115BC-115BD
+    115BF-115C0 115DC-115DD 11F5A 13440 13447-13455 16F8F-16F92 1BC9D-1BC9E 1D242-1D244
+    1E000-1E006 1E008-1E018 1E01B-1E021 1E023-1E024 1E026-1E02A 1E08F 1E5EE-1E5EF"""
+APART_OF_ISSUE = (0x0897, 0x0900, 0x093A, 0x0955, 0x0956, 0x0957, 0x0B82, 0x0D00, 0x0F18, 0x0F19,
+                  0x0F35, 0x0F37, 0x1D242, 0x1D243, 0x1D244, 0x1E08F)
+KEPT_OF_ISSUE = (0x0C4A, 0x0C4B, 0x0C4C, 0x0C63, 0x0CCC, 0x0CCD, 0x0D41, 0x0D42, 0x0D43, 0x0D44)
 try:
     ranges = [(int(lo, 16), int(hi or lo, 16)) for lo, _, hi in
               (r.partition("-") for r in APART_RANGES.split())]
@@ -5801,11 +5798,12 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-script-marks-apart-set", not bad, f"{detail}; {len(bad)}: {bad[:8]}" if bad else detail)
 # Every member after a name of its script (a letter pair per script word; a
 # script without one fails the row) and before a letter: R0 to R3 find the
-# name. The exceptions for R0: it drops the variation selectors U+180C,
-# U+180D and U+180F as invisibles, and NFKC splits U+0F93, U+0FA2, U+0FAC and
-# U+0FB9 into two signs that stay in the run. Before the label R0 reads the
-# label at the mark, so rule 4 fails closed there, and R1 to R3 see it
-# labelled; where R0 reads no mark, all of them do. A mark that this Python
+# name. The exceptions for R0: NFKC splits U+0FAC and U+0FB9 into two signs
+# that stay in the run. A name stored with the member at its end finds the
+# text without it past R0 (D4), and in R0 too where this Python does not know
+# the mark, since an unassigned character ends a name. Before the label R0
+# reads the label at the mark, so rule 4 fails closed there, and R1 to R3 see
+# it labelled; where R0 reads no mark, all of them do. A mark that this Python
 # does not know draws no line between R0 and the others, so its label half
 # is left out (Unicode 15.0: U+0897, U+10EFC, U+11F5A, U+1E5EE, U+1E5EF).
 APART_NAMES = {
@@ -5823,8 +5821,7 @@ APART_NAMES = {
     "GLAGOLITIC": "ⰱⰲ", "TOTO": "\U0001e290\U0001e291", "NAG": "\U0001e4d0\U0001e4d1",
     "OL": "ᱛᱜ", "ADLAM": "\U0001e922\U0001e923"}
 try:
-    dropped = {0x180C, 0x180D, 0x180F}
-    split = {0x0F93, 0x0FA2, 0x0FAC, 0x0FB9}
+    split = {0x0FAC, 0x0FB9}
     script_of = {0x0897: "ARABIC", 0x10EFC: "ARABIC", 0x11F5A: "KAWI", 0x1E5EE: "OL",
                  0x1E5EF: "OL"}
     bad = []
@@ -5835,13 +5832,16 @@ try:
             bad.append(f"U+{cp:04X} no name of its script ({script})")
             continue
         rtl = unicodedata.bidirectional(n[0]) in ("R", "AL")
-        want = [r for r in R if (r or cp not in dropped | split) and (rtl or r < 4)]
+        want = [r for r in R if (r or cp not in split) and (rtl or r < 4)]
         got = hits(n, n + chr(cp) + n[0])
         if got != want:
             bad.append(f"U+{cp:04X} found {got}")
+        got = hits(n + chr(cp), n)
+        if got != [r for r in R if (r or cp in unassigned) and (rtl or r < 4)]:
+            bad.append(f"U+{cp:04X} own {got}")
         if cp in unassigned:
             continue
-        want = [r for r in R if (r or cp in dropped | split) and (rtl or r < 4)]
+        want = [r for r in R if (r or cp in split) and (rtl or r < 4)]
         got = labelled(n, n + chr(cp) + L)
         if got != want:
             bad.append(f"U+{cp:04X} labelled {got}")
@@ -5852,11 +5852,24 @@ row("name-script-marks-apart-run", not bad, f"{len(bad)} wrong: {bad[:8]}")
 # their base, and everyday signs of ten scripts (a vowel sign, a virama, the
 # shadda, the Burmese asat, the Khmer coeng, which stacks the next letter).
 # Glued to the next letter the text is one longer word, before the label the
-# name is labelled, as before.
+# name is labelled, as before. So do the marks that the pixel code put apart
+# and the screenshots do not (LOOKED_AT): each stands in its normal place on
+# the letters that carry it.
+LOOKED_AT = """
+    05BA 05C2 0CBC 0D41-0D44 0F93 0F99-0F9E 0FA2 0FAA 0FBB 180C-180D 180F 18A9 AAB0
+    AAB2-AAB4 AAB7-AAB8 AABE-AABF AAC1 11727 11729 16AF0-16AF4 16F4F 1E2AE 1E4ED 1E945"""
 try:
     bad = []
+    looked = [chr(cp) for lo, _, hi in (r.partition("-") for r in LOOKED_AT.split())
+              for cp in range(int(lo, 16), int(hi or lo, 16) + 1)]
+    for m in looked:
+        n = APART_NAMES[sc.script_word(m)]
+        want = list(R) if unicodedata.bidirectional(n[0]) in ("R", "AL") else STORED
+        got = (hits(n, n + m + n[0]), labelled(n, n + m + L))
+        if got != ([], want):
+            bad.append((f"U+{ord(m):04X}", got))
     for n, marks in (("కమల", "\u0c4a\u0c4b\u0c4c\u0c63"), ("ಕಮಲ", "\u0ccc\u0ccd"),
-                     ("कमल", "\u093e\u0941\u094d"), ("கமல", "\u0bcd"), ("കമല", "\u0d3e\u0d4d"),
+                     ("कमल", "\u093e\u0941\u094d"), ("கமல", "\u0bcd"), ("കമല", "\u0d3e\u0d4d\u0d41"),
                      ("กมล", "\u0e35"), ("علي", "\u0651"), ("ကမလ", "\u103a"), ("កមល", "\u17d2"),
                      ("ཀམལ", "\u0f72")):
         want = list(R) if n == "علي" else STORED
@@ -5868,23 +5881,22 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     bad = [repr(exc)]
 row("name-script-marks-kept", not bad, f"got (glued, labelled) {bad!r}")
 # The runs: a member at the end of the text and before a space; a sign that
-# stays and then a member, and the reverse; two members; a member that NFKC
-# sorts in front of the name's own mark (U+0F37, class 220, after U+0F82,
-# class 230: defer_apart_marks); right to left (all seven readings), also with
-# a mark of Unicode 16.0 (U+0897); between two tokens; after a letter of
-# another script. R0 misses the name where NFKC changes its last letter (न +
-# U+093C is one letter) and where a member stands before the period of an
-# initial.
+# stays and then a member, and the reverse; two members; right to left (all
+# seven readings), also with a mark of Unicode 16.0 (U+0897); between two
+# tokens; after a letter of another script. R0 misses the name where NFKC changes its last letter (न +
+# U+093C is one letter), where a member stands before the period of an
+# initial and where NFKC sorts one in front of the name's own mark (U+0F37,
+# class 220): R0 keeps the order of the marks of one script (script_marks).
 try:
     bopo = "བཀ\u0f82"
     cases = [("कमल", "कमल\u0900", STORED), ("कमल", "कमल\u0900 क", STORED),
              ("कमल", "कमला\u0900क", STORED), ("कमल", "कमल\u0900\u093eक", STORED),
              ("कमल", "कमल\u0900\u0955क", STORED), ("मन", "मन\u093c\u0900क", [1, 2, 3]),
-             (bopo, bopo + "\u0f37ཀ", STORED),
+             (bopo, bopo + "\u0f37ཀ", [1, 2, 3]),
              ("عليّ", "عليّ\u0897ب", list(R)), ("عليّ", "عليّ\u0617ب", list(R)),
              ("सीता कमल", "सीता\u0900कमल", STORED),
              ("क. रमल", "क\u0900. रमल", [1, 2, 3]), (A, A + "\u0900x", STORED),
-             ("മന", "മന\u0d41ക", STORED), ("Иван", "Иван\u0483\u0484х", STORED)]
+             ("മന", "മന\u0d00ക", STORED), ("Иван", "Иван\u0483\u0484х", STORED)]
     bad = [(n, t, hits(n, t)) for n, t, want in cases if hits(n, t) != want]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     bad = [repr(exc)]
@@ -5898,7 +5910,7 @@ try:
              ("क\u0900. रमल", "क. रमल", STORED),
              ("सी\u0900ता कम\u0955ल", "सीता कमल", STORED),
              ("ع\u0617لي", "علي", list(R)), ("علي\u0617", "علي", list(R)),
-             ("മ\u0d41ന\u0d42", "മന", STORED)]
+             ("മ\u0d00ന\u0d01", "മന", STORED)]
     bad = []
     for n, bare, every in cases:
         for t, want in ((n, every), (bare, every[1:])):
@@ -5909,6 +5921,52 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     bad = [repr(exc)]
 row("name-script-mark-own", not bad, f"wrong: {bad!r}")
+# A name with a member of its own at the end keeps what main found. A name
+# that ends in a member and a text with a sign of its script behind that one, or
+# in front of it, or with a sign of another script there: R0 reads both in the
+# order as written. Past R0 such a name has lost its last mark, so it is found
+# before a letter too: the fold reads its own mark and a mark of another script
+# (U+20D2), which main finds, as the same APART, so a bound that ran over the
+# one would lose the other. A lone letter with a member of its own, and one with
+# a member of another script: that one is a separator in the name, as on main,
+# not a sign of the letter that the name drops, so R3 still finds it.
+try:
+    n = "कमल\u0900"
+    cases = [(n, n + "\u093e", STORED), (n, "सी" + n + "\u093e", [0]), (n, n + "क", [1, 2, 3]),
+             (n, "कमल\u20d2क", [1, 2, 3]), (n, "कमल\u0c02\u0900", [0]),
+             (n, "कमल\u20d2\u0900", STORED), (n + "\u093e", n + "\u093e\u0940", STORED),
+             (n + " रमा", "सी" + n + "\u093e रमा", [0]),
+             ("क\u0900", "क\u0900", STORED), ("क\u0900", "क", [1, 2, 3]),
+             ("क\u0900", "क\u0900\u093e", STORED),
+             ("ल I\u0d3c", "ल I\u0d3c", [0, 3]), ("ଠ\u0c04", "ଠ\u0c04", [0, 3]),
+             ("ଠ\u0b55\u2de7", "ଠ\u0b55\u0338\u2de7", [3]), ("कमल\u0d00", "कमल", [1, 2])]
+    bad = [(ascii(m), ascii(t), hits(m, t)) for m, t, want in cases if hits(m, t) != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("name-script-mark-own-end", not bad, f"wrong: {bad!r}")
+# A Hangul tone mark (U+302E, U+302F, members) between a leading consonant and
+# a vowel: the fold drops it there, so the two still make one syllable and R1 to
+# R3 and R5 find the name, as on main; also with letters that the fold turns into
+# jamo, and with the first and last old vowels of both jamo blocks. A name that
+# ends in the consonant is not found past R0 when its syllable goes on. After a
+# syllable, or before a letter that is no vowel, it is a separator, and a mark
+# of another script is one everywhere, as on main.
+try:
+    n = "마라"
+    cases = [(n, "마\u1105\u302e\u1161", [1, 2, 3]), (n, "마\u1105\u302f\u302e\u1161", [1, 2, 3]),
+             (n, "\u1106\u302f\u1161라", [1, 2, 3]), (n, "마\u3139\u302e\u314f", [1, 2, 3]),
+             (n, "마\u302e라", [1, 2, 3]), (n, "마라\u302e가", STORED),
+             (n, "마라\u302e\u1100", STORED), (n, "마\u1105\u20d2\u1161", []),
+             (n, "마\u1105\u302e\u20d2\u1161", []), ("마\u1106", "마\u1106\u302e\ud7c6", [0]),
+             *((f"\u1106{v}", f"\u1106\u302e{v}", [1, 2, 3]) for v in "\u1176\u11a7\ud7b0\ud7c6")]
+    bad = []
+    for m, t, want in cases:
+        got = (hits(m, t), sc.r5_reading(sc.r5_patterns(m), t))
+        if got != (want, want[0] if want else None):
+            bad.append((ascii(t), got))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("name-hangul-tone-mark", not bad, f"wrong: {bad!r}")
 # D3: NFKC sorts a run of marks by combining class, so a low-class mark
 # typed after a name that ends in a mark (U+20D2 has class 1, U+093C 7,
 # U+0338 1) lands inside the name's own marks, which have a higher class

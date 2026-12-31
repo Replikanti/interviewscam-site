@@ -4841,39 +4841,34 @@ INHERITED_NAME_MARKS = frozenset((
     0x030B, 0x030C, 0x030F, 0x0311, 0x0313, 0x0314, 0x031B, 0x0323, 0x0324, 0x0325,
     0x0326, 0x0327, 0x0328, 0x032D, 0x032E, 0x0330, 0x0331, 0x0342, 0x0345))
 # The marks of a script itself that leave a name's end run
-# (Replikanti/interviewscam#65 D2): 359 code points that at least one
-# platform draws apart from their letter, as a box, on a dotted circle or
-# with a gap after every letter tested, in one of the two font stacks of
-# the site. Measured in Chrome with the fonts of the system: Fedora 44,
-# macOS 15 and Windows Server 2025 (ADR-0004 Numbers, SCRIPT_MARKS_APART).
-# A spacing mark beside its letter without a box or a circle is with it.
+# (Replikanti/interviewscam#65 D2): 319 code points that are apart from
+# their letter on at least one platform, in one of the two font stacks of the
+# site: in a box, on a dotted circle or, on a screenshot, off the place the
+# mark has in its script. Five enclosing numeral signs are in by rule. Photographed in Chrome with the fonts of the system:
+# Fedora 44, macOS 15 and Windows Server 2025 (ADR-0004 Numbers,
+# SCRIPT_MARKS_APART). A mark that stands in its place on the letters that
+# carry it is with it, however far that place is from the letter (U+0D41).
 # A literal, because it is a measurement of fonts, not a property of
 # Unicode; confusables/name-script-marks-apart-set holds a second copy.
 SCRIPT_MARKS_APART = frozenset(cp for lo, hi in (
-    (0x0483, 0x0489), (0x05BA, 0x05BA), (0x05C2, 0x05C2), (0x0616, 0x061A), (0x065F, 0x065F),
-    (0x0897, 0x089F), (0x08CA, 0x08E1), (0x08E3, 0x0900), (0x093A, 0x093B), (0x094E, 0x094F),
-    (0x0953, 0x0957), (0x09FE, 0x09FE), (0x0AFA, 0x0AFF), (0x0B55, 0x0B55), (0x0B82, 0x0B82),
-    (0x0C04, 0x0C04), (0x0C3C, 0x0C3C), (0x0CBC, 0x0CBC), (0x0CF3, 0x0CF3), (0x0D00, 0x0D01),
-    (0x0D3B, 0x0D3C), (0x0D41, 0x0D44), (0x0D81, 0x0D81), (0x0EBA, 0x0EBA), (0x0ECC, 0x0ECC),
-    (0x0ECE, 0x0ECE), (0x0F18, 0x0F19), (0x0F35, 0x0F35), (0x0F37, 0x0F37), (0x0F3E, 0x0F3F),
-    (0x0F86, 0x0F87), (0x0F8D, 0x0F8F), (0x0F93, 0x0F93), (0x0F96, 0x0F96), (0x0F99, 0x0F9E),
-    (0x0FA2, 0x0FA2), (0x0FAA, 0x0FAA), (0x0FAC, 0x0FAC), (0x0FAE, 0x0FB0), (0x0FB8, 0x0FBC),
-    (0x0FC6, 0x0FC6), (0x135D, 0x135F), (0x17D3, 0x17D3), (0x180C, 0x180D), (0x180F, 0x180F),
-    (0x1885, 0x1886), (0x18A9, 0x18A9), (0x1A60, 0x1A60), (0x1B6B, 0x1B73), (0x1BAB, 0x1BAB),
-    (0x2CEF, 0x2CF1), (0x2D7F, 0x2D7F), (0x2DE0, 0x2DFF), (0x302A, 0x302F), (0xA66F, 0xA672),
-    (0xA674, 0xA67D), (0xA69E, 0xA69F), (0xA8E0, 0xA8F1), (0xA8FF, 0xA8FF), (0xAAB0, 0xAAB0),
-    (0xAAB2, 0xAAB4), (0xAAB7, 0xAAB8), (0xAABE, 0xAABF), (0xAAC1, 0xAAC1), (0xAAEB, 0xAAEF),
-    (0xAAF5, 0xAAF6), (0x102E0, 0x102E0), (0x10EFC, 0x10EFF), (0x10F82, 0x10F85),
+    (0x0483, 0x0489), (0x0616, 0x061A), (0x065F, 0x065F), (0x0897, 0x089F), (0x08CA, 0x08E1),
+    (0x08E3, 0x0900), (0x093A, 0x093B), (0x094E, 0x094F), (0x0953, 0x0957), (0x09FE, 0x09FE),
+    (0x0AFA, 0x0AFF), (0x0B55, 0x0B55), (0x0B82, 0x0B82), (0x0C04, 0x0C04), (0x0C3C, 0x0C3C),
+    (0x0CF3, 0x0CF3), (0x0D00, 0x0D01), (0x0D3B, 0x0D3C), (0x0D81, 0x0D81), (0x0EBA, 0x0EBA),
+    (0x0ECC, 0x0ECC), (0x0ECE, 0x0ECE), (0x0F18, 0x0F19), (0x0F35, 0x0F35), (0x0F37, 0x0F37),
+    (0x0F3E, 0x0F3F), (0x0F86, 0x0F87), (0x0F8D, 0x0F8F), (0x0F96, 0x0F96), (0x0FA9, 0x0FA9),
+    (0x0FAC, 0x0FAC), (0x0FAE, 0x0FB0), (0x0FB8, 0x0FBA), (0x0FBC, 0x0FBC), (0x0FC6, 0x0FC6),
+    (0x135D, 0x135F), (0x17D3, 0x17D3), (0x1885, 0x1886), (0x1A60, 0x1A60), (0x1B6B, 0x1B73),
+    (0x1BAB, 0x1BAB), (0x2CEF, 0x2CF1), (0x2D7F, 0x2D7F), (0x2DE0, 0x2DFF), (0x302A, 0x302F),
+    (0xA66F, 0xA672), (0xA674, 0xA67D), (0xA69E, 0xA69F), (0xA8E0, 0xA8F1), (0xA8FF, 0xA8FF),
+    (0xAAEB, 0xAAEF), (0xAAF5, 0xAAF6), (0x102E0, 0x102E0), (0x10EFC, 0x10EFF), (0x10F82, 0x10F85),
     (0x1107F, 0x1107F), (0x110C2, 0x110C2), (0x111CE, 0x111CF), (0x11241, 0x11241),
     (0x115B2, 0x115B5), (0x115BC, 0x115BD), (0x115BF, 0x115C0), (0x115DC, 0x115DD),
-    (0x11727, 0x11727), (0x11729, 0x11729), (0x11F5A, 0x11F5A), (0x13440, 0x13440),
-    (0x13447, 0x13455), (0x16AF0, 0x16AF4), (0x16F4F, 0x16F4F), (0x16F8F, 0x16F92),
+    (0x11F5A, 0x11F5A), (0x13440, 0x13440), (0x13447, 0x13455), (0x16F8F, 0x16F92),
     (0x1BC9D, 0x1BC9E), (0x1D242, 0x1D244), (0x1E000, 0x1E006), (0x1E008, 0x1E018),
     (0x1E01B, 0x1E021), (0x1E023, 0x1E024), (0x1E026, 0x1E02A), (0x1E08F, 0x1E08F),
-    (0x1E2AE, 0x1E2AE), (0x1E4ED, 0x1E4ED), (0x1E5EE, 0x1E5EF), (0x1E945, 0x1E945)
+    (0x1E5EE, 0x1E5EF)
 ) for cp in range(lo, hi + 1))
-# name_fold drops them from a name past R0.
-SCRIPT_MARKS_APART_DROPPED = dict.fromkeys(SCRIPT_MARKS_APART)
 
 
 @functools.cache
@@ -4915,39 +4910,47 @@ def script_word(ch):
     return words[0] if words else ""
 
 
-# The kana sound marks a kana letter takes (end_marks): the combining
+# The kana sound marks a kana letter takes (script_marks): the combining
 # voiced and semi-voiced sound marks, which compose with a kana letter
 # into one (カ + U+3099 is ガ, ハ + U+309A is パ), and the script_word of
 # the kana letters (Replikanti/interviewscam#68 fix round 1).
 KANA_VOICING = frozenset((0x3099, 0x309A))
 KANA_SCRIPTS = frozenset(("KATAKANA", "HIRAGANA"))
+# The conjoining vowels of Hangul: one only ever goes on with the syllable
+# that its leading consonant began (apart_marks).
+VOWEL_JAMO = re.compile("[\u1161-\u11a7\ud7b0-\ud7c6]")
+
+
+@functools.cache
+def script_marks(script):
+    """The marks that belong to a letter of the given script_word: the
+    marks of that script outside INHERITED_MARK_BLOCKS (spacing ones
+    included, the Devanagari vowel sign of "कमला") and INHERITED_NAME_MARKS.
+    After a kana letter (script_word KATAKANA or HIRAGANA) also the voiced
+    and semi-voiced sound marks U+3099 and U+309A (KANA_VOICING), whose
+    script_word is KATAKANA-HIRAGANA: カ + U+3099 is canonically ガ,
+    so the decomposed text must read as the composed name does
+    (Replikanti/interviewscam#68 fix round 1, review run 1 finding 2)."""
+    return frozenset(cp for cp in mark_code_points()
+                     if cp in INHERITED_NAME_MARKS
+                     or (script in KANA_SCRIPTS and cp in KANA_VOICING)
+                     or (script and script_word(chr(cp)) == script
+                         and not any(lo <= cp <= hi for lo, hi in INHERITED_MARK_BLOCKS)))
 
 
 @functools.cache
 def end_marks(script):
     """The regex character class of the marks a name's end run takes after
-    a last letter of the given script_word: the marks of that script
-    outside INHERITED_MARK_BLOCKS and SCRIPT_MARKS_APART (spacing ones
-    included, the Devanagari vowel sign of "कमला") and INHERITED_NAME_MARKS.
-    A mark of SCRIPT_MARKS_APART is drawn apart from its letter on some
-    platform (the Devanagari U+0900), so the name ends before it
-    (Replikanti/interviewscam#65). A spacing or enclosing
+    a last letter of the given script_word: script_marks without
+    SCRIPT_MARKS_APART. A mark of SCRIPT_MARKS_APART is drawn apart from its
+    letter on some platform (the Devanagari U+0900), so the name ends before
+    it (Replikanti/interviewscam#65). A spacing or enclosing
     mark of another script (U+093E after a Latin letter, U+0F3E, U+20DD)
     draws apart from the name, so the name ends before it, as on the base
     of Replikanti/interviewscam#49 (fix round 1, review finding 1), and so
     does an Inherited mark outside INHERITED_NAME_MARKS, which some fonts
-    draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2). After a
-    kana letter (script_word KATAKANA or HIRAGANA) the run also takes the
-    voiced and semi-voiced sound marks U+3099 and U+309A (KANA_VOICING),
-    whose script_word is KATAKANA-HIRAGANA: カ + U+3099 is canonically ガ,
-    so the decomposed text must read as the composed name does
-    (Replikanti/interviewscam#68 fix round 1, review run 1 finding 2)."""
-    return mark_class(cp for cp in mark_code_points()
-                      if cp in INHERITED_NAME_MARKS
-                      or (script in KANA_SCRIPTS and cp in KANA_VOICING)
-                      or (script and cp not in SCRIPT_MARKS_APART
-                          and script_word(chr(cp)) == script
-                          and not any(lo <= cp <= hi for lo, hi in INHERITED_MARK_BLOCKS)))
+    draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2)."""
+    return mark_class(sorted(script_marks(script) - SCRIPT_MARKS_APART))
 
 
 @functools.cache
@@ -4966,22 +4969,25 @@ def mark_runs(least):
 
 def defer_apart_marks(text):
     """text with, in each run of two or more marks after a non-mark base,
-    the marks the end run would take after that base (end_marks of its
-    script_word) first and the others after them, each group in its order
-    (Replikanti/interviewscam#56 D3). NFKC sorts a run by combining class,
-    so a low-class mark typed after a name that ends in a mark (U+20D2,
-    class 1, after the U+0300 of "Ayọ̀") lands inside the name's own marks,
-    and no reading found the name; R0 moves it back after them, in the
-    name and in the text alike. The length stays, so positions and the
+    the marks of that base (script_marks of its script_word) first and the
+    others after them, each group in its order
+    (Replikanti/interviewscam#56 D3). The marks of SCRIPT_MARKS_APART count
+    as marks of the base here, although the end run leaves them: moved back,
+    one would leave the order the name has it in, "कम" + U+0900 would not be
+    found in "कम" + U+0900 + U+093E (Replikanti/interviewscam#65).
+    NFKC sorts a run by combining class, so a low-class mark typed after a
+    name that ends in a mark (U+20D2, class 1, after the U+0300 of "Ayọ̀")
+    lands inside the name's own marks, and no reading found the name; R0
+    moves it back after them, in the name and in the text alike. The length stays, so positions and the
     SPAN_OPEN and SPAN_CLOSE markers (no marks) stay valid; a run with no
     base, at the start of the text, is left alone."""
     def move(m):
-        takes = end_mark_test(script_word(m.group(1)))
+        own = script_marks(script_word(m.group(1)))
         run = m.group(2)
-        kept = "".join(c for c in run if takes(c))
+        kept = "".join(c for c in run if ord(c) in own)
         if len(kept) in (0, len(run)):
             return m.group(0)
-        return m.group(1) + kept + "".join(c for c in run if not takes(c))
+        return m.group(1) + kept + "".join(c for c in run if ord(c) not in own)
     return mark_runs(2).sub(move, text)
 
 
@@ -5045,10 +5051,13 @@ def apart_marks(text):
     one (kana_prototypes), that it does not compose with reads as
     KANA_MARK, the voiced kana or a stray mark (Replikanti/interviewscam#86);
     one it composes with (カ + U+3099, canonically ガ) stays with the table,
-    so a voiced kana and its unvoiced letter stay different letters. In
-    the readings a Hangul filler is APART already (_skeleton), so it is
-    the base of the marks after it (Replikanti/interviewscam#68 fix round
-    1)."""
+    so a voiced kana and its unvoiced letter stay different letters. A
+    Hangul tone mark of SCRIPT_MARKS_APART in front of a vowel jamo (U+302E
+    in U+1105 U+302E U+1161) stands inside one syllable: it stays, for the
+    fold to drop, because a separator there would keep the jamo from
+    composing (Replikanti/interviewscam#65). In the readings a Hangul
+    filler is APART already (_skeleton), so it is the base of the marks after
+    it (Replikanti/interviewscam#68 fix round 1)."""
     keep = marks_as_name_text()
 
     def move(m):
@@ -5056,15 +5065,31 @@ def apart_marks(text):
         script = script_word(base)
         takes = end_mark_test(script)
         kana = script in KANA_SCRIPTS or base in kana_prototypes()
+        vowel = VOWEL_JAMO.match(unicodedata.normalize("NFKD", text[m.end():m.end() + 1]))
 
         def read(c):
             if unicodedata.category(c)[0] != "M":
                 return c
             if kana and ord(c) in KANA_VOICING and len(unicodedata.normalize("NFC", base + c)) > 1:
                 return KANA_MARK
-            return c if takes(c) or ord(c) in keep else APART
+            if takes(c) or ord(c) in keep or (vowel and ord(c) in script_marks(script)):
+                return c
+            return APART
         return base + "".join(map(read, m.group(2)))
     return apart_runs().sub(move, text)
+
+
+def drop_own_apart_marks(name):
+    """A persona name without its own marks of SCRIPT_MARKS_APART, those of
+    the script of the letter they stand on (script_marks of the base, the
+    one of apart_marks). A mark of another script stays, for apart_marks: it
+    was a separator before Replikanti/interviewscam#65 too, and a lone letter
+    without it reads as an initial, which needs its period
+    (Replikanti/interviewscam#65 D4)."""
+    def move(m):
+        own = SCRIPT_MARKS_APART & script_marks(script_word(m.group(1)))
+        return m.group(1) + "".join(c for c in m.group(2) if ord(c) not in own)
+    return apart_runs().sub(move, name)
 
 
 @functools.cache
@@ -6542,13 +6567,13 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
     finds all it found in the first (Replikanti/interviewscam#97). With name,
     text is a persona name or a token of one, which is read once: its second
     reading would only match a text that has one too. Past R0 such a name also
-    drops its own marks of SCRIPT_MARKS_APART: a text may have the mark (GAP
-    takes it) or leave it out, and a name that kept it as APART would be missed
-    in the second (Replikanti/interviewscam#65 D4)."""
+    drops its own marks of SCRIPT_MARKS_APART (drop_own_apart_marks): a text
+    may have the mark (GAP takes it) or leave it out, and a name that kept it as
+    APART would be missed in the second (Replikanti/interviewscam#65 D4)."""
     if reading == 0:
         return defer_apart_marks(fold_words(text))
     if name:
-        text = text.translate(SCRIPT_MARKS_APART_DROPPED)
+        text = drop_own_apart_marks(text)
     capital_i, stroke, visual = NAME_READING_FORMS[reading]
     shown = text
     if visual and not drawn:
