@@ -153,6 +153,13 @@ name's own final marks, `defer_apart_marks`, `confusables/name-deferred-marks`,
 `render/fail-persona-alias-reordered-mark-about-page`,
 `records-persona/alias-reordered-mark-in-body`;
 
+from Replikanti/interviewscam#65 so do the 359 marks of a script itself in `SCRIPT_MARKS_APART`, which
+Fedora, macOS or Windows draws as a box, on a circle or with a gap (U+0900), and past R0 a persona
+name drops its own (`name_fold` with `name`), so a text may have them or not,
+`confusables/name-script-marks-apart-set`, `name-script-marks-apart-run`, `name-script-marks-kept`,
+`name-script-mark-apart-runs`, `name-script-mark-own`; a mark joins or leaves the set only by a
+screenshot (ADR-0004 part 5, "script-own marks drawn apart");
+
 past R0 such a mark reads as the separator `APART`, `apart_marks`, which `stroke_pattern` lets stand
 inside a token and `label_pattern` before the label, so a member that NFKC composes into the last
 letter no longer hides the name, `confusables/name-apart-mark-separates`,

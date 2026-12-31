@@ -152,7 +152,10 @@ Fixture directories: `html`, `links`,
   `pass-persona-labelled-box-nbsp-run`, Replikanti/interviewscam#49, and of
   `render/pass-persona-alias-ends-in-combining-sequence` and
   `fail-persona-alias-reordered-mark-about-page`, Replikanti/interviewscam#56, copies of
-  `pass-persona-alias-ends-in-mark` with the alias `Ayọ̀` in place of `ใจดี`, and of
+  `pass-persona-alias-ends-in-mark` with the alias `Ayọ̀` in place of `ใจดี`, of
+  `render/fail-persona-alias-script-mark-about-page` and
+  `pass-persona-alias-script-mark-kept-about-page`, Replikanti/interviewscam#65, copies of
+  `fail-persona-alias-reordered-mark-about-page` with the alias `कमल`, and of
   `render/pass-persona-apostrophe`, Replikanti/interviewscam#101, a copy with the name `Sean O'Neil`
   and the aliases `D’Angelo Smith` and `Sean`: their `content/` built with the fixture build's
   inputs, the page set of `render/pass-persona-labelled-box-ampersand` copied as built, and a
