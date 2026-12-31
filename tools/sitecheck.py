@@ -121,6 +121,7 @@ import ipaddress
 import itertools
 import json
 import math
+import operator
 import os
 import re
 import select
@@ -131,6 +132,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import typing
 import unicodedata
 import ssl
 import urllib.error
@@ -6462,18 +6464,18 @@ def stroke_pattern(text, reading):
     space or without it, for a voiced kana without the KANA_MARK as well
     (Replikanti/interviewscam#91). A name of nothing else matches nothing, as one
     that folds to no text. No two GAPs meet over a run of separators unless
-    the name holds an APART of its own, so without one the search is linear
-    in the length of such a run. It is not linear in the text for a name with
-    a word that is made only of characters that also read as strokes ("I",
-    "i", "l", "1", and "L", which folds to "l", so "ii", a single "1" and a digit word of "1"s too) and
-    is not its last word: under R3 and V3 a stroke also stands for a space,
-    so on a text crafted of strokes the time grows polynomially (for a
-    one-letter word the text carries its period or the apostrophe the name
-    has next to it, because a lone letter that reads as strokes alone needs
-    one in every name (lone_word), and where one that reads as a stroke or a
-    sign needs none, there or in label_covers, its own first character does
-    not separate it from the next word (name_pattern); ADR-0004,
-    Replikanti/interviewscam#91).
+    the name holds an APART of its own, so without one the search of re is
+    linear in the length of such a run. It is not linear in the text for a
+    name with a word that is made only of characters that also read as strokes
+    ("I", "i", "l", "1", and "L", which folds to "l", so "ii", a single "1" and
+    a digit word of "1"s too) and is not its last word: under R3 and V3 a
+    stroke also stands for a space, so re reads a text of strokes in more ways
+    than it is long. name_pattern gives both kinds of name, and those with a
+    word of signs or of digits that reads in two ways, to LinearPattern, which
+    is linear for each of them (Replikanti/interviewscam#91). Where a lone
+    letter that reads as a stroke or a sign needs no period, there or in
+    label_covers, its own first character does not separate it from the next
+    word either (name_pattern).
 
     A word of two or more digits in a folded name is a held one (DIGIT_RUN):
     the table leaves no "0" or "1" outside a run. A Hangul filler is a letter
@@ -6894,6 +6896,203 @@ def lookup_urls(record):
     return listed, possible
 
 
+@functools.lru_cache(maxsize=1024)
+def class_bits(char, text):
+    """The places in text that the regex char, which reads one character,
+    matches, as the bits of one integer. They stand as the text does: the
+    highest bit is text[0], the lowest one its last character."""
+    bits = bytearray(b"0" * len(text))
+    for m in re.finditer(f"(?:{char})+", text):
+        bits[m.start():m.end()] = b"1" * (m.end() - m.start())
+    return int(bits or b"0", 2)
+
+
+# The parts a pattern is written in: an escape, a class, the start of a group or
+# a lookaround, a quantifier, any other character.
+PATTERN_PARTS = re.compile(r"\\.|\[\^?+(?:\\.|[^\\\]])+\]|\(\?(?:[:=!]|<[=!])|[*+?]\+?|.", re.DOTALL)
+
+
+class Found(typing.NamedTuple):
+    """A match of a LinearPattern, with what the name rules read of one."""
+    text: str
+    first: int
+    last: int
+
+    def start(self):
+        return self.first
+
+    def end(self):
+        return self.last
+
+    def span(self):
+        return self.first, self.last
+
+    def group(self):
+        return self.text[self.first:self.last]
+
+
+class LinearPattern:
+    """A regex as name_pattern writes it, with the matches that re finds and a
+    search that costs at most the length of the pattern times the length of the
+    text (Replikanti/interviewscam#91). re tries every way to read a text, and a
+    text of strokes or of separators can be read in so many that the check
+    hangs. This is the idea of r5_finds, but rule 4 looks for the label right
+    after a match, so it needs the end that re gives it.
+
+    So the text is read twice. First from its end (starts): for each part of the
+    pattern, all the places from which it and what follows it still match, as
+    the bits of one integer. Then from the start of each match (finditer), where
+    each choice takes what re would take, the first alternative or the longest
+    run that still leads to a match. No way is tried and given up.
+
+    It reads the text of the pattern itself, so a name is described once. It
+    knows characters and classes, groups without a number, "|", lookarounds,
+    "?", and "*", "+" and "*+" over one character. Anything else, and a match of
+    no character, is a UsageError: a later change of name_pattern then stops the
+    check and is never read wrongly."""
+
+    def __init__(self, pattern):
+        self.pattern, self.parts = pattern, PATTERN_PARTS.findall(pattern)[::-1]
+        self.tree = self.read_either()
+        if self.parts:
+            self.refuse()
+        self.starts(self.tree, 1, "", {})  # meets every part, so it refuses here
+
+    def __eq__(self, other):
+        return isinstance(other, LinearPattern) and self.pattern == other.pattern
+
+    def __hash__(self):
+        return hash(self.pattern)
+
+    def refuse(self):
+        raise UsageError(f"LinearPattern cannot read the pattern {show(self.pattern)}")
+
+    def read_either(self):
+        ways = [self.read_row()]
+        while self.parts and self.parts[-1] == "|":
+            self.parts.pop()
+            ways.append(self.read_row())
+        return ways[0] if len(ways) == 1 else ("either", ways)
+
+    def read_row(self):
+        row = []
+        while self.parts and self.parts[-1] not in ("|", ")"):
+            part = self.parts.pop()
+            if part[:2] == "(?":
+                node = self.read_either()
+                if not self.parts:
+                    self.refuse()
+                self.parts.pop()
+                if part != "(?:":
+                    node = ("look", node, "<" in part, "!" in part)
+            elif part in tuple("^$.{([\\") or part[0] in "*+?" or \
+                    (part[0] == "\\" and part[1].isalnum() and part[1] not in "dDsSwW"):
+                self.refuse()
+            else:
+                node = ("char", part)
+            if self.parts and self.parts[-1] in ("*", "+", "?", "*+"):
+                node = ("times", node, self.parts.pop())
+            row.append(node)
+        return row[0] if len(row) == 1 else ("row", row)
+
+    def chars(self, node, text):
+        """class_bits of a node that reads one character, which may have
+        lookarounds before it."""
+        kind, inner = node[:2]
+        if kind == "char":
+            return class_bits(inner, text)
+        if kind == "either":
+            return functools.reduce(operator.or_, [self.chars(way, text) for way in inner])
+        if kind != "row" or not inner or any(n[0] != "look" for n in inner[:-1]):
+            self.refuse()
+        bits = self.chars(inner[-1], text)
+        for look in inner[:-1]:
+            bits &= self.holds(look, text) >> 1
+        return bits
+
+    def holds(self, look, text):
+        """The places where a lookahead or a lookbehind holds, as in starts."""
+        _, node, behind, never = look
+        everywhere = (2 << len(text)) - 1
+        if behind:
+            at = 0
+            for way in node[1] if node[0] == "either" else [node]:
+                bits = everywhere
+                for i, n in enumerate(reversed(way[1] if way[0] == "row" else [way])):
+                    bits &= self.chars(n, text) >> i
+                at |= bits
+        else:
+            at = self.starts(node, everywhere, text, {})
+        return everywhere & ~at if never else at
+
+    def starts(self, node, ends, text, choices):
+        """The places from which node leads to one of ends. A place is a bit:
+        the highest one stands for the start of the text, the lowest for its
+        end, so there is one more than text has characters. choices keeps, per
+        node, what finditer needs to choose there."""
+        kind, inner = node[:2]
+        if kind == "char":
+            return (ends & class_bits(inner, text)) << 1
+        if kind == "row":
+            for n in reversed(inner):
+                ends = self.starts(n, ends, text, choices)
+            return ends
+        if kind == "either":
+            choices[id(node)] = [self.starts(way, ends, text, choices) for way in inner]
+            return functools.reduce(operator.or_, choices[id(node)])
+        if kind == "look":
+            return ends & self.holds(node, text)
+        if node[2] == "?":
+            choices[id(node)] = [self.starts(inner, ends, text, choices)]
+            return ends | choices[id(node)][0]
+        run = self.chars(inner, text)
+        choices[id(node)] = [ends, run << 1]
+        if node[2] == "*+":
+            ends &= ~(run << 1)  # it stops only where its run does
+        ends |= passed(ends, run)
+        return (ends & run) << 1 if node[2] == "+" else ends
+
+    def finditer(self, text):
+        """The matches in text, one after the other, as re.finditer gives them."""
+        choices, written = {}, {}
+
+        def places(node):
+            """The bits of a choice as text, where place i is character i."""
+            if id(node) not in written:
+                written[id(node)] = [f"{bits:0{len(text) + 1}b}" for bits in choices[id(node)]]
+            return written[id(node)]
+
+        def end_of(node, i):
+            """Where the match of node from place i ends."""
+            kind, inner = node[:2]
+            if kind == "char":
+                return i + 1
+            if kind == "row":
+                for n in inner:
+                    i = end_of(n, i)
+                return i
+            if kind == "either":
+                return end_of(next(way for way, at in zip(inner, places(node)) if at[i] == "1"), i)
+            if kind == "look":
+                return i
+            if node[2] == "?":
+                return end_of(inner, i) if places(node)[0][i] == "1" else i
+            ends, run = places(node)
+            return ends.rfind("1", i, run.find("0", i) + 1)
+
+        first = f"{self.starts(self.tree, (2 << len(text)) - 1, text, choices):0{len(text) + 1}b}"
+        i = first.find("1")
+        while i >= 0:
+            end = end_of(self.tree, i)
+            if end <= i:  # before i only by a fault here, and then without an end
+                self.refuse()
+            yield Found(text, i, end)
+            i = first.find("1", end)
+
+    def search(self, text):
+        return next(self.finditer(text), None)
+
+
 def lone_word(text, reading, wordy):
     """Whether a lone letter of a name, folded to text under a reading, is
     found without a period, given that the name writes none
@@ -6934,6 +7133,9 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     the label there is right after the name. An initial that ends in a voiced
     kana ("ガ. Page") takes a space before its period or apostrophe, because the
     fold of the text has one there (both Replikanti/interviewscam#91).
+
+    The result is a pattern of re, or a LinearPattern, which finds the same,
+    for a name that re can search slowly.
 
     The tokens, the initials and the letter counts come from the name as R0
     reads it (in the drawn order for V1 to V3), and only each token's text is
@@ -7016,7 +7218,9 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         whole = name_fold(source, reading, drawn=True)
         if not whole and reading:
             return NEVER  # R0 keeps its old pattern, which fails closed
-        return re.compile(f"{before}{stroke_pattern(whole, reading)}{after}")
+        # re or LinearPattern as at the end, by the one reason that signs can give.
+        search = LinearPattern if reading and APART in whole else re.compile
+        return search(f"{before}{stroke_pattern(whole, reading)}{after}")
     # The stroke readings fold each token as the name writes it, so a
     # capital I keeps its stroke (fix round 2, delta review 2); the
     # case-folded tokens stand in where the name as written tokenises
@@ -7186,6 +7390,16 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         drawn_alone = name_pattern(name, reading, seen, cover, True).pattern
         if drawn_alone != pattern:
             pattern = f"{drawn_alone}|{pattern}"
+    # re tries every way to read a text, so a name goes to LinearPattern where a
+    # text can be read in many (Replikanti/interviewscam#91): where a run of
+    # separators can also stand for a mark of the name's own, where a digit word
+    # looks along a run for one, and where it can stand for a word before the
+    # last one, which then holds nothing but what separates too. re is faster for
+    # every other name.
+    signs = f"il1{STROKES}" if strokes else ""
+    if reading and (any(APART in text for text in texts) or any(f"(?<={APART})" in word for word in words)
+                    or any(all(c in signs or not c.isalnum() for c in text) for text in texts[:-1])):
+        return LinearPattern(pattern)
     return re.compile(pattern)
 
 

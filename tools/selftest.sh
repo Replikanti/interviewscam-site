@@ -5137,6 +5137,7 @@ PY
 confusables_runner() {
   python3 -I -B - "$1" "$2" "$3" <<'PY'
 import contextlib
+import functools
 import gc
 import hashlib
 import importlib.util
@@ -5144,6 +5145,7 @@ import io
 import itertools
 import json
 import os
+import random
 import re
 import signal
 import statistics
@@ -6278,10 +6280,10 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-digit-word-only", got == {"Avery 10": [1, 2, 3, 4, 5, 6], "Avery Exampleton": [],
                                     "Agent 42": [], "Avery 1": [], "Avery10": []},
     f"got (name, readings with the second spelling) {got!r}")
-# The last text is for a word of "1"s that is not the last word: in R3 its
-# letters are also strokes, which stand for a space, so the search grows
-# polynomially there (ADR-0004, Replikanti/interviewscam#91). The length
-# keeps it far under the bound today and fails a search some ten times slower.
+# The text for "Avery 11 Smith" is for a word of "1"s that is not the last word:
+# in R3 its letters are also strokes, which stand for a space, so re tries more
+# ways than the text is long (LinearPattern, Replikanti/interviewscam#91; the
+# long texts of that kind are in name-linear-cost).
 # The digit-words text holds the digits themselves next to a mark drawn
 # apart: each word must have one way to match there, or the time doubles
 # per word.
@@ -7048,6 +7050,142 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 finally:
     signal.alarm(0)
 row("name-own-end-cost", isinstance(got, list) and all(s < 5 for s in got), f"got (seconds) {got!r}")
+# LinearPattern (Replikanti/interviewscam#91) runs the pattern of a name that re
+# can search slowly. name-linear-language: it gives the matches of re on the same
+# pattern. Small patterns, each with one thing the two could do differently
+# (which alternative, how long a run, a lookaround at an edge of the text), on
+# every text of up to 5 characters of 3; names on every text of up to 4 of the 6
+# characters that such a pattern tells apart; and drawn names, by name_pattern
+# or label_covers, on texts made of their own parts. It fails too where few of
+# them match, so it cannot pass on nothing.
+APART_MARK = "\u20d2"  # drawn apart, so an APART past R0
+counts, wrong = [], []
+small_patterns = (
+    "a", "ab|a", "a|ab", "(?:a|ab)b", "(?:ab|a)b?", "(?:|a)b", "(?:a|b )(?:b|a)", "[ab]*b", "[ab]+b", "a+", "a+ab",
+    "[ab]*+ ", "[ab]*+b", "a*+b", "a?ab", "(?:ab)?a", "a(?:b(?: a?)?)?", "a(?: ?b)?(?![ab])", "(?:a(?!b)| )[ab]",
+    "(?<!a)b", "(?<=a)b", "(?<= |a)b", "(?<=ab)a", "(?<=ab|b )a", "(?<!ab)a", "(?<!a|b)[ab]", "(?<=[^b])a",
+    "b(?!a)", "b(?=a)", "b(?=a| )", "b(?=ab)", "(?!ab)[ab]", "(?!(?:a|b)(?!b))[ab]", "(?!)a", "a(?!b)|ab",
+    "(?:(?!a)[ab ])+", r"(?:(?!a)[\w ])*b", "(?:(?<=a)b|(?<!a)a)+", r"\w+", r"\W*a", r"\ [^\W_]*+(?!b)", "a|\\\n")
+try:
+    linear, plain_re = functools.cache(sc.LinearPattern), functools.cache(re.compile)
+
+    def same(pattern, texts):
+        a, b = plain_re(pattern), linear(pattern)
+        for text in texts:
+            want = [(m.start(), m.end(), m.span(), m.group()) for m in a.finditer(text)]
+            have = [(m.start(), m.end(), m.span(), m.group()) for m in b.finditer(text)]
+            one = b.search(text)
+            counts[-1][0] += 1
+            counts[-1][1] += bool(want)
+            if want != have or (one and one.span()) != (want[0][2] if want else None):
+                wrong.append((ascii(pattern[-80:]), ascii(text), want[:2], have[:2]))
+
+    def every(chars, most):
+        return ["".join(t) for n in range(most + 1) for t in itertools.product(chars, repeat=n)]
+    counts.append([0, 0])
+    for pattern in small_patterns:
+        same(pattern, every("ab ", 5))
+    counts.append([0, 0])
+    texts = every((sc.APART, sc.STROKES[0], " ", ".", "l", "a"), 4)
+    for name in ("A", "L", "Al", "A L", "A. L", "Il A", f"A{APART_MARK}l", "A (.)"):
+        for r in (1, 3):
+            same(sc.name_pattern(name, r).pattern, texts)
+    counts.append([0, 0])
+    draw = random.Random(91)
+    parts = ("Avery", "Il", "I.", "J", "J.", "11", "10", "く", "くく", "辻", "O'Neil", "I'I", "'t", "ガ.", "ガ\u309a", "Smith",
+             f"Bo{APART_MARK}do", f"I{APART_MARK}l", f"Neil{HS}'", HS, "一", "ノ")
+    typed = (" ", "  ", ".", "'", "-", "|", "l", "1", "(", ")", APART_MARK, "\u3099", F, "x", "\u0430", "")
+    for i in range(250):
+        name = " ".join(draw.choice(parts) for _ in range(draw.randint(1, 3))) + draw.choice(("", "", " (HR)", ".", f" ({APART_MARK})"))
+        r = i % len(sc.NAME_READINGS)
+        pieces = re.findall(r"\w+|\W", name)
+        texts = [sc.name_fold(draw.choice(("", "x", "Ask ")) + "".join(
+            p if draw.random() < 0.9 else draw.choice(typed) for p in pieces * draw.randint(1, 2))
+            + draw.choice(("", " x", "|", ".")), r) for _ in range(20)]
+        ways = [sc.name_pattern(name, r), *sc.label_covers(name, r)]
+        same(draw.choice(ways).pattern, texts)
+    got = wrong[:5]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-linear-language", got == [] and [n for n, _ in counts] == [364 * len(small_patterns), 1555 * 16, 5000]
+    and all(hit >= least for (_, hit), least in zip(counts, (5000, 500, 1000))), f"[compared, with a match] {counts!r}, wrong {got!r}")
+# name-linear-cost: the texts that re needs minutes or years for, each of
+# about 100,000 characters: the ones of the issue, a name of 40 words of
+# strokes, and three that hold the name, once at the end, 5,555 times, and as
+# one match of 99,012 characters. The slowest took 0.9 s, so 5 s leaves
+# room for a slow runner.
+try:
+    got, bad = [], []
+    signal.signal(signal.SIGALRM, too_slow)
+    for name, text, want in (
+            (f"Bo{APART_MARK}do{APART_MARK}go{APART_MARK}ho{APART_MARK}m",
+             "BoXdoXgoXhoXx ".replace("X", APART_MARK * 80) * 300, 0),
+            ("Il " * 6 + "Smith", ("|" * 80 + " x ") * 1_200, 0),
+            ("Il " * 40 + "Smith", "Il " * 33_000 + "x", 0), ("Avery Il Il Smith", "Avery " + "Il" * 50_000 + " x", 0),
+            ("Avery Li Li Smith", "Avery " + "Il" * 50_000 + " x", 0),
+            ("Avery 11 Smith", "Avery" + f"{F}1" * 50_000 + " x", 0),
+            ("Avery 11 11 11 Smith", "Avery" + f"{F}1" * 50_000 + " x", 0),
+            ("11 " * 9 + "Smith", (f"{F}1" * 60 + " x") * 820, 0), ("I'I Smith", "I'" * 50_000, 0),
+            ("I. Anson", "I." * 50_000, 0), ("くく Smith", "くく " * 33_000, 0),
+            ("(" + f"{APART_MARK}(" * 6, ("(" + APART_MARK * 60) * 1_600 + "x", 228),
+            ("Il Smith", "x " * 49_990 + "Il Smith", 1), ("Il Smith", "Il Smith, Riley x " * 5_555, 5_555),
+            ("Avery Il Smith", "Avery" + "|" * 99_002 + "Smith", 1)):
+        folds = [sc.name_fold(text, r) for r in R]
+        patterns = [[sc.name_pattern(name, r), *sc.label_covers(name, r)] for r in R]
+        start = time.process_time()
+        signal.alarm(60)
+        spans = [[len([m.span() for m in p.finditer(folds[r])]) for p in patterns[r]] for r in R]
+        signal.alarm(0)
+        got.append(round(time.process_time() - start, 3))
+        if got[-1] >= 5 or max(map(max, spans)) != want:
+            bad.append((ascii(name), got[-1], spans))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = repr(exc)
+finally:
+    signal.alarm(0)
+row("name-linear-cost", bad == [], f"wrong (name, seconds, matches) {bad!r}, seconds {got!r}")
+# name-linear-only-where-needed: re is several times faster, so a name leaves it
+# only for one of the reasons in name_pattern: a mark of its own (in a word, and
+# in a name of signs alone), a digit word with two spellings, and a word before
+# the last one of characters that separate too. Two that are equal are one pattern
+# for label_covers, as two of re are.
+twice = []
+try:
+    got = {n: [r for r in R if isinstance(sc.name_pattern(n, r), sc.LinearPattern)] for n in (
+        "Riley Example", "Sean O'Neil", "ガ. Page", "Avery Il", "Page くく", "Agent 42", "(((", f"Bo{APART_MARK}do Page", f"({APART_MARK}(",
+        "Avery 10", "Il Page", "1 Page", "くく Page")}
+    twice = [(n, r) for n in ("Il Page", "Avery 10", "くく Page") for r in R
+             if len({p.pattern for p in sc.label_covers(n, r)}) != len(sc.label_covers(n, r))]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-linear-only-where-needed", got == {
+    "Riley Example": [], "Sean O'Neil": [], "ガ. Page": [], "Avery Il": [], "Page くく": [], "Agent 42": [], "(((": [],
+    f"Bo{APART_MARK}do Page": [3, 6], f"({APART_MARK}(": [1, 2, 3, 4, 5, 6], "Avery 10": [1, 2, 3, 4, 5, 6], "Il Page": [3, 6],
+    "1 Page": [3, 6], "くく Page": [1, 2, 3, 4, 5, 6]} and twice == [],
+    f"got (name, readings with the matcher) {got!r}, the same pattern twice {twice!r}")
+# name-linear-unknown-syntax: what the matcher cannot read stops the check when
+# the pattern is made, before any text is searched. Only a match of no
+# character shows later, on a text that has one.
+refused = []
+for pattern in ("a{2}", "(ab)", "(?:ab)+", "a|b)", "(?:a", "(?:a|b", "^a", "a$", ".", "(?:a|bc)*", "(?:)*", "(?:a(?=b))*", "a??", "a*?",
+                "a++", "a?+", "a**", "*a", "(?P<n>a)", "(?>a)", "(?i)a", "(?#a)b", r"a\b", r"(?:a)\1", r"\x61", "[a", "[]a]",
+                "[^]a]", "a\\", "(?<=ab+)a", "(?<=a(?=b))b"):
+    try:
+        sc.LinearPattern(pattern)
+        refused.append(f"{pattern} is read")
+    except sc.UsageError:
+        pass
+    except Exception as exc:  # noqa: BLE001 - the row reports any crash
+        refused.append(f"{pattern} {exc!r}")
+for pattern in ("a*", "a?", "(?=b)", "(?:)"):
+    try:
+        list(sc.LinearPattern(pattern).finditer("b"))
+        refused.append(f"{pattern} matches nothing")
+    except sc.UsageError:
+        pass
+    except Exception as exc:  # noqa: BLE001 - the row reports any crash
+        refused.append(f"{pattern} {exc!r}")
+row("name-linear-unknown-syntax", refused == [], f"not refused {refused!r}")
 # R18 lets a name that ends in a mark drawn apart stand only where R5 finds it
 # before a next word (r5_past_r0, Replikanti/interviewscam#95). The second
 # reading of that text drops the mark as well, so R18 judges a name as with no
