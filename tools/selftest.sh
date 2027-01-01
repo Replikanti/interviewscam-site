@@ -8313,7 +8313,8 @@ row("verdict-record-lookalike", got == [[1] * 4 + [0]] * 6 + [[1, 1, 0]], f"got 
 # U+0331 is: per mark and phrase inside each word, before and after a space and
 # at both ends the phrase is found, glued between two words it is not. The fold
 # with the unknown sign is still searched: in "x" + U+032E + the phrase the sign
-# is the left edge.
+# is the left edge. The end of one fold and the start of the other are no
+# phrase: "sca" ends the last text and "m company" starts it.
 try:
     bad = [f"U+{cp:04X} {p!r} {i}" for cp in LATE_SOURCES for c in (chr(cp),) for p in PHRASES
            for i, (text, want) in enumerate((
@@ -8321,10 +8322,11 @@ try:
                *(("This " + p[:at] + c + p[at:] + ".", True) for at in range(1, len(p)) if " " not in p[at - 1:at + 1]),
                (p.replace(" ", c), False)))
            if vp(text) != ({p} if want else set())]
-    got = bad, [vp(t) for t in ("x\u032e\u0455cam company", "x\u0455cam company", "veri\u032e\u032e\u0331fied scam", "\u032e")]
+    got = bad, [vp(t) for t in ("x\u032e\u0455cam company", "x\u0455cam company", "veri\u032e\u032e\u0331fied scam", "\u032e",
+                              "m company x\u032e sca")]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
-row("verdict-late-marks", got == ([], [{"scam company"}, set(), {"verified scam"}, set()]), f"got (read wrong, edges) {got!r}"[:900])
+row("verdict-late-marks", got == ([], [{"scam company"}, set(), {"verified scam"}, set(), set()]), f"got (read wrong, edges) {got!r}"[:900])
 # verdict-zero-width-controls: U+007F alone adds no width in Chrome
 # (ADR-0004 Numbers), so it reads as nothing next to a space, inside a word
 # and before the phrase; a control that draws a sign stays a character.
