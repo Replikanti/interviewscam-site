@@ -173,7 +173,7 @@ a fail fixture under `tests/fixtures/records/` or, when it needs its own policy 
 
 ## Characters, labels and markup (R16 to R20)
 
-### R16, bidi controls and U+007F
+### R16, bidi controls, U+007F and the controls a browser draws
 
 R16, bidi controls (Replikanti/interviewscam#28, [ADR-0004](../adr/0004-record-model.md) amendment
 after its record rules; `bidi_problems`, on every record and every `_index.md`): no front-matter
@@ -188,7 +188,17 @@ refused instead; drop it, and where the trick matters describe it in `evidence`.
 R16 refuses a code point of `ZERO_WIDTH_CONTROLS` (U+007F) in the same places and forms, with a
 finding of its own (Replikanti/interviewscam#93; `zero_width_names`): a browser draws nothing for it,
 so a name or a phrase that a reader sees whole is split for every check. `html.unescape` drops
-`&#127;` while Hugo prints the character, so `bidi_forms` decodes that reference itself.
+`&#127;` while Hugo prints the character, so `reference_forms` decodes that reference itself.
+
+R16 refuses a code point of `DRAWN_CONTROLS` with a third finding (Replikanti/interviewscam#108;
+`drawn_control_names`): 54 controls and 66 noncharacters that a browser draws as a sign and rule X9
+drops from the visual order, so a name next to one passes as part of a longer word. Same places, a
+body line as written and entity-decoded, a front-matter string only as written: the templates escape
+it, so a page shows a reference there as its digits, and an ordinary URL can hold one (`?t=12&#14`).
+A template that renders a front-matter string as Markdown or as unescaped HTML must give it the
+decoded reading in `bidi_problems`. Neither place is percent-decoded: a page shows `%00` as text, and
+the URL of an attacker can hold one. Tab, line feed and the other eight C0 and C1 controls that X9
+keeps pass.
 
 `records-bidi/<row>` (`tests/fixtures/records/bidi-cases.tsv` through `search_cases_runner` with the
 `records` command on `records/pass-fixture-site`: one row per member of both sets, which covers the
@@ -196,8 +206,12 @@ four ranges of the property, a string's first and last character, an artifact va
 raw and percent-encoded, a body entity and `&rlm;`, a body line's first character, an `_index.md`
 description, and PASS rows for the neighbours U+200D, U+202F and U+206A; the `zero-width-*` rows
 hold U+007F in a persona name, an alias, a phrase and each form, with PASS rows for the neighbours
-U+007E and U+0080, `&amp;#127;`, `&#x7F0;` and a fourth percent-encoding), `records-bidi/coverage`
-and `records-bidi/coverage-fails-on-missing-row`, as for render rule 19.
+U+007E, `&amp;#127;`, `&#x7F0;` and a fourth percent-encoding; the `drawn-control-*` rows hold one
+character per class of `DRAWN_CONTROLS`, each place and the references, with PASS rows for U+0085,
+for `%C2%80` and `%00`, and for a reference in a source URL and in an artifact),
+`records-bidi/coverage` and
+`records-bidi/coverage-fails-on-missing-row`, as for render rule 19. Every member of
+`DRAWN_CONTROLS` runs in `confusables/drawn-control-*`.
 
 ### R17, labelled artifacts
 
