@@ -316,7 +316,8 @@ code point and name; a code point of `ZERO_WIDTH_CONTROLS` (U+007F) is refused i
 a finding of its own (Replikanti/interviewscam#93), because a browser draws nothing for it, so a name
 that a reader sees whole is split for every check; so is a code point of `DRAWN_CONTROLS` (54
 controls and 66 noncharacters, Replikanti/interviewscam#108) in the path, the raw and entity-decoded
-text and the JSON strings (`written_texts`, not percent-decoded: a page shows `%00` as text),
+text and the JSON strings (`written_texts`, not percent-decoded: a page shows `%00` as text; in an
+SVG or XML file `&#138;` is read as XML reads it, U+008A, and not through windows-1252 as in HTML),
 because a browser draws a sign for it that V1 to V3 drop, so a name next to it reads as part of a
 longer word;
 

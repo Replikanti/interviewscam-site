@@ -239,10 +239,12 @@ ZERO_WIDTH_CONTROLS = (0x7F,)
 # read: as a separator it would end the verdict phrases that are found with one
 # inside a word today, and no text needs one. A percent-encoded one is not
 # refused, because a page shows its percent signs and digits, and the URL of an
-# attacker can hold one (%00). The other ten C0 and C1 controls (U+0009 to
-# U+000D, U+001C to U+001F, U+0085) are of class B, S or WS, which X9 keeps.
-# A literal, held to the table by confusables/drawn-control-set. Not derived
-# from DROPPED_CHARREFS, which overlaps but is what html.unescape drops.
+# attacker can hold one (%00); nor is a numeric reference in a front-matter
+# string, which a page shows as its digits too (bidi_problems). The other ten
+# C0 and C1 controls (U+0009 to U+000D, U+001C to U+001F, U+0085) are of class
+# B, S or WS, which X9 keeps. A literal, held to the table by
+# confusables/drawn-control-set. Not derived from DROPPED_CHARREFS, which
+# overlaps but is what html.unescape drops.
 DRAWN_CONTROLS = frozenset(
     [*range(0x00, 0x09), *range(0x0E, 0x1C), *range(0x80, 0x85), *range(0x86, 0xA0),
      *range(0xFDD0, 0xFDF0)]
@@ -1229,30 +1231,38 @@ def bidi_problems(record):
     (ZERO_WIDTH_CONTROLS, Replikanti/interviewscam#93) and no control or
     noncharacter that a browser draws and the visual order drops
     (DRAWN_CONTROLS, Replikanti/interviewscam#108) in any front-matter
-    string, artifacts and source URLs included, or in the body, as written or
-    entity-decoded, the first two kinds also percent-decoded. One finding per
-    text and kind, because the reasons differ."""
+    string, artifacts and source URLs included, or in the body. The first two
+    kinds are read as written, entity-decoded and percent-decoded in both
+    places. The third is read entity-decoded in the body only, which Hugo
+    renders as Markdown: the templates escape every front-matter string, so a
+    page shows a reference there as its digits, and an ordinary URL can hold
+    one (?t=12&#14). One finding per text and kind, because the reasons
+    differ. kinds: name, names in a text, its forms in front matter and in
+    the body, reason."""
+    def as_written(text):
+        return (text,)
+
     kinds = (
-        ("bidi control", bidi_names, bidi_forms,
+        ("bidi control", bidi_names, bidi_forms, bidi_forms,
          "; record text carries no bidi controls, because a browser draws the text "
          "around one in another order than it is stored: drop it, and where the "
          "trick matters (a reversed file name) describe it in evidence (R16)"),
-        ("zero-width control", zero_width_names, bidi_forms,
+        ("zero-width control", zero_width_names, bidi_forms, bidi_forms,
          "; record text carries no zero-width controls, because a browser draws nothing "
          "for one, so a reader sees a name or a phrase whole that the checks read as "
          "split: drop it, and where the trick matters describe it in evidence (R16)"),
-        ("control or noncharacter", drawn_control_names, reference_forms,
+        ("control or noncharacter", drawn_control_names, as_written, reference_forms,
          "; record text carries none, because a browser draws a sign for one that the "
          "checks leave out when they read the drawn order, so a name next to it can pass "
          "as part of a longer word: drop it, and where the trick matters describe it in "
          "evidence (R16)"))
     problems = []
-    texts = list(iter_strings(record.data, ""))
-    texts += [(f"body line {record.body_line + offset}", line)
+    texts = [(place, text, False) for place, text in iter_strings(record.data, "")]
+    texts += [(f"body line {record.body_line + offset}", line, True)
               for offset, line in enumerate(record.body.split("\n"))]
-    for place, text in texts:
-        for kind, names_of, forms_of, why in kinds:
-            names = names_of("".join(forms_of(text)))
+    for place, text, in_body in texts:
+        for kind, names_of, front_forms, body_forms, why in kinds:
+            names = names_of("".join((body_forms if in_body else front_forms)(text)))
             if names:
                 problems.append(f"{place}: holds the {kind} {', '.join(names)}{why}")
     return problems
@@ -9101,11 +9111,15 @@ def written_texts(rel, data, page):
     """The texts of one built file in which rule 19 looks for DRAWN_CONTROLS
     (Replikanti/interviewscam#108): its path, its raw text, which holds the
     comments and attribute values, that text with its character references
-    decoded, and every string of its JSON-LD or JSON. Not percent-decoded, as
-    file_texts is: a page shows %C2%80 as these six characters, and the URL
-    of an attacker can hold %00."""
+    decoded, and every string of its JSON-LD or JSON. The references are
+    decoded as the file's format reads them: &#128; is the euro sign in HTML
+    and U+0080 in XML (XML_SUFFIXES, SVG among them), which has no
+    windows-1252 table, so an XML file takes the decoded reference_forms. Not
+    percent-decoded, as file_texts is: a page shows %C2%80 as these six
+    characters, and the URL of an attacker can hold %00."""
     text = data.decode("utf-8", "replace")
-    texts = [rel, text, html.unescape(text)]
+    is_xml = Path(rel).suffix.lower() in XML_SUFFIXES
+    texts = [rel, text, reference_forms(text)[1] if is_xml else html.unescape(text)]
     if page is not None:
         for _, value, _ in jsonld_values(page):
             texts += json_strings(value)

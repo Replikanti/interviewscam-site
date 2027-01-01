@@ -64,7 +64,9 @@ pass-source-url-percent-fourth-level	content/reports/example-front-company.md	ht
 # references R16 decodes itself, and all three kinds in one line. Every member
 # runs in confusables/drawn-control-refused. Raw characters as \u{XXXX}, in
 # front matter as TOML's own escape \uXXXX. A percent-encoded one passes: a
-# page shows its percent signs, and an attacker's URL can hold %00.
+# page shows its percent signs, and an attacker's URL can hold %00. So does a
+# reference in a front-matter string, which the templates escape: an ordinary
+# URL can hold one (?t=12&#14).
 drawn-control-0001	content/reports/example-front-company.md	The take-home task in	Riley Placeh\u{05D5}\u{05E1}der\u{0001}Consulting. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+0001
 drawn-control-0080	content/reports/example-front-company.md	The take-home task in	Riley Placeh\u{05D5}\u{05E1}der\u{0080}Consulting. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+0080
 drawn-control-FDD0	content/reports/example-front-company.md	The take-home task in	Riley Placeh\u{05D5}\u{05E1}der\u{FDD0}Consulting. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+FDD0
@@ -81,4 +83,6 @@ drawn-control-reference-hex	content/reports/example-front-company.md	The take-ho
 drawn-control-reference-nonchar	content/reports/example-front-company.md	The take-home task in	x&#xFDD0;y The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+FDD0
 drawn-control-all-kinds	content/reports/example-front-company.md	The take-home task in	a\u{007F}b\u{0080}c\u{202E}d The take-home task in	COUNT=3 body line 64: holds the control or noncharacter U+0080
 pass-drawn-control-percent	content/reports/example-front-company.md	https://vendor.example/research/fake-meeting-apps	https://vendor.example/research/fake%C2%80-meeting%00-apps	PASS
+pass-drawn-control-source-url-reference	content/reports/example-front-company.md	https://vendor.example/research/fake-meeting-apps	https://vendor.example/showthread.php?t=12&#14	PASS
+pass-drawn-control-artifact-reference	content/reports/example-front-company.md	"FrontCoMeet[.]dmg"	"java&#1;script[.]dmg"	PASS
 pass-neighbour-0085	content/reports/example-front-company.md	The take-home task in	x\u{0085}y The take-home task in	PASS

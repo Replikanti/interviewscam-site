@@ -68,8 +68,9 @@ pass-neighbour-007E	public/reports/example-abused-company/index.html	<h2 id=evid
 # reading finds there, a hidden name, a JSON-LD and a feed string (JSON's own
 # escape), the references and all three kinds at once. Every member runs in
 # confusables/drawn-control-refused. A browser keeps &#x81; and draws &#128;
-# as the euro sign; &#1; is the markup: reading's finding. A page shows
-# percent signs as they are, so a percent-encoded control passes.
+# as the euro sign; &#1; is the markup: reading's finding. XML has no such
+# table, so &#138; in an SVG or XML file is U+008A. A page shows percent signs
+# as they are, so a percent-encoded control passes.
 drawn-control-0001	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>Riley Placeh\u{05D5}\u{05E1}der\u{0001}Consulting 	COUNT=1 rule 19: holds the control or noncharacter U+0001
 drawn-control-0080	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>Riley Placeh\u{05D5}\u{05E1}der\u{0080}Consulting 	COUNT=1 rule 19: holds the control or noncharacter U+0080
 drawn-control-FDD0	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>Riley Placeh\u{05D5}\u{05E1}der\u{FDD0}Consulting 	COUNT=1 rule 19: holds the control or noncharacter U+FDD0
@@ -79,6 +80,8 @@ drawn-control-jsonld	public/reports/example-abused-company/index.html	"datePubli
 drawn-control-feed	public/feed.json	"statement":"Linked to	"statement":"\u0080Linked to	rule 19: holds the control or noncharacter U+0080
 drawn-control-reference-0081	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x&#x81;y 	COUNT=1 rule 19: holds the control or noncharacter U+0081
 drawn-control-reference-0001	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x&#1;y 	COUNT=1 markup: a numeric character reference to U+0001
+drawn-control-svg-reference	public/favicon.svg	<circle	<text>Morgan&#138;Placeholder</text><circle	COUNT=1 rule 19: holds the control or noncharacter U+008A
+drawn-control-xml-reference	public/sitemap.xml	</urlset>	<url><loc>https://interviewscam.com/x&#x8A;y/</loc></url></urlset>	rule 19: holds the control or noncharacter U+008A
 drawn-control-all-kinds	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>a\u{007F}b\u{0080}c\u{202E}d 	COUNT=3 rule 19: holds the control or noncharacter U+0080
 pass-drawn-control-reference-0080	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x&#128;y 	PASS
 pass-drawn-control-percent	public/reports/example-abused-company/index.html	<h2 id=evidence>Evidence reviewed</h2><p>	<h2 id=evidence>Evidence reviewed</h2><p>x%C2%80y%00z 	PASS

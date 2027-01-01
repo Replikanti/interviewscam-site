@@ -5159,6 +5159,7 @@ import traceback
 import types
 import unicodedata
 import urllib.parse
+import xml.etree.ElementTree
 from pathlib import Path
 
 # From another working directory: the data path comes from sitecheck.py's
@@ -8193,17 +8194,19 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("drawn-control-set", got == (True, 120, [54, 66], []), f"got (the derived set, size, [Cc, Cn], shared) {got!r}")
 # drawn-control-refused: per member one R16 finding for a text that is the
-# character, starts or ends with it or holds it twice in a row, raw and as
-# both numeric references (&#0; is U+FFFD to HTML and to Hugo), and one rule
-# 19 finding for a page, an attribute, a JSON-LD string, a JSON string and a
-# path. Several members in one text: one finding, in code point order.
+# character, starts or ends with it or holds it twice in a row, in front
+# matter and in the body, one for both numeric references in the body alone
+# (&#0; is U+FFFD to HTML and to Hugo), and one rule 19 finding for a page, an
+# attribute, a JSON-LD string, a JSON string and a path. Several members in
+# one text: one finding, in code point order.
 try:
     bad = []
     for cp in BN_LEFT:
         c, want = chr(cp), DRAWN_KIND + f"U+{cp:04X}"
-        texts = [c, c + "x", "x" + c, "x" + c + c + "y"] + ([f"x&#{cp};y", f"x&#x{cp:X};y", f"&#X{cp:04x}"] if cp else [])
-        bad += [(f"U+{cp:04X}", ascii(t), g) for t in texts for g in (r16(t),)
-                if g != [[f"params.summary: {want}"], [f"body line 8: {want}"]]]
+        front, line = [f"params.summary: {want}"], [f"body line 8: {want}"]
+        texts = [(t, front) for t in (c, c + "x", "x" + c, "x" + c + c + "y")]
+        texts += [(t, []) for t in (f"x&#{cp};y", f"x&#x{cp:X};y", f"&#X{cp:04x}") if cp]
+        bad += [(f"U+{cp:04X}", ascii(t), g) for t, in_front in texts for g in (r16(t),) if g != [in_front, line]]
         for place, g in (("page", drawn_page(f"<p>x{c}y</p>")), ("attribute", drawn_page(f'<p title="{c}">x</p>')),
                          ("json-ld", drawn_jsonld(f"x{c}y")), ("json", rule19("public/x.json", json.dumps({"a": ["x" + c]}))),
                          ("json key", rule19("public/x.json", json.dumps({c: 1}))), ("path", rule19(f"public/x{c}.json", "{}"))):
@@ -8246,6 +8249,36 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("drawn-control-percent", got == ([], [2, 2], [[f"rule 19: {ZW}"], ["rule 19: holds the bidi control U+202E RIGHT-TO-LEFT OVERRIDE"]]),
     f"got (refused, R16 findings of the other kinds, rule 19 of the other kinds) {got!r}")
+# drawn-control-front-matter-reference: the templates escape a front-matter
+# string, so a page shows a reference there as its digits, and R16 reads this
+# kind as written there; the body is Markdown, where Hugo decodes it. The two
+# other kinds are decoded in both places, as before.
+try:
+    got = ([[len(found) for found in r16(t)] for t in (
+        "https://vendor.example/showthread.php?t=12&#14", "https://vendor.example/?t=12&#20;", "java&#1;script", "x&#xFDD0;y")],
+        [[len(found) for found in r16(t)] for t in ("x&#127;y", "x&#x202E;y", "x&rlm;y")])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("drawn-control-front-matter-reference", got == ([[0, 1]] * 4, [[1, 1]] * 3),
+    f"got (this kind, the other kinds: findings in [front matter, body]) {got!r}")
+# drawn-control-xml-reference: XML reads &#138; as U+008A, as Python's XML
+# parser shows, and HTML as a letter through windows-1252. So rule 19 refuses
+# every member as a reference in an SVG file, and one in a file of each XML
+# suffix, also in capitals; in HTML the 27 of windows-1252 pass.
+try:
+    def svg(text, suffix=".svg"):
+        return rule19(f"public/x{suffix}", f'<svg xmlns="http://www.w3.org/2000/svg"><text>{text}</text></svg>')
+    got = (xml.etree.ElementTree.fromstring("<a>&#138;</a>").text,
+           [f"U+{cp:04X}" for cp in BN_LEFT if cp for ref in (f"&#{cp};", f"&#x{cp:X};")
+            if svg(f"Morgan{ref}Placeholder") != [f"rule 19: {DRAWN_KIND}U+{cp:04X}"]],
+           [s for s in (".svg", ".xml", ".xsl", ".xslt", ".rss", ".atom", ".SVG")
+            if svg("x&#138;y", s) != [f"rule 19: {DRAWN_KIND}U+008A"]],
+           [t for t in ("x&#0;y", "x&amp;#138;y", "x&#133;y", "x%C2%8Ay") if svg(t)],
+           [cp for cp in range(0x80, 0xA0) if drawn_page(f"<p>x&#{cp};y</p>")])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("drawn-control-xml-reference", got == ("\x8a", [], [], [], [0x81, 0x8D, 0x8F, 0x90, 0x9D]),
+    f"got (XML's reading, members missed, suffixes missed, wrongly refused, refused in HTML) {got!r}")
 # verdict-lookalike-linear: no two quantified atoms side by side in a
 # look-alike pattern, read from the pattern's text, so no run can be split
 # in two ways and the cost stays linear.
