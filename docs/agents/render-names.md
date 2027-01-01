@@ -162,6 +162,10 @@ Hangul tone mark before a vowel jamo is dropped, both as before (`script_marks`)
 `name-hangul-tone-mark`; a mark joins or leaves the set only by a
 screenshot (ADR-0004 part 5, "script-own marks drawn apart");
 
+from Replikanti/interviewscam#107 so does a sign that the name's last letter does not take
+(`LETTER_SIGNS_APART`, `loose_sign`: 915 pairs that the shaper draws on a dotted circle, `अ` + U+093E),
+`confusables/name-letter-signs-*`, `name-letter-sign-*`; a pair joins by the shaper, not by a font;
+
 past R0 such a mark reads as the separator `APART`, `apart_marks`, which `stroke_pattern` lets stand
 inside a token and `label_pattern` before the label, so a member that NFKC composes into the last
 letter no longer hides the name, `confusables/name-apart-mark-separates`,

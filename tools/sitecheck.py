@@ -4941,6 +4941,103 @@ SCRIPT_MARKS_APART = frozenset(cp for lo, hi in (
     (0x1E01B, 0x1E021), (0x1E023, 0x1E024), (0x1E026, 0x1E02A), (0x1E08F, 0x1E08F),
     (0x1E5EE, 0x1E5EF)
 ) for cp in range(lo, hi + 1))
+# The letters that do not take every sign of their own script, and the signs
+# that the text shaper itself draws on a dotted circle behind them
+# (Replikanti/interviewscam#107 D2): letters, then signs, as ranges; 915 pairs
+# of 88 letters. 44 of them are vowel letters that another vowel sign would turn
+# into the picture of a third letter (U+0905 with U+093E looks like U+0906); the
+# others are an avagraha, an Om, a repetition sign, a repha and the like.
+# The source is pairs.py in a comment on the pull request of
+# Replikanti/interviewscam#107: each letter with each sign of its script, shaped
+# by HarfBuzz with and without its flag against inserted circles, so a circle
+# that only a font draws is not here. Chrome draws every one on Fedora 44 and on
+# Windows Server 2025, and on macOS 15 every one whose letter that system has
+# (ADR-0004 Numbers, LETTER_SIGNS_APART). A literal, because it is the table of a
+# shaper, not a property of Unicode; confusables/name-letter-signs-apart-set
+# holds a second copy.
+LETTER_SIGNS_APART = {chr(letter): frozenset(cp for lo, hi in signs for cp in range(lo, hi + 1))
+                      for letters, signs in (
+    (((0x0905, 0x0905),), ((0x093E, 0x093E), (0x0945, 0x0946), (0x0949, 0x094C))),
+    (((0x0906, 0x0906),), ((0x0945, 0x0948),)),
+    (((0x0909, 0x0909),), ((0x0941, 0x0941),)),
+    (((0x090F, 0x090F),), ((0x0945, 0x0947),)),
+    (((0x093D, 0x093D), (0xA8F2, 0xA8F7)), ((0x093E, 0x094D), (0x0962, 0x0963))),
+    (((0x0950, 0x0950), (0x0971, 0x0971), (0xA8FB, 0xA8FB), (0xA8FD, 0xA8FD)),
+     ((0x0901, 0x0903), (0x093C, 0x093C), (0x093E, 0x094D), (0x0951, 0x0952), (0x0962, 0x0963))),
+    (((0x0985, 0x0985),), ((0x09BE, 0x09BE),)),
+    (((0x098B, 0x098B),), ((0x09C3, 0x09C3),)),
+    (((0x098C, 0x098C),), ((0x09E2, 0x09E2),)),
+    (((0x09BD, 0x09BD),),
+     ((0x09BE, 0x09C4), (0x09C7, 0x09C8), (0x09CB, 0x09CD), (0x09D7, 0x09D7), (0x09E2, 0x09E3))),
+    (((0x0A05, 0x0A05),), ((0x0A3E, 0x0A3E), (0x0A48, 0x0A48), (0x0A4C, 0x0A4C))),
+    (((0x0A72, 0x0A72),), ((0x0A3F, 0x0A40), (0x0A47, 0x0A47))),
+    (((0x0A73, 0x0A73),), ((0x0A41, 0x0A42), (0x0A4B, 0x0A4B))),
+    (((0x0A74, 0x0A74),),
+     ((0x0A01, 0x0A03), (0x0A3C, 0x0A3C), (0x0A3E, 0x0A42), (0x0A47, 0x0A48), (0x0A4B, 0x0A4D),
+      (0x0A51, 0x0A51), (0x0A70, 0x0A71), (0x0A75, 0x0A75))),
+    (((0x0A85, 0x0A85),), ((0x0ABE, 0x0ABE), (0x0AC5, 0x0AC5), (0x0AC7, 0x0AC9), (0x0ACB, 0x0ACC))),
+    (((0x0ABD, 0x0ABD),), ((0x0ABE, 0x0AC5), (0x0AC7, 0x0AC9), (0x0ACB, 0x0ACD), (0x0AE2, 0x0AE3))),
+    (((0x0AD0, 0x0AD0),),
+     ((0x0A81, 0x0A83), (0x0ABC, 0x0ABC), (0x0ABE, 0x0AC5), (0x0AC7, 0x0AC9), (0x0ACB, 0x0ACD),
+      (0x0AE2, 0x0AE3))),
+    (((0x0B05, 0x0B05),), ((0x0B3E, 0x0B3E),)),
+    (((0x0B0F, 0x0B0F), (0x0B13, 0x0B13)), ((0x0B57, 0x0B57),)),
+    (((0x0B3D, 0x0B3D),),
+     ((0x0B3E, 0x0B44), (0x0B47, 0x0B48), (0x0B4B, 0x0B4D), (0x0B56, 0x0B57), (0x0B62, 0x0B63))),
+    (((0x0B83, 0x0B83), (0x0BD0, 0x0BD0)),
+     ((0x0BBE, 0x0BC2), (0x0BC6, 0x0BC8), (0x0BCA, 0x0BCD), (0x0BD7, 0x0BD7))),
+    (((0x0B85, 0x0B85),), ((0x0BC2, 0x0BC2),)),
+    (((0x0C12, 0x0C12),), ((0x0C4C, 0x0C4C), (0x0C55, 0x0C55))),
+    (((0x0C3D, 0x0C3D),),
+     ((0x0C3E, 0x0C44), (0x0C46, 0x0C48), (0x0C4A, 0x0C4D), (0x0C55, 0x0C56), (0x0C62, 0x0C63))),
+    (((0x0C89, 0x0C89), (0x0C8B, 0x0C8B)), ((0x0CBE, 0x0CBE),)),
+    (((0x0C92, 0x0C92),), ((0x0CCC, 0x0CCC),)),
+    (((0x0CBD, 0x0CBD),),
+     ((0x0CBE, 0x0CC4), (0x0CC6, 0x0CC8), (0x0CCA, 0x0CCD), (0x0CD5, 0x0CD6), (0x0CE2, 0x0CE3))),
+    (((0x0CF1, 0x0CF2),),
+     ((0x0C81, 0x0C83), (0x0CBC, 0x0CBC), (0x0CBE, 0x0CC4), (0x0CC6, 0x0CC8), (0x0CCA, 0x0CCD),
+      (0x0CD5, 0x0CD6), (0x0CE2, 0x0CE3))),
+    (((0x0D07, 0x0D07), (0x0D09, 0x0D09)), ((0x0D57, 0x0D57),)),
+    (((0x0D0E, 0x0D0E),), ((0x0D46, 0x0D46),)),
+    (((0x0D12, 0x0D12),), ((0x0D3E, 0x0D3E), (0x0D57, 0x0D57))),
+    (((0x0D3D, 0x0D3D),),
+     ((0x0D3E, 0x0D44), (0x0D46, 0x0D48), (0x0D4A, 0x0D4D), (0x0D57, 0x0D57), (0x0D62, 0x0D63))),
+    (((0x0D4E, 0x0D4E),),
+     ((0x0D02, 0x0D03), (0x0D3E, 0x0D44), (0x0D46, 0x0D48), (0x0D4A, 0x0D4D), (0x0D57, 0x0D57),
+      (0x0D62, 0x0D63))),
+    (((0x0D85, 0x0D85),), ((0x0DCF, 0x0DD1),)),
+    (((0x0D8B, 0x0D8B), (0x0D8F, 0x0D8F), (0x0D94, 0x0D94)), ((0x0DDF, 0x0DDF),)),
+    (((0x0D8D, 0x0D8D),), ((0x0DD8, 0x0DD8),)),
+    (((0x0D91, 0x0D91),), ((0x0DCA, 0x0DCA), (0x0DD9, 0x0DDA), (0x0DDC, 0x0DDE))),
+    (((0x17D7, 0x17D7), (0x17DC, 0x17DC)), ((0x17B6, 0x17D2), (0x17DD, 0x17DD))),
+    (((0xA9E6, 0xA9E6), (0xAA70, 0xAA70)),
+     ((0x102B, 0x103E), (0x1056, 0x1059), (0x105E, 0x1060), (0x1062, 0x1064), (0x1067, 0x106D),
+      (0x1071, 0x1074), (0x1082, 0x108D), (0x108F, 0x108F), (0x109A, 0x109D), (0xA9E5, 0xA9E5),
+      (0xAA7B, 0xAA7D))),
+    (((0x11003, 0x11004),), ((0x11000, 0x11002), (0x11038, 0x11046), (0x11070, 0x11070), (0x11073, 0x11074))),
+    (((0x11005, 0x11005),), ((0x11038, 0x11038),)),
+    (((0x1100B, 0x1100B),), ((0x1103E, 0x1103E),)),
+    (((0x1100F, 0x1100F),), ((0x11042, 0x11042),)),
+    (((0x111C2, 0x111C3),), ((0x11180, 0x11182), (0x111B3, 0x111C0), (0x111C9, 0x111CC))),
+    (((0x11200, 0x11200),), ((0x1122C, 0x1122C), (0x11231, 0x11231), (0x11233, 0x11233))),
+    (((0x11206, 0x11206),), ((0x1122C, 0x1122C),)),
+    (((0x11240, 0x11240),), ((0x1122E, 0x1122E),)),
+    (((0x112B0, 0x112B0),), ((0x112E0, 0x112E0), (0x112E5, 0x112E8))),
+    (((0x11460, 0x11461),), ((0x11435, 0x11446), (0x1145E, 0x1145E))),
+    (((0x11481, 0x11481),), ((0x114B0, 0x114B0),)),
+    (((0x1148B, 0x1148B), (0x1148D, 0x1148D)), ((0x114BA, 0x114BA),)),
+    (((0x114AA, 0x114AA),), ((0x114B5, 0x114B6),)),
+    (((0x11600, 0x11601),), ((0x11639, 0x1163A),)),
+    (((0x11680, 0x11680),), ((0x116AD, 0x116AD), (0x116B4, 0x116B5))),
+    (((0x11686, 0x11686),), ((0x116B2, 0x116B2),)),
+    (((0x1193F, 0x1193F),),
+     ((0x11930, 0x11935), (0x11937, 0x11938), (0x1193D, 0x1193E), (0x11940, 0x11940), (0x11942, 0x11943))),
+    (((0x11A3A, 0x11A3A),), ((0x11A01, 0x11A0A), (0x11A33, 0x11A39), (0x11A3B, 0x11A3E), (0x11A47, 0x11A47))),
+    (((0x11A84, 0x11A89),), ((0x11A99, 0x11A99),)),
+    (((0x11D46, 0x11D46),),
+     ((0x11D31, 0x11D36), (0x11D3A, 0x11D3A), (0x11D3C, 0x11D3D), (0x11D3F, 0x11D45), (0x11D47, 0x11D47))),
+    (((0x11F02, 0x11F02),), ((0x11F00, 0x11F01), (0x11F03, 0x11F03), (0x11F34, 0x11F3A), (0x11F3E, 0x11F42))),
+) for first, last in letters for letter in range(first, last + 1)}
 
 
 @functools.cache
@@ -5046,7 +5143,10 @@ def end_marks(script):
     draws apart from the name, so the name ends before it, as on the base
     of Replikanti/interviewscam#49 (fix round 1, review finding 1), and so
     does an Inherited mark outside INHERITED_NAME_MARKS, which some fonts
-    draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2)."""
+    draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2). A mark of
+    this class that one letter does not take (LETTER_SIGNS_APART) is left out by
+    the callers, name_pattern and apart_marks, because only they know the letter
+    (Replikanti/interviewscam#107)."""
     return mark_class(sorted(script_marks(script) - SCRIPT_MARKS_APART))
 
 
@@ -5129,6 +5229,20 @@ def apart_runs():
     return re.compile(f"([^{marks[1:]})({marks}+)")
 
 
+def loose_sign(base, run):
+    """The index in run, the marks and invisibles after base, of a sign that
+    base does not take (LETTER_SIGNS_APART), or -1. Only the first character
+    that is no invisible counts: behind another sign the shaper has a circle for
+    other reasons, whatever the letter (Replikanti/interviewscam#107 D5, D6). A
+    sign that the confusables table reads as a name character stays with the
+    table (marks_as_name_text), as in apart_marks."""
+    first = next((i for i, c in enumerate(run) if ord(c) not in INVISIBLE), -1)
+    if (first < 0 or ord(run[first]) not in LETTER_SIGNS_APART.get(base, ())
+            or ord(run[first]) in marks_as_name_text()):
+        return -1
+    return first
+
+
 def apart_marks(text):
     """text with every combining mark that the end run would not take after
     its base (end_marks of the base's script_word) read as APART, a
@@ -5156,7 +5270,9 @@ def apart_marks(text):
     fold to drop, because a separator there would keep the jamo from
     composing (Replikanti/interviewscam#65). In the readings a Hangul
     filler is APART already (_skeleton), so it is the base of the marks after
-    it (Replikanti/interviewscam#68 fix round 1)."""
+    it (Replikanti/interviewscam#68 fix round 1). A sign of the script that this
+    one letter does not take (loose_sign) reads as APART too: behind it the
+    reader sees a dotted circle (Replikanti/interviewscam#107)."""
     keep = marks_as_name_text()
 
     def move(m):
@@ -5174,7 +5290,11 @@ def apart_marks(text):
             if takes(c) or ord(c) in keep or (vowel and ord(c) in script_marks(script)):
                 return c
             return APART
-        return base + "".join(map(read, m.group(2)))
+        run = [read(c) for c in m.group(2)]
+        loose = loose_sign(base, m.group(2))
+        if loose >= 0:
+            run[loose] = APART
+        return base + "".join(run)
     return apart_runs().sub(move, text)
 
 
@@ -5184,10 +5304,17 @@ def drop_own_apart_marks(name):
     one of apart_marks). A mark of another script stays, for apart_marks: it
     was a separator before Replikanti/interviewscam#65 too, and a lone letter
     without it reads as an initial, which needs its period
-    (Replikanti/interviewscam#65 D4)."""
+    (Replikanti/interviewscam#65 D4). A sign that its letter does not take
+    (loose_sign) drops too: as APART it would split "आशा" mistyped with अ +
+    U+093E, which every platform draws as अ and a loose sign, and the name
+    would no longer find "आशा" (Replikanti/interviewscam#107 D4)."""
     def move(m):
         own = SCRIPT_MARKS_APART & script_marks(script_word(m.group(1)))
-        return m.group(1) + "".join(c for c in m.group(2) if ord(c) not in own)
+        run = m.group(2)
+        loose = loose_sign(m.group(1), run)
+        if loose >= 0:
+            run = run[:loose] + run[loose + 1:]
+        return m.group(1) + "".join(c for c in run if ord(c) not in own)
     return apart_runs().sub(move, name)
 
 
@@ -6766,12 +6893,13 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
     reading would only match a text that has one too. Past R0 such a name also
     drops its own marks of SCRIPT_MARKS_APART (drop_own_apart_marks): a text
     may have the mark (GAP takes it) or leave it out, and a name that kept it as
-    APART would be missed in the second (Replikanti/interviewscam#65 D4). Past R0
-    a text that is no name and has a shorthand format control gives the fold of
-    each of its box_forms, the earlier reading first, SECOND_READING between;
-    with drawn the caller does that, because it draws each form itself. Past R0
-    each fold with one of late_marks is read both ways (late_forms), a name
-    without them."""
+    APART would be missed in the second (Replikanti/interviewscam#65 D4). A sign
+    that its letter does not take drops with them (loose_sign,
+    Replikanti/interviewscam#107 D4). Past R0 a text that is no name and has a
+    shorthand format control gives the fold of each of its box_forms, the
+    earlier reading first, SECOND_READING between; with drawn the caller does
+    that, because it draws each form itself. Past R0 each fold with one of
+    late_marks is read both ways (late_forms), a name without them."""
     if reading == 0:
         return defer_apart_marks(fold_words(text))
     unseen = ""
@@ -7647,8 +7775,15 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     # round 1, review finding 1, and Replikanti/interviewscam#56). A mark
     # NFKC sorted in among the name's own final marks stands after them
     # again in both folds (defer_apart_marks), so the run ends before it.
+    # In R0 the run is empty before a sign that the name's last character does
+    # not take (LETTER_SIGNS_APART): an empty run, not a failed match, so the
+    # bound after it still decides. Past R0 apart_marks has made the sign a
+    # separator already (Replikanti/interviewscam#107).
     last = tokens[-1].translate(MARKS_DROPPED)[-1:] if tokens else ""
-    after = f"{end_marks(script_word(last) if last else '')}*+{after}"
+    run = f"{end_marks(script_word(last) if last else '')}*+"
+    if not reading and tokens and (signs := LETTER_SIGNS_APART.get(tokens[-1][-1])):
+        run = f"(?:(?!{mark_class(sorted(signs))}){run})?+"
+    after = run + after
     if not tokens:
         whole = name_fold(source, reading, drawn=True, name=True)
         if not whole and reading:
