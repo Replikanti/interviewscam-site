@@ -6470,6 +6470,234 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-shorthand-as-unseen", got == (True, [(True, True, True, False)], []), f"got {got!r}")
+# Replikanti/interviewscam#69: the confusables table is Unicode 18.0, the
+# running Python older, and 15 marks the table reads as one of 8 newer marks
+# (U+032E as U+11B62) left an unknown sign in the fold: between an initial and
+# its period, and between two words of a verdict phrase. Past R0 such a fold is
+# now read without these marks and, second, with APART for each (late_forms).
+# LATE_SOURCES is a literal and newer is derived here, so the rows take neither
+# from the code. Found as with U+0331, which the fold always dropped:
+# name-late-mark-initial, per source and per newer mark typed directly, and runs
+# of two;
+# name-late-mark-like-plain, at every place of six names, in every reading and
+# R5, also inside a syllable of conjoining jamo, which only the form without the
+# marks finds.
+LATE_SOURCES = (0x031A, 0x032E, 0x0348, 0x05B0, 0x05BC, 0x0947, 0x0956, 0x0957, 0x0A41, 0x0A42, 0x0A47,
+                0x1CD8, 0x1DE8, 0x2DEE, 0x119DA)
+m, newer = "\u032e", []
+
+
+def both(name, text):
+    return hits(name, text), sc.r5_reading(sc.r5_patterns(name), text)
+
+
+def wrong(cases):
+    out = []
+    for n, t, *want in cases:
+        try:
+            got = both(n, t)
+        except Exception as exc:  # noqa: BLE001 - the row reports any crash
+            got = repr(exc)
+        if got != tuple(want):
+            out.append((ascii(n), ascii(t), got))
+    return out
+
+
+try:
+    newer = [cp for lo, hi in sc.MARK_SCAN_RANGES for cp in range(lo, hi + 1)
+             if classes[cp] == sc.BIDI_CLASSES.index("NSM") and unicodedata.category(chr(cp)) == "Cn"]
+    runs = [chr(cp) for cp in (*LATE_SOURCES, *newer)] + [m + m, m + "\u0331", "\u0331" + m, m + "\u20d2", "\u20d2" + m]
+    bad = wrong(("A. Page", "A" + run + ". Page", [1, 2, 3], 1) for run in runs)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    runs, bad = [], [repr(exc)]
+row("name-late-mark-initial", len(runs) >= 20 and not bad, f"{len(runs)} runs, wrong: {bad[:4]!r}")
+try:
+    bad, count = [], 0
+    for n in ("A. Page", "Avery J. Exampleton", "O'Neil", "Avery 10", "Ilko", "\uae40\ubbfc\uc900"):
+        for spelled in {n, unicodedata.normalize("NFD", n)}:
+            for i, tail in itertools.product(range(1, len(spelled) + 1), ("", "x", " x")):
+                plain, r5 = both(n, spelled[:i] + "\u0331" + spelled[i:] + tail)
+                for cp in LATE_SOURCES if i == 1 else (0x032E,):
+                    got, got_r5 = both(n, text := spelled[:i] + chr(cp) + spelled[i:] + tail)
+                    count += 1
+                    if set(plain) - {0} - set(got) or (r5 is not None and got_r5 is None):
+                        bad.append((ascii(n), ascii(text), got, got_r5))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    count, bad = 0, [repr(exc)]
+row("name-late-mark-like-plain", count > 200 and not bad, f"{count} texts, wrong: {bad[:4]!r}")
+# The same table entry through a composed letter: the fold of every character
+# that holds one of the sources, which is 35 more that Python 3.12 knows (U+1E2A,
+# U+1E2B, 24 Hebrew presentation forms, 9 Indic and Arabic letters and signs),
+# keeps none of the newer marks, and the composed and the decomposed spelling
+# read alike.
+try:
+    tables = (*sc.confusable_tables(), sc.stroke_table())
+    sources = {chr(cp) for t in tables for cp, out in t.items() if any(ord(c) in newer for c in out)}
+    holders = [c for lo, hi in sc.MARK_SCAN_RANGES for c in map(chr, range(lo, hi + 1))
+               if not sources.isdisjoint(unicodedata.normalize("NFD", c))]
+    got = (wrong((("H. Page", "\u1e2a. Page", [1, 2, 3], 1), ("H. Page", "H" + m + ". Page", [1, 2, 3], 1),
+                  ("H. Page", "\u1e2b. page", [1, 2, 3], 1),
+                  ("\u05d3\u05d5\u05d3", "\u05d3\ufb35\u05d3", [1, 2, 3], 1))),
+           [f"U+{ord(c):04X}" for c in holders for r in (1, 2, 3)
+            if any(ord(x) in newer for x in sc.name_fold("a" + c + "b", r) + sc.name_fold(c, r, name=True))],
+           {*map(chr, LATE_SOURCES), *"\u1e2a\u1e2b\u0910\u0913\u06fd\ufb35"} <= set(holders))
+    detail = f"{len(holders)} characters"
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = detail = repr(exc)
+row("name-late-mark-composed", got == ([], [], True), f"{detail}; got (wrong, a newer mark left, holders) {got!r}")
+# What was found before stays found: the unknown sign ended a name, and APART
+# does, also in the drawn order and at the head and the tail of a text. That is
+# why the marks are not read as nothing alone: "x" and "\u0936" would be glued
+# to the name.
+Rl, kamal, mal = "Riley Placeholder", "\u0915\u092e\u0932", "\u092e\u0932"
+bad = wrong(((A, A + m + "x", [1, 2, 3], 0), (kamal, kamal + "\u0947\u0936", [1, 2, 3], 0),
+             (Rl, "Riley Placeh\u05d5\u05e1der" + m + "x", [4, 5, 6], 4),
+             (A, m + A, STORED, 0), (A, A + m, STORED, 0), (A, "x" + m + A, STORED, 0)))
+row("name-late-mark-keeps", not bad, f"wrong: {bad!r}")
+# A name is read without its own newer marks: Ḫalid is found written with no
+# mark or with another one, and a pointed Hebrew name with a filler before a
+# point and for the space (known limit (b) of Replikanti/interviewscam#90).
+pointed = "\u05e9\u05b0\u05dc\u05b9\u05de\u05bc\u05d4 \u05db\u05d4\u05df"
+bad = wrong(((pointed, pointed.replace(" ", "\u3164").replace("\u05b0", "\u3164\u05b0"), [1, 2, 3], 1),
+             ("\u1e2aalid Page", "Halid Page", [1, 2, 3], 1), ("\u1e2aalid Page", "\u1e24alid Page", [1, 2, 3], 1),
+             ("\u1e2aalid Page", "\u1e2aalid Page", STORED, 0), ("/" + m, "x /" + m + " y", STORED, 0)))
+row("name-late-mark-own", not bad, f"wrong: {bad!r}")
+# The table drops some vowel signs of Indic letters as marks (U+0940 always),
+# so a word with U+0947 reads as the word without it: it fails closed.
+bad = wrong(((mal, "\u092e\u0947\u0932", [1, 2, 3], 1), (mal, "\u092e\u0940\u0932", [1, 2, 3], 1)))
+row("name-late-mark-vowel-sign", not bad, f"wrong: {bad!r}")
+# The second reading of a text (digits next to a letter outside ASCII), a run of
+# KANA_MARK and APART that a dropped mark leaves (settled), and the stroke
+# reading read the marks both ways too; the folds themselves, of a text and of a
+# name, where either form alone would still find the name.
+bad = wrong((("Hana 10", "\u1e2aana 10\u02bcs", [1, 2, 3], 1), ("Hana 10", "x" + m + "Hana 10\u02bc" + m + "x", [1, 2, 3], 1)))
+row("name-late-mark-digits", not bad, f"wrong: {bad!r}")
+try:
+    apart, kana = sc.APART, sc.KANA_MARK
+    bad = wrong((("\u30ac\u30af", "\u30ac" + m + " \u30af x", [3], 1),))
+    for text, want in (("\u30ac" + m + " \u30af x", f"\u529b \u30af x 0 \u529b {apart} \u30af x"), ("a" + m + "b", f"ab 0 a{apart}b"),
+                       ("\u30ab\u309a" + m + "\u309a \u30af", f"\u529b{kana}{apart} \u30af 0 \u529b{kana}{apart}{apart} \u30af")):
+        bad += [(ascii(text), r, ascii(got)) for r in (1, 2, 3)
+                if (got := [sc.name_fold(text, r), sc.name_fold(text, r, name=True)]) != [want, want.split(" 0 ")[0]]]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("name-late-mark-kana", not bad, f"wrong: {bad!r}")
+bad = wrong((("Ilko", "l" + m + "lko", [3], 3),))
+row("name-late-mark-stroke", not bad, f"wrong: {bad!r}")
+# A lone letter of the name that carries such a mark is no "a" or "I" of
+# ordinary copy, so it is found without a period, as the unknown sign was
+# (fix round 1, QA): per mark, first, in the middle and last, in a look-alike
+# spelling (Cyrillic i, e and a) and with a filler for the space; the same for
+# letters that read as a stroke, a digit, a sign, a letter and a blank ("으") or
+# as nothing ("ˇ"), and for "J" next to a letter that reads as "o". Each is
+# found with its own mark, with another newer one and with a mark drawn apart,
+# and not without any: "sent Riley a list" is not "Riley A" + U+032E.
+try:
+    look, bad, count = str.maketrans({"i": "\u0456", "e": "\u0435", "g": "\u0261"}), [], 0
+    for letter in [*("A" + chr(cp) for cp in LATE_SOURCES), *(c + m for c in "aiIl\u0406\u0417\u05d5\u05df\u0627\u30ce\uc73c\u119c\u02c7\u1173"),
+                   "\ufb35"]:
+        # "J A" has no word and needs its periods, "J" next to a letter without
+        # capitals is one.
+        for shape in ("Riley {}", "{} Riley", "Riley {} Page", *["J {}"] * (letter.upper() == letter.lower())):
+            n = shape.format(letter)
+            texts = [f"x {n.translate(look)} x", n.translate(look).replace(" ", "\u3164")]
+            if shape != "J {}":
+                texts += [n.translate(look).replace(letter, letter + other) for other in ("\U00011b62", "\u20d2", m)]
+            for text in texts:
+                got, r5 = both(n, text.replace("J", "\u0408"))
+                count += 1
+                if 3 not in got or r5 is None:
+                    bad.append((ascii(n), ascii(text), got, r5))
+    bad += wrong((("Riley A" + m, "sent Riley a list", [], 1), ("A" + m + " Riley", "a Riley", [], 1),
+                  ("Riley I" + m, "Riley | x", [], 3), ("Riley A" + m, "Riley A. x", [1, 2, 3], 1)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    count, bad = 0, [repr(exc)]
+row("name-late-mark-lone-letter", count > 400 and not bad, f"{count} texts, wrong: {bad[:4]!r}")
+# The label right after such a name counts, also where the reading puts a blank
+# before the mark ("ガ" + U+032E) and where signs follow the last word; the name
+# with its label covers the alias in it, and alone neither is labelled.
+try:
+    got = [(ascii(n), hits(n, n + L), labelled(n, n + L)) for n in (
+        "Riley A" + m, "J \uc73c" + m, "\u8fbb \u30ac" + m, "\u30df\u30ab\u30ac" + m + " (HR)", "\u30df\u30ab\u30ac" + m + " )",
+        "Riley \u02c7" + m, "J \uc73c" + m + ", Ph. D.")
+        if labelled(n, n + L) != hits(n, n + L) or 3 not in hits(n, n + L)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-late-mark-lone-labelled", got == [], f"not labelled in every reading that finds it: {got!r}")
+# An APART that the name needs stays in the second form between two blanks
+# ("ガ" + U+031A), and a name that reads as nothing but such a mark, which R18
+# refuses without a letter, reads as APART in the name and in the text.
+bad = wrong((("\u30ac\u031a J", "\u30ac\u031a\u1ada J x", STORED, 1), (m + "\u0331", "x " + m + m + "\u0331 x", STORED, 0),
+             (m + "\u0331", "x " + m + "\u02bc\u0331 x", [1, 2, 3], 1), ("\u1173" + m, "x \u1173" + m + m + " x", [0, 3], 0)))
+row("name-late-mark-nothing-else", not bad, f"wrong: {bad!r}")
+# Two readings that fail closed (ADR-0004 part 5 file i, weak points (e) and
+# (f)): the APART of the second form lets "lo" read as the digits of a name, as
+# U+20D2 does, and ends a sentence after a full stop that the longer name holds.
+bad = wrong((("Agent 10", "Ask Agent lo" + m + "ng today", [1, 2], 1), ("Agent 10", "Ask Agent lo\u20d2ng today", [1, 2], 1),
+             ("Agent 10", "Ask Agent lo\u0331ng today", [], None)))
+row("name-late-mark-digit-letters", not bad, f"wrong: {bad!r}")
+# No period, another initial, a longer word, and no name at all.
+bad = wrong((("A. Page", "A" + m + " Page", [], None), ("A. Page", "B" + m + ". Page", [], None),
+             (mal, "\u092e\u0947\u0932\u092f", [], None), (A, "x" + A + m, [], None), (A, m, [], None), ("A. Page", m, [], None), (A, "", [], None)))
+row("name-late-mark-not-found", not bad, f"wrong: {bad!r}")
+# The label after the mark counts past R0 in both forms, so a labelled name
+# reports nothing; glued to the mark it stays no label.
+try:
+    got = labelled(A, A + m + L), labelled(A, A + m + L.strip())
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-late-mark-label", got == (STORED, []), f"got (after a space, glued) {got!r}")
+# The set: the 10 marks that the table has as a target or in one are members
+# (the 8 of the 15 sources, and U+1AE5 and U+10EFB, whose sources Python 3.12
+# does not know either); a mark it knows, a spacing mark (U+11B61) and a letter
+# (U+1B128, the target of U+4E95) are not. A Python that knows one of the ten
+# fails here, so its upgrade decides again whether the second form stays.
+try:
+    late = sc.late_marks()
+    want = [0x05C8, 0x05C9, 0x1ADA, 0x1ADB, 0x1AE5, 0x1AE9, 0x10EFA, 0x10EFB, 0x11B62, 0x11B64]
+    got = ([f"U+{cp:04X}" for cp in want if cp not in late], [f"U+{cp:04X}" for cp in (0x0331, 0x11B61, 0x1B128) if cp in late],
+           sorted({ord(c) for t in tables for out in t.values() for c in out if ord(c) in newer}) == want, list(late) == newer)
+    detail = f"{len(late)} members under Unicode {unicodedata.unidata_version}"
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = detail = repr(exc)
+row("name-late-mark-set", got == ([], [], True, True), f"{detail}; got (missing, too many, the table's, all) {got!r}")
+# An own-artifact box next to a name with such a mark (rule 4 on the record's
+# own page): inside the box it is exempt in both forms, one that the box completes
+# or that stands before it is a finding, as without the mark.
+try:
+    bad, tag = [], f" <span class=persona-label>{sc.PERSONA_LABEL}</span>"
+    for value, before, after, want in (
+            ("riley.car" + m + "ol", "Ask ", " x", 0), ("riley.carol" + m, "Ask ", "x", 0),
+            (m + "riley.carol", "Ask ", "", 0), ("car" + m + "ol.riley.carol", "Ask Riley ", "", 1),
+            (m + "carol riley.carol", "Ask Riley", "", 1), ("riley.carol" + m, "Ask Riley Car" + m + "ol ", "", 1)):
+        record = types.SimpleNamespace(
+            section="reports", rel="content/reports/persona-1.md", slug="persona-1", data={"title": "x"},
+            artifacts=[("params.artifacts.handles[0]", value)],
+            params={"name_type": "persona", "name": "Riley Carol", "aliases": [], "artifacts": {"handles": [value]}})
+        page = sc.parse_render_page(
+            f"<!doctype html><html lang=en><head><title>x.</title></head><body><h1>{sc.record_title(record)}</h1>"
+            f"<p>{before}<code class=artifact>{value}</code>{tag}{after}</p></body></html>")
+        got = (len(sc.own_artifact_boxes(page, record)),
+               sum("renders without" in p for p in sc.persona_label_problems(page, [record], record)))
+        if got != (1, want):
+            bad.append((ascii(value), ascii(before), got, want))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("name-late-mark-own-box", not bad, f"wrong (artifact, text before, (boxes, findings), want): {bad!r}")
+# Two forms double a fold that holds such a mark, and no more: the process time
+# of a run four times as long stays far below the 16 times of a quadratic search
+# (the bound of name-r5-cost, 5 s, for each length).
+try:
+    got = []
+    for length in (1000, 2000, 4000):
+        text = "Avery Exam" + m * length + "pleton A" + m * length + ". Page Il" + m * length + " Page x"
+        start = time.process_time()
+        found_late = [(hits(n, text), sc.r5_reading(sc.r5_patterns(n), text)) for n in (A, "A. Page", "Il Page", "Avery 10")]
+        got.append(round(time.process_time() - start, 3))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got, found_late = repr(exc), None
+row("name-late-mark-cost", isinstance(got, list) and max(got) < 5 and [bool(h) for h, _ in found_late] == [True] * 3 + [False],
+    f"got (seconds per length, hits) {got!r}, {found_late!r}")
 # R5 with a filler where a name has its space (Replikanti/interviewscam#90):
 # per filler and for two names, the filler for the space, doubled, inside a
 # word plus one for the space (all R1), and next to a space or only inside a
@@ -6789,7 +7017,9 @@ row("name-digit-word-cost", isinstance(got, list) and all(h == (None, []) and s 
 # alone (fix round 1, review finding 1). The names hold digits next to a
 # letter outside ASCII, a right-to-left word, or a letter whose mark the
 # table reads together with it, where also the first reading missed the name,
-# or both ("Riley Ḫanë10"), where each reading needs its own pattern. The
+# or both ("Riley Ḫanë10"), where each reading needs its own pattern. From
+# Replikanti/interviewscam#69 the name's own pattern finds Ḫana, whose mark reads
+# as nothing; Jon + U+0C02, which reads as "jono", still needs the others. The
 # same holds with another separator between the words and in another case
 # (fix round 3, QA).
 Z, Q, RTL = "\u200b", "\u02bc", "Riley Placeh\u05d5\u05e1der"
@@ -6830,7 +7060,8 @@ row("name-second-reading", got == [], f"{len(second)} cases, wrong: {got!r}")
 longer = [("Riley Zoë2010", "Riley"), ("Placeholder José01", "Placeholder"),
           ("Саша Петров1990", "Саша"), ("Riley 山田01", "Riley"), (f"Avery 10{Q}s", "Avery 10"),
           ("Riley \u05d0\u05d110", "Riley"), ("Лука ガク7", "Лука"), ("Ðorđe Ḫana", "Ðorđe"),
-          ("Riley ガク7", "Riley"), ("Riley Ḫana", "Riley"), ("Riley Ḫanë10", "Riley")]
+          ("Riley ガク7", "Riley"), ("Riley Ḫana", "Riley"), ("Riley Ḫanë10", "Riley"),
+          ("Riley Jon\u0c02", "Riley")]
 
 
 def flagged(name, alias, more="", shown=None):
@@ -6859,6 +7090,17 @@ try:
             out = (flagged(n, a, "", t), flagged(n, a, f"Ask {t} x", t), flagged(n, a, f"Ask {a} x", t))
             if out != ([], ["name", "aliases[0]"], ["aliases[0]"]):
                 got.append((n, t, out))
+    # A full stop inside the name and a mark on it: U+032E and U+20D2 end the
+    # sentence there, so the alias is bare (Replikanti/interviewscam#69, ADR-0004
+    # part 5 file i, weak point (f)); U+0331 draws nothing apart. The label of a
+    # name with a lone letter and such a mark covers its alias.
+    for shown, want in ((f"Quinn.{c}Jos\u00e910", w) for c, w in (("\u032e", ["aliases[0]"]), ("\u20d2", ["aliases[0]"]), ("\u0331", []))):
+        if (out := flagged("Quinn.Jos\u00e910", "Quinn", "", shown)) != want:
+            got.append((ascii(shown), out))
+    for n, a in (("Riley A\u032e", "Riley"), ("J \uc73c\u032e Riley", "Riley")):
+        out = flagged(n, a), flagged(n, a, f"Ask {n} x"), flagged(n, a, f"Ask {a} x")
+        if out != ([], ["name", "aliases[0]"], ["aliases[0]"]):
+            got.append((ascii(n), out))
     # Inside a longer word the name is none, so its label covers nothing (with
     # a Cyrillic o, so R0, which has no further pattern, does not report first;
     # the period of the title keeps it off the name, which R0 would report
@@ -8088,9 +8330,11 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("verdict-lookalike-signs", got == (True, [], []), f"{len(SIGNS)} signs, got (enough signs, read wrong, marks not dropped) {got!r}")
 # verdict-page-lookalike and verdict-record-lookalike: the four forms of the
-# issue and U+007F after a space through each rule's own function and every
-# kind of text it reads, and one text per kind that stays unflagged.
-SPLIT = (("v\u0435rified", "scam"), ("verified", "\u0455cam"), ("verified", "sc\u0430m"), ("VERlFIED", "SCAM"), ("is a", "\x7fscam"))
+# issue, U+007F after a space and U+032E in a word (Replikanti/interviewscam#69)
+# through each rule's own function and every kind of text it reads, and one text
+# per kind that stays unflagged.
+SPLIT = (("v\u0435rified", "scam"), ("verified", "\u0455cam"), ("verified", "sc\u0430m"), ("VERlFIED", "SCAM"), ("is a", "\x7fscam"),
+         ("veri\u032efied", "scam"))
 try:
     got = [[len(sc.verdict_page_problems(sc.parse_render_page(
         f"<!doctype html><html><body><main>{body}</main></body></html>"))) for body in (
@@ -8101,7 +8345,7 @@ try:
         for a, b in SPLIT]
 except Exception as exc:  # noqa: BLE001
     got = repr(exc)
-row("verdict-page-lookalike", got == [[1] * 6 + [0]] * 5, f"got {got!r}")
+row("verdict-page-lookalike", got == [[1] * 6 + [0]] * 6, f"got {got!r}")
 # verdict-page-drawn-blocks: every block is a bidi paragraph of its own, so a
 # right-to-left letter in one leaves the next as it is stored. Found after a
 # <p>, <li>, <br> and <h2>, before one, with a hidden element inside the
@@ -8129,7 +8373,26 @@ try:
                 for body in ("v&#x435;rified scam", "v&#1077;rified scam", "x&#x435; scam")])
 except Exception as exc:  # noqa: BLE001
     got = repr(exc)
-row("verdict-record-lookalike", got == [[1] * 4 + [0]] * 5 + [[1, 1, 0]], f"got {got!r}")
+row("verdict-record-lookalike", got == [[1] * 4 + [0]] * 6 + [[1, 1, 0]], f"got {got!r}")
+# verdict-late-marks (Replikanti/interviewscam#69): the 15 marks that the table
+# reads as a mark newer than this Python's Unicode data are read as nothing, as
+# U+0331 is: per mark and phrase inside each word, before and after a space and
+# at both ends the phrase is found, glued between two words it is not. The fold
+# with the unknown sign is still searched: in "x" + U+032E + the phrase the sign
+# is the left edge. The end of one fold and the start of the other are no
+# phrase: "sca" ends the last text and "m company" starts it.
+try:
+    bad = [f"U+{cp:04X} {p!r} {i}" for cp in LATE_SOURCES for c in (chr(cp),) for p in PHRASES
+           for i, (text, want) in enumerate((
+               (p.replace(" ", c + " "), True), (p.replace(" ", " " + c), True), (c + p + c, True),
+               *(("This " + p[:at] + c + p[at:] + ".", True) for at in range(1, len(p)) if " " not in p[at - 1:at + 1]),
+               (p.replace(" ", c), False)))
+           if vp(text) != ({p} if want else set())]
+    got = bad, [vp(t) for t in ("x\u032e\u0455cam company", "x\u0455cam company", "veri\u032e\u032e\u0331fied scam", "\u032e",
+                              "m company x\u032e sca")]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("verdict-late-marks", got == ([], [{"scam company"}, set(), {"verified scam"}, set(), set()]), f"got (read wrong, edges) {got!r}"[:900])
 # verdict-zero-width-controls: U+007F alone adds no width in Chrome
 # (ADR-0004 Numbers), so it reads as nothing next to a space, inside a word
 # and before the phrase; a control that draws a sign stays a character.
@@ -8674,7 +8937,7 @@ row("visual-spans", got == (f"x {O}בא{C} y", f"{O}ב{C}א{O}c{C}",
 texts = ["Riley Placehוסder", "RΙLEY |nfo", "plain text", "Mоrgan א",
          "\U00010ca5ay", "Ali|א \ue002", "Avery\u4e28Exampleton \u2f01 \ue003 RlLEY 2026-11-01",
          "Avery 10\u02bc", "Bi\u200b11\u200by", "ЛУКА\u316442", "Placehוסder 10\u02bcs ЛУКА",
-         "Placehוסder\U0001bca0Consulting"]
+         "Placehוסder\U0001bca0Consulting", "H\u032eana\u032ex 10\u02bcs", "Placehוסder\u032ex"]
 # A text with a shorthand format control goes in as its two forms (box_forms,
 # as NameTexts and rule 9 give them), which name_fold joins.
 forms = [form for t in texts for form in sc.box_forms(t)]

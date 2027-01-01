@@ -160,7 +160,9 @@ a fail fixture under `tests/fixtures/records/` or, when it needs its own policy 
   `verdict-lookalike-forms`, `verdict-lookalike-signs`, `verdict-page-lookalike`,
   `verdict-page-drawn-blocks`, `verdict-record-lookalike`, `verdict-zero-width-controls`,
   `verdict-lookalike-linear`, `records/fail-verdict-phrase-lookalike`,
-  `render/fail-verdict-phrase-lookalike`).
+  `render/fail-verdict-phrase-lookalike`; a fold with a mark newer than the running
+  Python's Unicode data, `late_marks`, is searched without it and as it is,
+  Replikanti/interviewscam#69, `verdict-late-marks`).
 
 - R15, source hosts: the host of every `params.sources[].url` must not equal, be a subdomain of, or
   be a parent of any `params.artifacts.domains` value of any report (refanged), including a victim

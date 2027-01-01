@@ -1809,15 +1809,21 @@ def verdict_look_fold(text):
     browser draws it, each character read by LOOK_CHARACTERS, then the
     confusables skeleton in its stroke form, combining marks dropped. A mark
     drawn apart is dropped as well and is never a gap, so apart stays False
-    (Replikanti/interviewscam#89)."""
+    (Replikanti/interviewscam#89). One of late_marks is left over;
+    verdict_look_phrases reads it."""
     text = visual_order(text).translate(LOOK_CHARACTERS)
     return " ".join(_skeleton(text, False, True, stroke=True).split())
 
 
 def verdict_look_phrases(text):
     """The VERDICT_PHRASES in the look-alike reading of text: written with
-    look-alike letters or with U+007F (Replikanti/interviewscam#89)."""
+    look-alike letters or with U+007F (Replikanti/interviewscam#89). A fold
+    with one of late_marks is searched without it and, second, as it is
+    (Replikanti/interviewscam#69)."""
     look = verdict_look_fold(text.translate(STROKE_FORGERY))
+    known = " ".join(without_late_marks(look).split())
+    if known != look:
+        look = known + SECOND_READING + look
     return {phrase for phrase, pattern in verdict_look_patterns().items() if pattern.search(look)}
 
 
@@ -4944,6 +4950,31 @@ def mark_code_points():
                  if unicodedata.category(chr(cp))[0] == "M")
 
 
+@functools.cache
+def late_marks():
+    """The nonspacing marks of Unicode 18.0 that the running Python does not
+    know (Replikanti/interviewscam#69): every code point of MARK_SCAN_RANGES
+    with Bidi_Class NSM in the vendored table and no category here (Cn), 106
+    under Unicode 15.0 and 70 under 16.0. The confusables table reads 15
+    marks as one of them (U+032E as U+11B62), and the skeleton drops only the
+    marks this Python knows, so such a one is left over as an unknown sign."""
+    classes, nsm = bidi_tables()[0], BIDI_CLASSES.index("NSM")
+    return tuple(cp for lo, hi in MARK_SCAN_RANGES for cp in range(lo, hi + 1)
+                 if classes[cp] == nsm and unicodedata.category(chr(cp)) == "Cn")
+
+
+@functools.cache
+def late_marks_as(value):
+    """The str.translate table that reads each of late_marks as value."""
+    return dict.fromkeys(late_marks(), value)
+
+
+def without_late_marks(folded):
+    """folded as the confusables table means it: a mark draws on its letter
+    and is no character of a name."""
+    return folded if folded.isascii() else folded.translate(late_marks_as(None))
+
+
 def mark_class(cps):
     """A regex character class of the code points cps, in ascending order,
     as ranges."""
@@ -5081,7 +5112,9 @@ def marks_as_name_text():
     visarga as ":"; a target the runtime's Unicode database does not know)
     and hid an initial or a name from every reading
     (Replikanti/interviewscam#68), so they read as APART like any mark
-    drawn apart."""
+    drawn apart. One that the end run of its letter takes stays with the
+    table, whose unknown mark late_forms then reads
+    (Replikanti/interviewscam#69)."""
     tables = (*confusable_tables(), stroke_table())
     return frozenset(cp for cp in marks_as_text()
                      if any(c == "." or (c.isalnum() and unicodedata.category(c) != "Lm")
@@ -6598,6 +6631,20 @@ def reads_twice(text, capital_i):
                                    or (capital_i and any(map(case_apart, set(text)))))
 
 
+def settled(folded, blanks=True):
+    """The last step of skeleton_fold, which describes it: a run of APART and
+    KANA_MARK keeps one KANA_MARK, a run between blanks is a blank (with
+    blanks), NFC, whitespace collapsed. late_forms takes it again, because a
+    mark it reads as nothing or as APART can make such a run."""
+    def one_kana_mark(m):
+        run = m.group()
+        return KANA_MARK + APART * (len(run) - 1) if KANA_MARK in run else run
+    folded = re.sub(f"[{APART}{KANA_MARK}]{{2,}}", one_kana_mark, folded)
+    if blanks:
+        folded = re.sub(rf"(?<=\s)[{APART}{KANA_MARK}]+(?=\s)", "", folded)
+    return " ".join(unicodedata.normalize("NFC", folded).split())
+
+
 @functools.lru_cache(maxsize=8192)
 def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False):
     """Reading R1 of a name (R2 with capital_i, the stroke reading R3 with
@@ -6627,14 +6674,7 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False)
     if stroke:
         text = caps_l(text)
     folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
-    folded = folded.translate(DIGIT_RELEASE)
-
-    def one_kana_mark(m):
-        run = m.group()
-        return KANA_MARK + APART * (len(run) - 1) if KANA_MARK in run else run
-    folded = re.sub(f"[{APART}{KANA_MARK}]{{2,}}", one_kana_mark, folded)
-    folded = re.sub(rf"(?<=\s)[{APART}{KANA_MARK}]+(?=\s)", "", folded)
-    return " ".join(unicodedata.normalize("NFC", folded).split())
+    return settled(folded.translate(DIGIT_RELEASE))
 
 
 # The persona names (Replikanti/interviewscam#28 PR 2, ADR-0004 part 5
@@ -6694,6 +6734,24 @@ def box_forms(text):
     return [text] if unseen == text else [unseen, text]
 
 
+def late_forms(folded, name):
+    """A skeleton_fold with the marks the table knows and this Python does
+    not (late_marks, Replikanti/interviewscam#69) read both ways: as nothing,
+    which is what the table means ("A" + U+032E + ". Page" is "A. Page"), and
+    after SECOND_READING as APART. An unknown sign was a separator too, so the
+    second form keeps each name that was found before it, "Avery Exampleton"
+    in itself + U+032E + "x". There it stays between blanks too, as the sign did:
+    a name can need it there ("Riley ˇ" + U+032E, whose letter reads as nothing).
+    A name or a word of one is read without them alone, or as APART where
+    nothing else is left of it. A fold that holds none is returned as it is."""
+    known = without_late_marks(folded)
+    if known == folded:
+        return folded
+    if name:
+        return settled(known) or APART
+    return settled(known) + SECOND_READING + settled(folded.translate(late_marks_as(APART)), blanks=False)
+
+
 def name_fold(text, reading, drawn=False, cache=True, name=False):
     """text under one reading of NAME_READINGS. With drawn, text is
     already in the order a browser draws it (visual_spans, or a name
@@ -6711,7 +6769,9 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
     APART would be missed in the second (Replikanti/interviewscam#65 D4). Past R0
     a text that is no name and has a shorthand format control gives the fold of
     each of its box_forms, the earlier reading first, SECOND_READING between;
-    with drawn the caller does that, because it draws each form itself."""
+    with drawn the caller does that, because it draws each form itself. Past R0
+    each fold with one of late_marks is read both ways (late_forms), a name
+    without them."""
     if reading == 0:
         return defer_apart_marks(fold_words(text))
     unseen = ""
@@ -6727,9 +6787,9 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
         if shown == text:
             return unseen
     fold = skeleton_fold if cache else skeleton_fold.__wrapped__
-    folded = fold(text, capital_i, visual and not drawn, stroke)
+    folded = late_forms(fold(text, capital_i, visual and not drawn, stroke), name)
     if not name and reads_twice(shown, capital_i):
-        folded += SECOND_READING + fold(shown, capital_i, False, stroke, True)
+        folded += SECOND_READING + late_forms(fold(shown, capital_i, False, stroke, True), False)
     return unseen + SECOND_READING + folded if unseen and folded != unseen else folded
 
 
@@ -6861,8 +6921,11 @@ def label_pattern(reading):
     KANA_MARK is such a separator too, but never the space before the
     label, so a label glued to the mark stays bare, except after a voiced
     kana, whose own space in the fold stands before the mark and reads as
-    the label's (Replikanti/interviewscam#86)."""
-    return re.compile((f"{GAP}(?!{KANA_MARK})" if reading else "")
+    the label's (Replikanti/interviewscam#86). A run of separators between two
+    blanks hides no label either: skeleton_fold drops it, and the second of
+    late_forms, which keeps it, must not differ there
+    (Replikanti/interviewscam#69)."""
+    return re.compile((f"(?:{GAP}(?!{KANA_MARK})| [{APART}{KANA_MARK}]+(?= ))" if reading else "")
                       + stroke_pattern(" " + name_fold(PERSONA_LABEL, reading, drawn=True),
                                        reading))
 
@@ -7587,7 +7650,7 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     last = tokens[-1].translate(MARKS_DROPPED)[-1:] if tokens else ""
     after = f"{end_marks(script_word(last) if last else '')}*+{after}"
     if not tokens:
-        whole = name_fold(source, reading, drawn=True)
+        whole = name_fold(source, reading, drawn=True, name=True)
         if not whole and reading:
             return NEVER  # R0 keeps its old pattern, which fails closed
         # re or LinearPattern as at the end, by the one reason that signs can
@@ -7618,7 +7681,7 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         if seen is None:
             return name_fold(text, reading, drawn=True, name=True)
         capital_i, stroke, _ = NAME_READING_FORMS[reading]
-        return skeleton_fold(text, capital_i, False, stroke, seen)
+        return late_forms(skeleton_fold(text, capital_i, False, stroke, seen), True)
     joinable = all(sum(c.isalpha() for c in tok) >= JOIN_MIN_LETTERS for tok in tokens)
 
     def initial(tok):
@@ -7677,11 +7740,28 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         gaps.append(gap)
     # A letter without capitals is a word next to an initial ("J 김"), unless the
     # reading makes ASCII of it: "J ס" is "j o" past R0.
-    wordy = any(sum(c.isalpha() for c in tok) >= 2
-                or (lone[i] and tok.upper() == tok.lower() and not text.isascii())
-                for i, (tok, text) in enumerate(zip(tokens, texts)))
-    plain = [lone[i] and not (wanted[i] or wanted[i + 1]) and tokens[i] not in dotted
-             and (cover or lone_word(text, reading, wordy)) for i, text in enumerate(texts)]
+    def words_alone(texts):
+        """Per token, whether it is a lone letter found without a period."""
+        wordy = any(sum(c.isalpha() for c in tok) >= 2
+                    or (lone[i] and tok.upper() == tok.lower() and not text.isascii())
+                    for i, (tok, text) in enumerate(zip(tokens, texts)))
+        return [lone[i] and not (wanted[i] or wanted[i + 1]) and tokens[i] not in dotted
+                and (cover or lone_word(text, reading, wordy)) for i, text in enumerate(texts)]
+    # One of late_marks makes a lone letter a word that ordinary copy does not
+    # hold: "A" + U+032E is no "a". read drops the mark, so the letter is judged
+    # with it, and where only the mark makes it a word (by_mark), the text needs
+    # a mark there too, the APART of late_forms, or the period of an initial:
+    # "Riley A" + U+032E is found, "sent Riley a list" is not it. "으" is "o "
+    # past R0, so there a blank may stand before the mark.
+    kept = list(texts)
+    if reading and not cover:
+        capital_i, stroke, _ = NAME_READING_FORMS[reading]
+        kept = [skeleton_fold(drop_own_apart_marks(cased[i] if cased else tok), capital_i, False, stroke)
+                if lone[i] else text
+                for i, (tok, text) in enumerate(zip(tokens, texts))]
+    plain = words_alone(kept)
+    by_mark = [word and kept[i] != texts[i] and not alone
+               for i, (word, alone) in enumerate(zip(plain, words_alone(texts)))]
     # A lone letter that takes no period and that the reading makes a stroke or a
     # sign ("く" is U+276C, "ノ" is "/") would also match in the run of separators
     # after it, and a text of them would be searched again from each. So its own
@@ -7690,13 +7770,14 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     own = [None] * len(texts)
     for i, text in enumerate(texts):
         bar = f"il{STROKES}" if strokes else ""
-        if plain[i] and not any(c.isalnum() for c in text if c not in bar):
+        if plain[i] and text != APART and not any(c.isalnum() for c in text if c not in bar):
             own[i] = STROKES if text[0] in bar else re.escape(text[0])
 
     # Before each sign that the name has after its last word. An apostrophe there
     # is in R0 any that a name can have, as the fold leaves it (U+00B4 is a space
-    # and U+0301, U+FF07 is U+0027), and past R0 they are one.
-    space = f"{GAP}(?: {GAP})?" if reading else " ?"
+    # and U+0301, U+FF07 is U+0027), and past R0 they are one. Two blanks with a
+    # mark between them are the second of late_forms ("ガ" + U+032E + " )").
+    space = f"{GAP}(?: {GAP})?(?: {GAP})?" if reading else " ?"
     quote = APOSTROPHE if reading else "[{}]".format("".join(sorted(
         {unicodedata.normalize("NFKC", chr(cp))[-1] for cp in apostrophes()})))
 
@@ -7721,6 +7802,8 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                     near.append(f"{AFTER_ELEMENT}(?!{words[i]}{gaps[i]}{APOSTROPHE})")
                 parts.append(rf"(?!(?:{'|'.join(near)})(?!{words[i]}{gaps[i]}\.))")
             parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
+            if by_mark[i]:
+                parts.append(rf"(?={'(?: )?' if ' ' in kept[i] else ''}[{APART}{KANA_MARK}]|{gaps[i]}\.)")
             last = i == len(tokens) - 1
             if cover and not last:
                 # The marks that may stand there: those of the name that have
@@ -7828,9 +7911,10 @@ def label_covers(name, reading):
     (rule 4): name_pattern, and past R0 the name as a page writes it, folded
     as the page is, once for each reading of a text (name_fold). name_pattern
     reads the name once and without its marks, so it misses "Riley Zoë2010"
-    in the second reading, which holds the digits, and "Riley Ḫana" in both,
-    where the table reads the letter with its mark (Replikanti/interviewscam#97
-    fix round 1). The words may stand apart, but not across a sentence end
+    in the second reading, which holds the digits, and a word whose mark the
+    table reads as a letter, "Jon" + U+0C02, in both (Replikanti/interviewscam#97
+    fix round 1; "Riley Ḫana" was missed too until Replikanti/interviewscam#69).
+    The words may stand apart, but not across a sentence end
     (sentence_break, Replikanti/interviewscam#104) nor, in R0, across another
     sign next to a blank, as in "Riley, Zoë2010" (cover_gap,
     Replikanti/interviewscam#105), the initials take their
