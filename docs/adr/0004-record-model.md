@@ -81,6 +81,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - Amended in Replikanti/interviewscam#71 (plan decisions D1 to D5)
   - Amended in Replikanti/interviewscam#89 (plan decisions D1 to D7)
   - Amended in Replikanti/interviewscam#93 (plan decisions D1 to D6)
+  - Amended in Replikanti/interviewscam#108 (plan decisions D1 to D6)
 - [Numbers, file a](0004-record-model.numbers-a.md)
   - Numbers
   - row: Feed version
@@ -140,6 +141,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - row: marks_as_name_text
   - row: KANA_MARK U+E005, one per run (Replikanti/interviewscam#86)
   - row: ZERO_WIDTH_CONTROLS
+  - row: DRAWN_CONTROLS
   - row: char_bits, word_bits and before_apart caches
   - row: class_bits cache
   - row: Apostrophes
