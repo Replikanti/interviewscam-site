@@ -4944,9 +4944,10 @@ SCRIPT_MARKS_APART = frozenset(cp for lo, hi in (
 # The letters that do not take every sign of their own script, and the signs
 # that the text shaper itself draws on a dotted circle behind them
 # (Replikanti/interviewscam#107 D2): letters, then signs, as ranges; 915 pairs
-# of 88 letters. 44 of them are vowel letters that another vowel sign would turn
-# into the picture of a third letter (U+0905 with U+093E looks like U+0906); the
-# others are an avagraha, an Om, a repetition sign, a repha and the like.
+# of 88 letters. 43 of them are vowel letters that another vowel sign would turn
+# into the picture of a third letter (U+0905 with U+093E looks like U+0906), and
+# one, U+114AA, is a consonant; the others are an avagraha, an Om, a repetition
+# sign, a repha and the like.
 # The source is pairs.py in a comment on the pull request of
 # Replikanti/interviewscam#107: each letter with each sign of its script, shaped
 # by HarfBuzz with and without its flag against inserted circles, so a circle
@@ -5233,17 +5234,19 @@ def loose_sign(base, run):
     """The index in run, the marks and invisibles after base, of a sign that
     base does not take (LETTER_SIGNS_APART), or -1. Only the first character
     that is no invisible counts: behind another sign the shaper has a circle for
-    other reasons, whatever the letter (Replikanti/interviewscam#107 D5, D6). A
-    sign that the confusables table reads as a name character stays with the
-    table (marks_as_name_text), as in apart_marks."""
+    other reasons, whatever the letter (Replikanti/interviewscam#107 D5, D6)."""
     first = next((i for i, c in enumerate(run) if ord(c) not in INVISIBLE), -1)
-    if (first < 0 or ord(run[first]) not in LETTER_SIGNS_APART.get(base, ())
-            or ord(run[first]) in marks_as_name_text()):
-        return -1
-    return first
+    return first if first >= 0 and ord(run[first]) in LETTER_SIGNS_APART.get(base, ()) else -1
 
 
-def apart_marks(text):
+def holds_loose_sign(text):
+    """Whether a letter of text has a loose_sign behind it, so name_fold reads
+    the text once more with it apart."""
+    return not LETTER_SIGNS_APART.keys().isdisjoint(text) and any(
+        loose_sign(*m.groups()) >= 0 for m in apart_runs().finditer(text))
+
+
+def apart_marks(text, loose=False):
     """text with every combining mark that the end run would not take after
     its base (end_marks of the base's script_word) read as APART, a
     separator, except a mark the confusables table reads as a name
@@ -5270,9 +5273,12 @@ def apart_marks(text):
     fold to drop, because a separator there would keep the jamo from
     composing (Replikanti/interviewscam#65). In the readings a Hangul
     filler is APART already (_skeleton), so it is the base of the marks after
-    it (Replikanti/interviewscam#68 fix round 1). A sign of the script that this
-    one letter does not take (loose_sign) reads as APART too: behind it the
-    reader sees a dotted circle (Replikanti/interviewscam#107)."""
+    it (Replikanti/interviewscam#68 fix round 1). With loose, a sign of the
+    script that this one letter does not take (loose_sign) stands between two
+    APARTs: a reader sees it on a dotted circle behind the letter, so a name
+    ends on both sides of it. The sign itself stays, and a pattern takes the
+    APARTs inside a name (GAP), so a name that holds the sign still matches
+    (Replikanti/interviewscam#107)."""
     keep = marks_as_name_text()
 
     def move(m):
@@ -5291,9 +5297,9 @@ def apart_marks(text):
                 return c
             return APART
         run = [read(c) for c in m.group(2)]
-        loose = loose_sign(base, m.group(2))
-        if loose >= 0:
-            run[loose] = APART
+        at = loose_sign(base, m.group(2)) if loose else -1
+        if at >= 0:
+            run[at] = APART + run[at] + APART
         return base + "".join(run)
     return apart_runs().sub(move, text)
 
@@ -5304,17 +5310,10 @@ def drop_own_apart_marks(name):
     one of apart_marks). A mark of another script stays, for apart_marks: it
     was a separator before Replikanti/interviewscam#65 too, and a lone letter
     without it reads as an initial, which needs its period
-    (Replikanti/interviewscam#65 D4). A sign that its letter does not take
-    (loose_sign) drops too: as APART it would split "आशा" mistyped with अ +
-    U+093E, which every platform draws as अ and a loose sign, and the name
-    would no longer find "आशा" (Replikanti/interviewscam#107 D4)."""
+    (Replikanti/interviewscam#65 D4)."""
     def move(m):
         own = SCRIPT_MARKS_APART & script_marks(script_word(m.group(1)))
-        run = m.group(2)
-        loose = loose_sign(m.group(1), run)
-        if loose >= 0:
-            run = run[:loose] + run[loose + 1:]
-        return m.group(1) + "".join(c for c in run if ord(c) not in own)
+        return m.group(1) + "".join(c for c in m.group(2) if ord(c) not in own)
     return apart_runs().sub(move, name)
 
 
@@ -5941,7 +5940,8 @@ CJK_STROKE = "\u4e28"
 # for a Hangul filler, which a browser draws as a wide blank
 # (HANGUL_FILLERS, FILLERS_AS_APART), and from Replikanti/interviewscam#70
 # for a shorthand format control, which it draws as a box
-# (SHORTHAND_CONTROLS, DRAWN_AS_APART).
+# (SHORTHAND_CONTROLS, DRAWN_AS_APART). From Replikanti/interviewscam#107 one
+# stands on each side of a sign that its letter does not take (loose_sign).
 APART = "\ue004"
 FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
 DRAWN_AS_APART = {**FILLERS_AS_APART, **dict.fromkeys(SHORTHAND_CONTROLS, APART)}
@@ -6113,8 +6113,8 @@ DIGIT_RELEASE = str.maketrans({chr(0xE010 + d): str(d) for d in range(10)})
 UNSEEN = mark_class(sorted(set(INVISIBLE) - set(HANGUL_FILLERS)))
 SEEN_DIGIT_RUN = re.compile(rf"(?<![0-9A-Za-z])(?<!{UNSEEN}){UNSEEN}*+[0-9](?:{UNSEEN}*+[0-9])++"
                             rf"{UNSEEN}*+(?![0-9A-Za-z])")
-# What stands between the two readings of a text, and between those of its
-# two box_forms: the table reads "0" as "o", so no name written in letters
+# What stands between the readings of a text (name_fold), and between those of
+# its two box_forms: the table reads "0" as "o", so no name written in letters
 # and digits folds to a lone "0", and none runs from one reading into the
 # next.
 SECOND_READING = " 0 "
@@ -6678,7 +6678,7 @@ def visual_spans(text):
     return "".join(out)
 
 
-def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
+def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False, loose=False):
     """The skeleton loop of R1 (R2 with capital_i): NFD, invisibles dropped,
     the table (with capital_i the R2 table, so a capital whose prototype is
     "l" reads as its lower case), NFD; then {case fold, NFKC, NFD,
@@ -6702,7 +6702,8 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     (Replikanti/interviewscam#70; DRAWN_AS_APART), before apart_marks, so a
     mark after one takes the APART as its base and reads as APART too: the
     mark draws on the blank or the box, not on the letter before it (fix round 1,
-    QA finding B3: "क" + U+115F + U+0947 + "मल्" hid "कमल्")."""
+    QA finding B3: "क" + U+115F + U+0947 + "मल्" hid "कमल्"). loose is the one
+    of apart_marks."""
     table, capital = confusable_tables()
     if stroke:
         table = stroke_table()
@@ -6710,7 +6711,7 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     if visual:
         text = visual_order(text)
     if apart:
-        text = apart_marks(text.translate(DRAWN_AS_APART))
+        text = apart_marks(text.translate(DRAWN_AS_APART), loose)
     normalize = unicodedata.normalize
     s = normalize("NFD", normalize("NFD", text).translate(INVISIBLE).translate(first))
     if marks:
@@ -6773,7 +6774,7 @@ def settled(folded, blanks=True):
 
 
 @functools.lru_cache(maxsize=8192)
-def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False):
+def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False, loose=False):
     """Reading R1 of a name (R2 with capital_i, the stroke reading R3 with
     stroke, V1 to V3 with visual): the skeleton loop with the combining
     marks handled as for the state sentences (fix round 1 of PR 2, review
@@ -6794,13 +6795,14 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False)
     matches the persona names with it (Replikanti/interviewscam#28 PR 2).
     With seen, the second reading of a text (Replikanti/interviewscam#97):
     the digits a reader sees apart are held (SEEN_DIGIT_RUN), and with
-    capital_i the text is case-folded first, as the name is (small_letters)."""
+    capital_i the text is case-folded first, as the name is (small_letters).
+    With loose, a sign that its letter does not take stands apart (apart_marks)."""
     text = hold_digits(text.translate(STROKE_FORGERY), seen)
     if seen and capital_i:
         text = small_letters(text)
     if stroke:
         text = caps_l(text)
-    folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
+    folded = _skeleton(text, capital_i, True, visual, stroke, True, loose).translate(LM_AS_SPACE)
     return settled(folded.translate(DIGIT_RELEASE))
 
 
@@ -6893,13 +6895,16 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
     reading would only match a text that has one too. Past R0 such a name also
     drops its own marks of SCRIPT_MARKS_APART (drop_own_apart_marks): a text
     may have the mark (GAP takes it) or leave it out, and a name that kept it as
-    APART would be missed in the second (Replikanti/interviewscam#65 D4). A sign
-    that its letter does not take drops with them (loose_sign,
-    Replikanti/interviewscam#107 D4). Past R0 a text that is no name and has a
-    shorthand format control gives the fold of each of its box_forms, the
-    earlier reading first, SECOND_READING between; with drawn the caller does
-    that, because it draws each form itself. Past R0 each fold with one of
-    late_marks is read both ways (late_forms), a name without them."""
+    APART would be missed in the second (Replikanti/interviewscam#65 D4). A text
+    that is no name and holds a sign that its letter does not take
+    (holds_loose_sign) gives these folds once more, with the sign apart, so a
+    name that ends before the sign is found, and no name that the first folds
+    find is lost (Replikanti/interviewscam#107). Past R0 a text that is no name
+    and has a shorthand format control gives the fold of each of its box_forms,
+    the earlier reading first, SECOND_READING between; with drawn the caller
+    does that, because it draws each form itself. Past R0 each of these folds
+    with one of late_marks is read both ways (late_forms), a name without
+    them."""
     if reading == 0:
         return defer_apart_marks(fold_words(text))
     unseen = ""
@@ -6916,8 +6921,11 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
             return unseen
     fold = skeleton_fold if cache else skeleton_fold.__wrapped__
     folded = late_forms(fold(text, capital_i, visual and not drawn, stroke), name)
-    if not name and reads_twice(shown, capital_i):
-        folded += SECOND_READING + late_forms(fold(shown, capital_i, False, stroke, True), False)
+    if not name:
+        twice, loose = reads_twice(shown, capital_i), holds_loose_sign(shown)
+        for seen, apart in ((True, False), (False, True), (True, True)):
+            if twice >= seen and loose >= apart:
+                folded += SECOND_READING + late_forms(fold(shown, capital_i, False, stroke, seen, apart), False)
     return unseen + SECOND_READING + folded if unseen and folded != unseen else folded
 
 
@@ -7777,8 +7785,8 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     # again in both folds (defer_apart_marks), so the run ends before it.
     # In R0 the run is empty before a sign that the name's last character does
     # not take (LETTER_SIGNS_APART): an empty run, not a failed match, so the
-    # bound after it still decides. Past R0 apart_marks has made the sign a
-    # separator already (Replikanti/interviewscam#107).
+    # bound after it still decides. Past R0 the text is read once more with a
+    # separator there (name_fold, Replikanti/interviewscam#107).
     last = tokens[-1].translate(MARKS_DROPPED)[-1:] if tokens else ""
     run = f"{end_marks(script_word(last) if last else '')}*+"
     if not reading and tokens and (signs := LETTER_SIGNS_APART.get(tokens[-1][-1])):
