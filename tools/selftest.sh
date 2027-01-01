@@ -6234,6 +6234,239 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-hangul-filler-set", got == (True, []), f"got (the four, members off) {got!r}")
+# The four shorthand format controls U+1BCA0 to U+1BCA3 (SHORTHAND_CONTROLS,
+# Replikanti/interviewscam#70) draw as a box in every measured family, while
+# INVISIBLE drops them and rule X9 of the bidi algorithm removes them. Past R0
+# one reads as APART, as a filler does, and visual_indices puts it back at the
+# level of the character before it and of the one after it. Per member of a
+# literal list, name_pattern and R5: glued to the next word, between and
+# inside the words, at the head and the tail, before a mark drawn apart and
+# before a mark of the letter in front of it, at an initial, after a
+# right-to-left look-alike ("ol" drawn from U+05D5 U+05E1) that ends in the
+# name or at its edge, before right-to-left text, in a word of capitals and
+# next to digits; then a box alone, the name inside a longer word, and the
+# label after the box. The places need both levels: "Riley Car" + VS + f is
+# read only at the level after f, A + f + VS + "x" in V1 to V3 only at the
+# level before it.
+SHORTHAND = (0x1BCA0, 0x1BCA1, 0x1BCA2, 0x1BCA3)
+try:
+    VS, Rl, Oliver = "\u05d5\u05e1", "Riley Placeholder", "Oliver Page"
+    kamal, drawn = "\u0915\u092e\u0932\u094d", [4, 5, 6]
+    bad = []
+    for cp in SHORTHAND:
+        f = chr(cp)
+        cases = [(A, A + f + "Consulting", [1, 2, 3], 1), (A, "Avery" + f + "Exampleton x", STORED, 1),
+                 (A, "Avery Exam" + f + "pleton x", STORED, 0), (A, f + A + " x", STORED, 0),
+                 (A, A + f, STORED, 0), (A, "A" + f + "\u20d2very Exampleton x", [1, 2, 3], 1),
+                 ("Avery J. Exampleton", "Avery J" + f + ". Exampleton", STORED, 0),
+                 (Rl, "Riley Placeh" + VS + "der" + f + "Consulting", drawn, 4),
+                 (Rl, "Riley Placeh\u05d5" + f + "\u05e1der x", drawn, 4),
+                 ("Riley Carol", "Riley Car" + VS + f + "Consulting", drawn, 4),
+                 ("Riley Carol", "Riley Car" + f + VS + "Consulting", drawn, 4),
+                 (A, A + f + VS + "x", [1, 2, 3, 4, 5, 6], 1),
+                 (Oliver, "Consulting" + f + VS + "iver Page x", drawn, 4),
+                 (Oliver, "Consulting" + VS + f + "iver Page", drawn, 4),
+                 ("Mila Placeholder", "Ask x" + f + "MlLA PLACEHOLDER", [3], 3),
+                 ("Riley 10", "Riley 10" + f + "20", [1, 2, 3], 1),
+                 (kamal, "\u0915" + f + "\u0947\u092e\u0932\u094d", [1, 2, 3], 1),
+                 (A, f, [], None), (A, "X" + A + f, [], None), (A, A[:-2] + "onian" + f + "x", [], None)]
+        for n, t, *want in cases:
+            got = [hits(n, t), sc.r5_reading(sc.r5_patterns(n), t)]
+            if got != want:
+                bad.append((ascii(n), ascii(t), got))
+        for n, t, want in ((A, A + f + L, STORED), (A, A + " " + f + L, STORED),
+                           (Rl, "Riley Placeh" + VS + "der" + f + L, drawn)):
+            if labelled(n, t) != want:
+                bad.append((ascii(n), "labelled", ascii(t), labelled(n, t)))
+    n_cases = len(cases)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    n_cases, bad = 0, [repr(exc)]
+row("name-shorthand-controls", n_cases == 20 and not bad, f"wrong (name, text, [readings, R5]): {bad!r}")
+# A box ends or starts a name wherever a space does: for names and words
+# next to them that are left-to-right, right-to-left, digits or kana at the
+# touching end, on both sides, every reading past R0 (and R5) that finds the
+# text with U+0020 finds it with one of the four in its place. With one place
+# per box instead of two this fails, whichever of the two levels it is.
+try:
+    names = [(A, A), ("Riley Carol", "Riley Car" + VS), (Oliver, VS + "iver Page"),
+             ("Riley 10", "Riley 10"), ("Carol 12", "Car" + VS + " 12"),
+             ("\u05d9\u05e2\u05dc \u05dc\u05d5\u05d9",) * 2, ("\u30ac\u30af",) * 2]
+    sides = ["", "Consulting", VS, "x" + VS, VS + "x", "12", "\u05d012", "\u30ab\u30ca", "!",
+             "ab \u05e1 12", "\n" + VS]
+    count, found, bad = 0, 0, []
+    for name, spelled in names:
+        patterns = sc.r5_patterns(name)
+        for head, tail in itertools.product(sides, repeat=2):
+            for form in (head + spelled + "@" + tail, head + "@" + spelled + tail, head + "@" + spelled + "@" + tail):
+                space, box = form.replace("@", " "), form.replace("@", chr(SHORTHAND[count % 4]))
+                count += 1
+                want = set(hits(name, space)) - {0}
+                found += bool(want)
+                if want - set(hits(name, box)) or (sc.r5_reading(patterns, space) is not None
+                                                   and sc.r5_reading(patterns, box) is None):
+                    bad.append((ascii(name), ascii(box)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    count, found, bad = 0, 0, [repr(exc)]
+row("name-shorthand-like-space", found > 1000 and not bad,
+    f"{count} texts, {found} hold the name with a space; missed with a box: {len(bad)}, first {bad[:3]!r}")
+# The set itself: exactly the four; each in INVISIBLE (R0 and the host fold
+# drop them), Bidi_Class BN in the vendored table (so X9 removes them),
+# looked through by UNSEEN (a stored name is searched without one too) and
+# no blank of the verdict phrases.
+try:
+    bn = [cp for cp in range(0x110000) if classes[cp] == sc.BIDI_CLASSES.index("BN")]
+    got = (sorted(sc.SHORTHAND_CONTROLS) == list(SHORTHAND),
+           [f"U+{cp:04X}" for cp in SHORTHAND if cp not in sc.INVISIBLE or cp not in bn
+            or not re.fullmatch(sc.UNSEEN, chr(cp)) or cp in sc.BLANKS_AS_APART])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-shorthand-control-set", got == (True, []), f"got (the four, members off) {got!r}")
+# visual_order places each of the four at the level of the character before
+# it (0 at the start of a paragraph) and, where the one after it (0 at the
+# end) has another level, at that one too, so a box at the edge of a
+# right-to-left run stands on both sides of it: next to a digit (level 2),
+# doubled, before a neutral inside the run, and per paragraph. In a paragraph
+# without right-to-left text nothing moves.
+try:
+    b, v, s = "\U0001bca0", "\u05d5", "\u05e1"
+    cases = [("a" + b + "b", "a" + b + "b"), (b, b), (v + s + b, b + s + v + b), (b + v + s + " c", b + s + v + b + " c"),
+             ("c" + b + v + s + "d", "c" + b + s + v + b + "d"), ("c" + v + s + b + "d", "c" + b + s + v + b + "d"),
+             (v + b + s, s + b + v), ("c" + b + b + v + s + "d", "c" + b * 3 + s + v + b + "d"),
+             (v + b + "12 c", b + "12" + b + v + " c"), (v + s + b + "!" + v + " c", v + "!" + b + s + v + " c"),
+             (v + s + b + "\n" + v + s, b + s + v + b + "\n" + s + v), (v + s + "\n" + b, s + v + "\n" + b)]
+    bad = [(ascii(t), ascii(sc.visual_order(t))) for t, want in cases if sc.visual_order(t) != want]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("visual-order-shorthand", not bad, f"wrong (text, drawn): {bad!r}")
+# Every other BN code point of the vendored table stays removed (X9), so a
+# text without one of the four reads as before, and an invisible one glued
+# between a name and the next word still splits nothing. Those that are no
+# Default_Ignorable are the C0 and C1 controls and the noncharacters, which a
+# browser does draw (Replikanti/interviewscam#108).
+try:
+    others = [cp for cp in bn if cp not in SHORTHAND]
+    bad = [f"U+{cp:04X}" for cp in others
+           if sc.visual_order("ab \u05d5" + chr(cp) + "\u05e1 cd") != "ab \u05e1\u05d5 cd"]
+    seen = [cp for cp in others if cp not in sc.INVISIBLE]
+    controls = [cp for cp in seen if unicodedata.category(chr(cp)) == "Cc"]
+    nonchars = [cp for cp in seen if cp & 0xFFFE == 0xFFFE or 0xFDD0 <= cp <= 0xFDEF]
+    glued = [(hits(n, t), sc.r5_reading(sc.r5_patterns(n), t))
+             for n, t in ((A, A + "\u200bConsulting"), (Rl, "Riley Placeh" + VS + "der\u200bConsulting"))]
+    got = (bad[:5], len(others) > 4000, sorted(controls + nonchars) == seen, glued)
+    counts = f"{len(bn)} BN, {len(others)} removed, {len(controls)} controls and {len(nonchars)} noncharacters drawn"
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = counts = repr(exc)
+row("visual-order-other-bn", got == ([], True, True, [([], None)] * 2),
+    f"{counts}; got (kept, enough, the drawn ones, glued) {got!r}")
+# A text with a shorthand format control is also read as if the control drew
+# nothing (box_forms, fix round 1 of the PR for Replikanti/interviewscam#70),
+# so no name that was found before is lost: the readings of name_fold (rule
+# 12), R5, rule 4 on a parsed page and rule 9. A box between a letter outside
+# ASCII and the digits of a name (review finding 1a: only rules 4 and 9, which
+# fold the drawn text, ever found it), behind the digits in a right-to-left
+# run (1b), inside a Hangul syllable in conjoining jamo (finding 2), a name
+# stored with a box (the last one: only R5 reads its digits as letters), and
+# an attribute value. A labelled name stays without a finding.
+try:
+    def page_rules(name, text, aliases=()):
+        record = types.SimpleNamespace(
+            section="reports", rel="content/reports/persona-1.md", data={}, artifacts=[],
+            params={"name_type": "persona", "name": name, "aliases": list(aliases)})
+        page = sc.parse_render_page("<!doctype html><html lang=en><head><title>x.</title></head><body>"
+                                    + "".join(f"<p>{part}</p>" for part in text.split("\n")) + "</body></html>")
+        return ([m[1] for p in sc.persona_label_problems(page, [record])
+                 if (m := re.search(r"the params\.(\S+) .* renders without", p))],
+                len(sc.hidden_name_problems([text], [record])))
+    jamo = ("\uae40\ubbfc\u110c", "\u116e\u11ab")
+    bad = []
+    for cp in SHORTHAND:
+        f = chr(cp)
+        for n, t, want, r5 in (
+                ("Riley Zoë2010", f"Ask Riley Z\u05e1ë{f}2010 x", [], None),
+                ("Riley Zoë2010", f"Ask Rile\u0443 Zoë{f}2010 x\nיעל לוי", [], None),
+                ("Riley Alena10", f"Ask Ri\u05d5ey Alen\u0430{f}10 x", [], None),
+                ("Carol 12", f"Car\u05e1l\u05e1 12{f}\u05d5", [6], 6),
+                ("Carol 12", f"Caro\u05d5-12{f}\u05d51", [1, 2, 3, 4, 5, 6], 6),
+                ("Lil 12", f"Li\u05d5(12{f}\u05d51", [1, 2, 3, 4, 5, 6], 6),
+                ("\uae40\ubbfc\uc900", jamo[0] + f + jamo[1], [1, 2, 3], 1),
+                ("\uae40\ubbfc\uc900 Carol", jamo[0] + f + jamo[1] + " C\u0430rol", [1, 2, 3], 1),
+                (jamo[0] + f + jamo[1], "\uae40\ubbfc\uc900 x", [0, 1, 2, 3], 1),
+                (f"Riley Zoë{f}2010", "Ask Riley Zoë2010 x", [0, 1, 2, 3], 0),
+                (f"Riley 1{f}0", "Ask Riley lo x", [], 1)):
+            got = hits(n, t), sc.r5_reading(sc.r5_patterns(n), t), page_rules(n, t)
+            if got != (want, r5, (["name"], 1) if "lo x" not in t else ([], 0)):
+                bad.append((ascii(n), ascii(t), got))
+        # A stored name can hold the control as a character reference, which
+        # written_variants decodes, once more where it strips the markup.
+        for ref in (f"&#x{cp:X};", f"&#X{cp:x};", f"&#{cp};", f"&amp;#x{cp:X};", f"&amp;#{cp};",
+                    f"\\&#x{cp:X};", f"<b>&#{cp};</b>"):
+            if (got := sc.r5_reading(sc.r5_patterns(f"Riley 1{ref}0"), "Ask Riley lo x")) != 1:
+                bad.append(("reference", ref, got))
+        if (got := page_rules("Riley Zoë2010", f'x</p><p title="Riley Z\u05e1ë{f}2010">x')[0]) != ["name"]:
+            bad.append(("attribute", got))
+        for n, alias, t in (("Riley Zoë2010", "Riley", f"Riley Zoë{f}2010{L}"),
+                            ("Riley Placeholder", "Riley", f"Riley{f}Placeholder{L}"),
+                            (f"Riley Zoë{f}2010", "Riley", f"Riley Zoë{f}2010{L}"),
+                            ("\uae40\ubbfc\uc900", "\uae40", jamo[0] + f + jamo[1] + L)):
+            if (got := page_rules(n, t, [alias])[0]) != []:
+                bad.append(("labelled", ascii(n), ascii(t), got))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("name-shorthand-read-both-ways", not bad, f"wrong (name, text, (readings, R5, (rule 4, rule 9))): {bad[:6]!r}")
+# An own-artifact box next to a name of a right-to-left look-alike (review
+# finding 3, rule 4 on the record's own page): the copy of a control that
+# starts or ends the artifact is drawn on the other side of the run and must
+# not set a span marker inside the name, also where the control glues a word
+# to that name. The artifact itself stays exempt.
+try:
+    VS, bad = "\u05d5\u05e1", []
+    tag = f' <span class=persona-label>{sc.PERSONA_LABEL}</span>'
+    for cp in SHORTHAND:
+        f = chr(cp)
+        for value, before, after, want in (
+                (f + "riley.carol", "Ask Riley Car" + VS, "", 1), ("riley.carol" + f, "Ask Riley Car" + VS, "", 1),
+                (f + "riley.carol", "Ask Consulting" + f + "Riley Car" + VS, "", 1),
+                (f + "riley.carol", "Ask Riley Carol", "", 1), (f + "riley.carol", "Ask ", "", 0),
+                ("riley.carol" + f, "Ask ", " x", 0), ("riley.car" + VS + f, "Ask ", "", 0),
+                (f + "riley.car" + VS, "Ask " + VS + " ", "", 0)):
+            record = types.SimpleNamespace(
+                section="reports", rel="content/reports/persona-1.md", slug="persona-1", data={"title": "x"},
+                artifacts=[("params.artifacts.handles[0]", value)],
+                params={"name_type": "persona", "name": "Riley Carol", "aliases": [],
+                        "artifacts": {"handles": [value]}})
+            page = sc.parse_render_page(
+                f"<!doctype html><html lang=en><head><title>x.</title></head><body><h1>{sc.record_title(record)}</h1>"
+                f"<p>{before}<code class=artifact>{value}</code>{tag}{after}</p></body></html>")
+            got = (len(sc.own_artifact_boxes(page, record)),
+                   sum("renders without" in p for p in sc.persona_label_problems(page, [record], record)))
+            if got != (1, want):
+                bad.append((ascii(value), ascii(before), got, want))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("name-shorthand-own-box", not bad, f"wrong (artifact, text before, (boxes, findings), want): {bad!r}")
+# What the reading as if it drew nothing stands on (BOX_AS_UNSEEN): the four
+# read as a BN character that is invisible, looked through by UNSEEN and not
+# kept, so every step treats it as it treated them before. Against random
+# texts: the fold of a text with a control holds its fold as such a text
+# whole, in front of SECOND_READING; and every reading of the names and
+# patterns equals the one with the control written so.
+try:
+    draw, bad = random.Random(70), []
+    stand_in = set(sc.BOX_AS_UNSEEN.values())
+    props = [(c, ord(c) in sc.INVISIBLE, classes[ord(c)] == sc.BIDI_CLASSES.index("BN"),
+              bool(re.fullmatch(sc.UNSEEN, c)), ord(c) in sc.SHORTHAND_CONTROLS) for c in stand_in]
+    chars = [*"ab 1l0IM.'\n", *"\u05d5\u05e1\u05d0ë\uae40\u110c\u116e\u11ab\u30ab\u3099\u0301\u0947\u3164\u200b", *map(chr, SHORTHAND)]
+    for _ in range(3000):
+        t = "".join(draw.choice(chars) for _ in range(draw.randint(1, 12)))
+        u = t.translate(sc.BOX_AS_UNSEEN)
+        for r in R:
+            old, both = sc.name_fold(u, r), sc.name_fold(t, r)
+            if both != old and not both.startswith(old + sc.SECOND_READING if old else ""):
+                bad.append((r, ascii(t)))
+    got = (sorted(sc.BOX_AS_UNSEEN) == list(SHORTHAND), [p[1:] for p in props], bad[:5])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-shorthand-as-unseen", got == (True, [(True, True, True, False)], []), f"got {got!r}")
 # R5 with a filler where a name has its space (Replikanti/interviewscam#90):
 # per filler and for two names, the filler for the space, doubled, inside a
 # word plus one for the space (all R1), and next to a space or only inside a
@@ -8291,19 +8524,35 @@ got = (sc.name_pattern("ˌ", 0) is sc.NEVER, sc.name_pattern("ˌ", 1) is sc.NEVE
 row("name-pattern-folds-to-nothing", got == (False, True, False, True, [0], False, [0]),
     f"got {got!r}")
 O, C = sc.SPAN_OPEN, sc.SPAN_CLOSE
+# A shorthand format control is drawn at both ends of a right-to-left run
+# (Replikanti/interviewscam#70) and sets no span marker: it stands in the
+# span of the character before it, or in none, so the exemption of the text
+# in a span holds and no marker lands inside a name next to one.
+box = "\U0001bca0"
 got = (sc.visual_spans(f"x {O}אב{C} y"), sc.visual_spans(f"א{O}בc{C}"),
-       sc.visual_spans(f"x {O}ab{C} y"), sc.visual_spans("x אב y"))
+       sc.visual_spans(f"x {O}ab{C} y"), sc.visual_spans("x אב y"),
+       sc.visual_spans(f"x {O}אב{C}{box} y"), sc.visual_spans(f"x {O}אב{box}{C} y"),
+       sc.visual_spans(f"xאב{O}{box}y{C}"), sc.visual_spans(f"{O}x{box}{C}אבy"))
 row("visual-spans", got == (f"x {O}בא{C} y", f"{O}ב{C}א{O}c{C}",
-                            f"x {O}ab{C} y", "x בא y"), f"got {got!r}")
+                            f"x {O}ab{C} y", "x בא y", f"x {box}{O}בא{box}{C} y",
+                            f"x {box}{O}בא{box}{C} y", f"x{box}בא{box}{O}y{C}",
+                            f"{O}x{box}{C}בא{box}y"), f"got {got!r}")
 # U+10CA5, the one capital of CAPITAL_L that R2 reads as neither "i" nor
 # "l", tells R3 (from R1) from a fold of R2.
 texts = ["Riley Placehוסder", "RΙLEY |nfo", "plain text", "Mоrgan א",
          "\U00010ca5ay", "Ali|א \ue002", "Avery\u4e28Exampleton \u2f01 \ue003 RlLEY 2026-11-01",
-         "Avery 10\u02bc", "Bi\u200b11\u200by", "ЛУКА\u316442", "Placehוסder 10\u02bcs ЛУКА"]
-drawn = [sc.visual_order(t) for t in texts]
-memo = {}
-bad = [r for r in R if sc.reading_folds(texts, drawn, r, memo, 2)
-       != [sc.name_fold(t, r) for t in texts]]
+         "Avery 10\u02bc", "Bi\u200b11\u200by", "ЛУКА\u316442", "Placehוסder 10\u02bcs ЛУКА",
+         "Placehוסder\U0001bca0Consulting"]
+# A text with a shorthand format control goes in as its two forms (box_forms,
+# as NameTexts and rule 9 give them), which name_fold joins.
+forms = [form for t in texts for form in sc.box_forms(t)]
+drawn = [sc.visual_order(t) for t in forms]
+memo, bad = {}, []
+for r in R:
+    folds = dict(zip(forms, sc.reading_folds(forms, drawn, r, memo, 2)))
+    joined = [sc.SECOND_READING.join(dict.fromkeys(f for form in sc.box_forms(t) if (f := folds[form]))) for t in texts]
+    if [sc.name_fold(t, r) for t in texts] != (joined if r else [folds[t] for t in texts]):
+        bad.append(r)
 row("reading-folds", not bad, f"readings that differ from name_fold: {bad}")
 
 # The guard's pin on built roots: every vendored file is copied unless the

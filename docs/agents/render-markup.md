@@ -165,7 +165,10 @@ These are the readings of the state sentence alone. Names have their own set und
   left-to-right paragraph without explicit formatting characters, `bidi_resolve`, X9, W1 to W7, N0,
   N1, N2, I1, L1 and L2, with the classes and brackets of the vendored `DerivedBidiClass.txt` and
   `BidiBrackets.txt` of Unicode 18.0.0, held to the 45,807 lines of
-  `tools/unicode/BidiCharacterTest-ltr.txt` by `confusables/bidi-conformance`), so a right-to-left
+  `tools/unicode/BidiCharacterTest-ltr.txt` by `confusables/bidi-conformance`; of the BN characters
+  X9 removes, `visual_indices` puts back only the four `SHORTHAND_CONTROLS`, which draw as a box, at
+  the level before and the level after them, `confusables/visual-order-shorthand`,
+  `visual-order-other-bn`, Replikanti/interviewscam#70), so a right-to-left
   look-alike that draws reversed (U+10C21 + U+05E1 stored for `rn o`, drawn `o rn`) is read as
   drawn;
 

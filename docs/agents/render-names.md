@@ -179,7 +179,11 @@ Replikanti/interviewscam#86), `confusables/name-table-mark-sets`, `name-table-ma
 `name-caps-l-linear`, `name-hangul-filler-before-mark`, `name-kana-voiced-decomposed`,
 `name-kana-lookalike-both-ways`, `name-kana-mark-no-voiced-form`, `name-kana-mark-voiced-stays`,
 `name-kana-mark-pattern`, `render-persona/name-hangul-filler-3164-about-page`,
-`records-persona/name-hangul-filler-in-body`),
+`records-persona/name-hangul-filler-in-body`; from Replikanti/interviewscam#70 a shorthand
+format control, drawn as a box, reads as `APART` as well, `SHORTHAND_CONTROLS`, also in V1 to V3,
+`confusables/name-shorthand-controls`, `name-shorthand-like-space`, `name-shorthand-control-set`, and
+a text with one is read once more as if it drew nothing, `box_forms`, `BOX_AS_UNSEEN`,
+`name-shorthand-read-both-ways`, `name-shorthand-as-unseen`, `name-shorthand-own-box`),
 
 so it never ends between a letter and its mark (`ใจดี` read as `ใจด` looked for the label at U+0E35:
 `render/pass-persona-alias-ends-in-mark`, `pass-persona-alias-two-tokens-ends-in-mark`,
