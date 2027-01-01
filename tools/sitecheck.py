@@ -213,7 +213,8 @@ HANGUL_FILLERS = (0x115F, 0x1160, 0x3164, 0xFFA0)
 # (Replikanti/interviewscam#70). A literal, because the set is a measurement
 # of fonts, not a Unicode property: the other default ignorables of class BN
 # draw nothing. INVISIBLE keeps them, for R0 and the host fold, and so does
-# UNSEEN, so a name stored with one is searched with and without it.
+# UNSEEN. A text with one is read a second time as if it drew nothing
+# (box_forms), and a name stored with one is read only so (BOX_AS_UNSEEN).
 SHORTHAND_CONTROLS = (0x1BCA0, 0x1BCA1, 0x1BCA2, 0x1BCA3)
 # The controls a browser draws as nothing and no fold drops: of U+0001 to
 # U+001F and U+007F to U+009F only U+007F adds 0.00 px in headless Chrome 143
@@ -1154,8 +1155,10 @@ def word_variants(text, reading=0, name=False):
     its drawn order whether or not that differs from the stored one, and
     past R0 each variant stands next to its form without the invisibles
     that draw nothing (UNSEEN), because the fold keeps many of them as APART
-    and a text can leave them out (Replikanti/interviewscam#98)."""
-    variants = written_variants(text)
+    and a text can leave them out (Replikanti/interviewscam#98). A shorthand
+    format control of a name draws nothing here (BOX_AS_UNSEEN), so a name
+    with one between two digits still reads them as letters."""
+    variants = written_variants(text.translate(BOX_AS_UNSEEN) if name else text)
     if reading and name:
         variants |= {re.sub(UNSEEN, "", v) for v in variants}
     if reading and name and not NAME_READING_FORMS[reading][1]:
@@ -5731,6 +5734,12 @@ CJK_STROKE = "\u4e28"
 APART = "\ue004"
 FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
 DRAWN_AS_APART = {**FILLERS_AS_APART, **dict.fromkeys(SHORTHAND_CONTROLS, APART)}
+# A shorthand format control as if it drew nothing: U+2060 is in INVISIBLE and
+# UNSEEN and of class BN as the four are, and nothing keeps it, so a text
+# written with it reads as the text did before Replikanti/interviewscam#70.
+# Every text with a control is read so as well (box_forms), and a name with
+# one only so.
+BOX_AS_UNSEEN = dict.fromkeys(SHORTHAND_CONTROLS, "\u2060")
 # What the verdict phrases (verdict_phrases) read as APART: every code point
 # that the site's font stacks draw as a blank and that str.split does not
 # take as whitespace, the four Hangul fillers and U+2800, the braille blank
@@ -5885,17 +5894,18 @@ DIGIT_RELEASE = str.maketrans({chr(0xE010 + d): str(d) for d in range(10)})
 # makes it letters, and the invisibles that draw nothing (UNSEEN) are looked
 # through, between the digits too. The Hangul fillers are not in UNSEEN,
 # because they draw a blank and separate. The four SHORTHAND_CONTROLS are,
-# although they draw a box: word_variants takes the UNSEEN out of a stored
-# name, so a name stored with one is also found in the text without it, and
-# digits next to one read as before. The lookbehind for UNSEEN lets a
-# match start only at the head of a run of invisibles, so the scan stays
-# linear, and the quantifiers are possessive, so a run is never cut back.
+# although they draw a box: digits next to one read as before, and a name
+# stored with one reads as the name without it. The lookbehind for UNSEEN
+# lets a match start only at the head of a run of invisibles, so the scan
+# stays linear, and the quantifiers are possessive, so a run is never cut
+# back.
 UNSEEN = mark_class(sorted(set(INVISIBLE) - set(HANGUL_FILLERS)))
 SEEN_DIGIT_RUN = re.compile(rf"(?<![0-9A-Za-z])(?<!{UNSEEN}){UNSEEN}*+[0-9](?:{UNSEEN}*+[0-9])++"
                             rf"{UNSEEN}*+(?![0-9A-Za-z])")
-# What stands between the two readings of a text: the table reads "0" as
-# "o", so no name written in letters and digits folds to a lone "0", and
-# none runs from the first reading into the second.
+# What stands between the two readings of a text, and between those of its
+# two box_forms: the table reads "0" as "o", so no name written in letters
+# and digits folds to a lone "0", and none runs from one reading into the
+# next.
 SECOND_READING = " 0 "
 # U+0345 and every letter that holds it, all in the Greek Extended block
 # (confusables/name-second-reading-classes). str.casefold turns the mark into
@@ -6359,8 +6369,8 @@ def order_with_boxes(cps, levels):
     BN, and, where the one after it (0 at the end) has another level, a
     second time at that level, where headless Chrome 143 draws the box. One
     place alone misses names at the edge of a right-to-left run
-    (Replikanti/interviewscam#70, ADR-0004), and APART, which a box reads
-    as, does no harm where it stands twice."""
+    (Replikanti/interviewscam#70, ADR-0004). Where the box changes how the
+    text next to it reads, the form without it finds the name (box_forms)."""
     after, level = [0] * len(cps), 0
     for k in range(len(cps) - 1, -1, -1):
         after[k] = level
@@ -6423,8 +6433,10 @@ def visual_spans(text):
     change the order around them, and are set again around every run of
     characters of one span in the drawn order. So a name drawn wholly
     inside one own-artifact box stays exempt, and a reordering that
-    carries it across a box's edge leaves it in the scan. A character that
-    visual_indices gives twice belongs to its span in both places."""
+    carries it across a box's edge leaves it in the scan. A shorthand format
+    control sets no marker: it stands in the span it is drawn in or behind,
+    because its second place can be inside a name outside its own span, which
+    a marker would cut (Replikanti/interviewscam#70 fix round 1)."""
     if SPAN_OPEN not in text and SPAN_CLOSE not in text:
         return visual_order(text)
     chars, owner, stack, count = [], [], [], 0
@@ -6443,7 +6455,7 @@ def visual_spans(text):
         return text
     out, current = [], 0
     for i in visual_indices(plain):
-        if owner[i] != current:
+        if owner[i] != current and ord(plain[i]) not in SHORTHAND_CONTROLS:
             if current:
                 out.append(SPAN_CLOSE)
             if owner[i]:
@@ -6619,6 +6631,18 @@ def reading_note(reading):
     return DRAWN_NOTE if NAME_READING_FORMS[reading][2] else LOOKALIKE_NOTE
 
 
+def box_forms(text):
+    """The forms of a text in which the readings past R0 look for a name: the
+    text, and before it, when it holds a shorthand format control, the text
+    as if the control drew nothing (BOX_AS_UNSEEN). A control that separates
+    ends a word, but it also holds the digits next to it, and keeps the jamo
+    of a Hangul syllable apart, so the one form finds names that the other
+    misses. The first form is the reading of before Replikanti/interviewscam#70,
+    so no name that it found is lost (fix round 1)."""
+    unseen = text if text.isascii() else text.translate(BOX_AS_UNSEEN)
+    return [text] if unseen == text else [unseen, text]
+
+
 def name_fold(text, reading, drawn=False, cache=True, name=False):
     """text under one reading of NAME_READINGS. With drawn, text is
     already in the order a browser draws it (visual_spans, or a name
@@ -6633,9 +6657,15 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
     reading would only match a text that has one too. Past R0 such a name also
     drops its own marks of SCRIPT_MARKS_APART (drop_own_apart_marks): a text
     may have the mark (GAP takes it) or leave it out, and a name that kept it as
-    APART would be missed in the second (Replikanti/interviewscam#65 D4)."""
+    APART would be missed in the second (Replikanti/interviewscam#65 D4). Past R0
+    a text that is no name and has a shorthand format control gives the fold of
+    each of its box_forms, the earlier reading first, SECOND_READING between;
+    with drawn the caller does that, because it draws each form itself."""
     if reading == 0:
         return defer_apart_marks(fold_words(text))
+    unseen = ""
+    if not (name or drawn) and len(forms := box_forms(text)) > 1:
+        unseen = name_fold(forms[0], reading, cache=cache)
     if name:
         text = drop_own_apart_marks(text)
     capital_i, stroke, visual = NAME_READING_FORMS[reading]
@@ -6644,12 +6674,12 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
         order = visual_order if cache else visual_order.__wrapped__
         shown = order(text)
         if shown == text:
-            return ""
+            return unseen
     fold = skeleton_fold if cache else skeleton_fold.__wrapped__
     folded = fold(text, capital_i, visual and not drawn, stroke)
-    if name or not reads_twice(shown, capital_i):
-        return folded
-    return folded + SECOND_READING + fold(shown, capital_i, False, stroke, True)
+    if not name and reads_twice(shown, capital_i):
+        folded += SECOND_READING + fold(shown, capital_i, False, stroke, True)
+    return unseen + SECOND_READING + folded if unseen and folded != unseen else folded
 
 
 def reading_folds(texts, drawn, reading, memo, uncached):
@@ -6660,7 +6690,8 @@ def reading_folds(texts, drawn, reading, memo, uncached):
     of the table), and V1 to V3 read each text in its drawn form (drawn, a
     list of the same length: the text in the order a browser draws it),
     "" where it draws as stored. The first uncached texts are folded
-    without the caches (whole pages and files, read once)."""
+    without the caches (whole pages and files, read once). Each text is read
+    as it is, so the caller gives every form of box_forms as a text."""
     if reading not in memo:
         if reading == 0:
             out = [defer_apart_marks(fold_words(t)) for t in texts]
@@ -6672,7 +6703,7 @@ def reading_folds(texts, drawn, reading, memo, uncached):
                    else name_fold(form, reading, drawn=True, cache=i >= uncached)
                    for i, form in enumerate(drawn)]
         else:
-            out = [name_fold(t, reading, cache=i >= uncached) for i, t in enumerate(texts)]
+            out = [name_fold(t, reading, drawn=True, cache=i >= uncached) for i, t in enumerate(texts)]
         memo[reading] = out
     return memo[reading]
 
@@ -7444,7 +7475,12 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
 
     alone is for the call that name_pattern makes itself: V1 to V3 search a name
     whose apostrophe at an end touches a word of more than one letter as it is
-    drawn alone, and as it is drawn inside text of the direction of that word."""
+    drawn alone, and as it is drawn inside text of the direction of that word.
+
+    A shorthand format control of the name draws nothing here (BOX_AS_UNSEEN),
+    so a label after the name covers an alias inside it in both box_forms of
+    the text (label_covers)."""
+    name = name.translate(BOX_AS_UNSEEN)
     visual = reading != 0 and NAME_READING_FORMS[reading][2]
     source, both = name, False
     if visual:
@@ -8367,11 +8403,11 @@ class NameTexts:
     content (fix round 4 of PR 1: either alone misses a name split by what
     the other holds, a hidden span inside it or the hidden Copy button
     between two boxes), then every attribute value and JSON-LD string
-    (page_value_texts). V1 to V3 read the two bidi_text forms through
-    visual_spans, each block a paragraph of its own, and each value as one
-    paragraph; the tight and spaced texts they read as stored. The joined
-    texts keep the elements in spans between SPAN_OPEN and SPAN_CLOSE;
-    get() flags them, because only they take the span exemption."""
+    (page_value_texts), each in all of its box_forms. V1 to V3 read the two
+    bidi_text forms through visual_spans, each block a paragraph of its own,
+    and each value as one paragraph; the tight and spaced texts they read as
+    stored. The joined texts keep the elements in spans between SPAN_OPEN and
+    SPAN_CLOSE; get() flags them, because only they take the span exemption."""
 
     def __init__(self, page, spans=frozenset(), skip=frozenset()):
         root = page.root
@@ -8379,10 +8415,11 @@ class NameTexts:
                   root.bidi_text(spans=spans), root.text(shown=False, spans=spans),
                   root.text(" ", shown=False, spans=spans),
                   root.bidi_text(shown=False, spans=spans)]
-        values = list(dict.fromkeys(page_value_texts(page, skip)))
-        self.joined = len(stored)
-        self.texts = stored + values
-        self.drawn = [visual_spans(t) if i in (2, 5) else t for i, t in enumerate(stored)] + \
+        joined = [(form, i in (2, 5)) for i, t in enumerate(stored) for form in box_forms(t)]
+        values = list(dict.fromkeys(form for v in page_value_texts(page, skip) for form in box_forms(v)))
+        self.joined = len(joined)
+        self.texts = [t for t, _ in joined] + values
+        self.drawn = [visual_spans(t) if blocks else t for t, blocks in joined] + \
             [visual_order(v) for v in values]
         self.memo, self.pairs = {}, {}
 
@@ -9335,11 +9372,11 @@ def visibility_problems(page, counts=None):
 def hidden_name_problems(texts, hidden):
     """Rule 9: no name or alias of a hidden persona in the file, its path
     included, under any reading of NAME_READINGS (texts as file_texts reads
-    them, folded per reading on first use; Replikanti/interviewscam#28 PR
-    2). The finding names the field, never the name; the first reading that
-    finds it adds its reading_note."""
+    them, each in all of its box_forms, folded per reading on first use;
+    Replikanti/interviewscam#28 PR 2). The finding names the field, never the
+    name; the first reading that finds it adds its reading_note."""
     problems, memo = [], {}
-    texts = list(dict.fromkeys(texts))
+    texts = list(dict.fromkeys(form for t in texts for form in box_forms(t)))
     drawn = []
 
     def scans_at(reading):
