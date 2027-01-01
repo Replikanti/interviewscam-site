@@ -6396,6 +6396,12 @@ try:
             got = hits(n, t), sc.r5_reading(sc.r5_patterns(n), t), page_rules(n, t)
             if got != (want, r5, (["name"], 1) if "lo x" not in t else ([], 0)):
                 bad.append((ascii(n), ascii(t), got))
+        # A stored name can hold the control as a character reference, which
+        # written_variants decodes, once more where it strips the markup.
+        for ref in (f"&#x{cp:X};", f"&#X{cp:x};", f"&#{cp};", f"&amp;#x{cp:X};", f"&amp;#{cp};",
+                    f"\\&#x{cp:X};", f"<b>&#{cp};</b>"):
+            if (got := sc.r5_reading(sc.r5_patterns(f"Riley 1{ref}0"), "Ask Riley lo x")) != 1:
+                bad.append(("reference", ref, got))
         if (got := page_rules("Riley Zoë2010", f'x</p><p title="Riley Z\u05e1ë{f}2010">x')[0]) != ["name"]:
             bad.append(("attribute", got))
         for n, alias, t in (("Riley Zoë2010", "Riley", f"Riley Zoë{f}2010{L}"),

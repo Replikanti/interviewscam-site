@@ -1156,9 +1156,12 @@ def word_variants(text, reading=0, name=False):
     past R0 each variant stands next to its form without the invisibles
     that draw nothing (UNSEEN), because the fold keeps many of them as APART
     and a text can leave them out (Replikanti/interviewscam#98). A shorthand
-    format control of a name draws nothing here (BOX_AS_UNSEEN), so a name
-    with one between two digits still reads them as letters."""
-    variants = written_variants(text.translate(BOX_AS_UNSEEN) if name else text)
+    format control of a name draws nothing here (BOX_AS_UNSEEN), also one
+    written as a character reference, so a name with one between two digits
+    still reads them as letters."""
+    variants = written_variants(text)
+    if name:
+        variants = {v.translate(BOX_AS_UNSEEN) for v in variants}
     if reading and name:
         variants |= {re.sub(UNSEEN, "", v) for v in variants}
     if reading and name and not NAME_READING_FORMS[reading][1]:
