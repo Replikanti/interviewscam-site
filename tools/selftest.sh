@@ -4968,7 +4968,9 @@ PY
 # (Replikanti/interviewscam#28): the table has a row member-<XXXX> for
 # every code point of BIDI_CONTROLS and of ZERO_WIDTH_CONTROLS
 # (Replikanti/interviewscam#93), taken from the code, so a member left
-# without a row fails <label>/coverage. With drop, that row is left out of
+# without a row fails <label>/coverage. The 120 members of DRAWN_CONTROLS
+# need no row each (Replikanti/interviewscam#108): confusables/drawn-control-*
+# runs every one in process, and the table holds one row per class. With drop, that row is left out of
 # the table first, so the line must fail (the negative proof). -B: no
 # tools/__pycache__.
 bidi_coverage() {
@@ -5157,6 +5159,7 @@ import traceback
 import types
 import unicodedata
 import urllib.parse
+import xml.etree.ElementTree
 from pathlib import Path
 
 # From another working directory: the data path comes from sitecheck.py's
@@ -8143,10 +8146,139 @@ row("verdict-zero-width-controls", got == ((0x7F,), [], []), f"got (set, missed,
 # words; rule 19 refuses the character itself, once per file.
 try:
     got = (sc.fold_words("Li\x7fKe"), flagged("Li Ke", "Quinn Vale", "Ask Li\x7fKe x"),
-           [len(sc.bidi_file_problems([text, text])) for text in ("Ask Li\x7fKe x", "Ask Li Ke x")])
+           [len(sc.bidi_file_problems([text, text], [text, text])) for text in ("Ask Li\x7fKe x", "Ask Li Ke x")])
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got = repr(exc)
 row("name-zero-width-control", got == ("li\x7fke", ["name"], [1, 0]), f"got (fold, rule 4, rule 19) {got!r}")
+# drawn-control-* (Replikanti/interviewscam#108): the controls and
+# noncharacters of Bidi_Class BN that no fold drops (DRAWN_CONTROLS). Rule X9
+# removes them and a browser draws a sign for them, so R16 and render rule 19
+# refuse them. Every member is proven here, because a row of the two
+# bidi-cases.tsv tables takes seconds; the tables prove each class through
+# the command. BN_LEFT is derived from the vendored Unicode table, not read
+# from the constant, so a member missing there fails each row.
+BN_LEFT = [cp for cp, c in enumerate(sc.bidi_tables()[0])
+           if c == sc.BIDI_CLASSES.index("BN") and cp not in sc.INVISIBLE and cp != 0x7F]
+DRAWN_KIND = "holds the control or noncharacter "
+
+
+def r16(text):
+    """R16's findings on text as a front-matter string, then as a body line."""
+    return [[p.split("; record text")[0] for p in sc.bidi_problems(types.SimpleNamespace(
+        data=data, body=body, body_line=7))] for data, body in (({"params": {"summary": text}}, "x"), ({}, "x\n" + text))]
+
+
+def rule19(rel, text):
+    """Rule 19's findings on one built file with this text."""
+    data = text.encode("utf-8")
+    page = None if rel.endswith(".json") else sc.parse_render_page(text)
+    return [p.split("; a built page")[0] for p in sc.bidi_file_problems(
+        sc.file_texts(rel, data, page), sc.written_texts(rel, data, page))]
+
+
+def drawn_page(body):
+    return rule19("public/x/index.html", f"<!doctype html><html><body><main>{body}</main></body></html>")
+
+
+def drawn_jsonld(text):
+    return drawn_page(f"<script type=application/ld+json>{json.dumps({'name': text})}</script>")
+
+
+# drawn-control-set: the constant is that set, 54 controls and 66
+# noncharacters, and shares no member with the bidi controls.
+try:
+    got = (sorted(sc.DRAWN_CONTROLS) == BN_LEFT, len(sc.DRAWN_CONTROLS),
+           [sum(unicodedata.category(chr(cp)) == c for cp in BN_LEFT) for c in ("Cc", "Cn")],
+           sorted(sc.DRAWN_CONTROLS & {*sc.BIDI_CONTROLS, *sc.ZERO_WIDTH_CONTROLS}))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("drawn-control-set", got == (True, 120, [54, 66], []), f"got (the derived set, size, [Cc, Cn], shared) {got!r}")
+# drawn-control-refused: per member one R16 finding for a text that is the
+# character, starts or ends with it or holds it twice in a row, in front
+# matter and in the body, one for both numeric references in the body alone
+# (&#0; is U+FFFD to HTML and to Hugo), and one rule 19 finding for a page, an
+# attribute, a JSON-LD string, a JSON string and a path. Several members in
+# one text: one finding, in code point order.
+try:
+    bad = []
+    for cp in BN_LEFT:
+        c, want = chr(cp), DRAWN_KIND + f"U+{cp:04X}"
+        front, line = [f"params.summary: {want}"], [f"body line 8: {want}"]
+        texts = [(t, front) for t in (c, c + "x", "x" + c, "x" + c + c + "y")]
+        texts += [(t, []) for t in (f"x&#{cp};y", f"x&#x{cp:X};y", f"&#X{cp:04x}") if cp]
+        bad += [(f"U+{cp:04X}", ascii(t), g) for t, in_front in texts for g in (r16(t),) if g != [in_front, line]]
+        for place, g in (("page", drawn_page(f"<p>x{c}y</p>")), ("attribute", drawn_page(f'<p title="{c}">x</p>')),
+                         ("json-ld", drawn_jsonld(f"x{c}y")), ("json", rule19("public/x.json", json.dumps({"a": ["x" + c]}))),
+                         ("json key", rule19("public/x.json", json.dumps({c: 1}))), ("path", rule19(f"public/x{c}.json", "{}"))):
+            if g != [f"rule 19: {want}"]:
+                bad.append((f"U+{cp:04X}", place, g))
+    several = "x\U0010ffffy\ufdd0\x80 \x80\x01"
+    want = DRAWN_KIND + "U+0001, U+0080, U+FDD0, U+10FFFF"
+    got = (len(BN_LEFT), bad[:5], r16(several), drawn_page(f"<p>{several}</p>"))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    want, got = "", repr(exc)
+row("drawn-control-refused", got == (120, [], [[f"params.summary: {want}"], [f"body line 8: {want}"]], [f"rule 19: {want}"]),
+    "120 members" if got[0] == 120 and not got[1] else f"got (members, wrong, several in R16, several in rule 19) {got!r}")
+# drawn-control-neighbours: the other ten C0 and C1 controls (Bidi_Class B, S
+# or WS, which rule X9 keeps), the code points next to each range, the
+# references that stand for no member, and U+007F with its own finding only.
+try:
+    kept = [*range(0x09, 0x0E), *range(0x1C, 0x20), 0x85]
+    texts = ["x" + chr(cp) + "y" for cp in kept + [0x20, 0x7E, 0xA0, 0xFDCF, 0xFDF0, 0xFFFD, 0x1FFFD, 0x20000, 0x10FFFD]]
+    texts += ["x&#0;y", "x&#x0;y", "x&amp;#128;y", "x&#9;y", "x&#133;y", "x&#xFDCF;y"]
+    got = ([ascii(t) for t in texts if r16(t) != [[], []] or drawn_page(f"<p>{t}</p>") or drawn_jsonld(t)
+            or rule19("public/x.json", json.dumps([t]))],
+           [cp for cp in range(0xA0) if unicodedata.category(chr(cp)) == "Cc" and cp not in BN_LEFT] == sorted([*kept, 0x7F]),
+           r16("x\x7fy"), drawn_page("<p>x\x7fy</p>"))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+ZW = "holds the zero-width control U+007F"
+row("drawn-control-neighbours", got == ([], True, [[f"params.summary: {ZW}"], [f"body line 8: {ZW}"]], [f"rule 19: {ZW}"]),
+    f"got (refused, the ten others, U+007F in R16, in rule 19) {got!r}")
+# drawn-control-percent: a page shows a percent-encoded control as its
+# percent signs and digits, and an attacker's URL can hold one (%00), so
+# none is refused; the two other kinds are, as before.
+try:
+    def percent(text):
+        return [*sum(r16(text), []), *drawn_page(f'<p title="{text}">x {text} <a href="/?q={text}">x</a></p>'),
+                *drawn_jsonld(text), *rule19("public/x.json", json.dumps([text])), *rule19(f"public/{text}.json", "{}")]
+    got = ([f"U+{cp:04X}" for cp in BN_LEFT for q in (urllib.parse.quote(chr(cp)),) if percent(q) or percent(q.replace("%", "%25"))],
+           [len(sum(r16(t), [])) for t in ("a%7Fb", "a%E2%80%AEb")],
+           [drawn_page(f'<p title="{t}">x</p>') for t in ("a%7Fb", "a%E2%80%AEb")])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("drawn-control-percent", got == ([], [2, 2], [[f"rule 19: {ZW}"], ["rule 19: holds the bidi control U+202E RIGHT-TO-LEFT OVERRIDE"]]),
+    f"got (refused, R16 findings of the other kinds, rule 19 of the other kinds) {got!r}")
+# drawn-control-front-matter-reference: the templates escape a front-matter
+# string, so a page shows a reference there as its digits, and R16 reads this
+# kind as written there; the body is Markdown, where Hugo decodes it. The two
+# other kinds are decoded in both places, as before.
+try:
+    got = ([[len(found) for found in r16(t)] for t in (
+        "https://vendor.example/showthread.php?t=12&#14", "https://vendor.example/?t=12&#20;", "java&#1;script", "x&#xFDD0;y")],
+        [[len(found) for found in r16(t)] for t in ("x&#127;y", "x&#x202E;y", "x&rlm;y")])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("drawn-control-front-matter-reference", got == ([[0, 1]] * 4, [[1, 1]] * 3),
+    f"got (this kind, the other kinds: findings in [front matter, body]) {got!r}")
+# drawn-control-xml-reference: XML reads &#138; as U+008A, as Python's XML
+# parser shows, and HTML as a letter through windows-1252. So rule 19 refuses
+# every member as a reference in an SVG file, and one in a file of each XML
+# suffix, also in capitals; in HTML the 27 of windows-1252 pass.
+try:
+    def svg(text, suffix=".svg"):
+        return rule19(f"public/x{suffix}", f'<svg xmlns="http://www.w3.org/2000/svg"><text>{text}</text></svg>')
+    got = (xml.etree.ElementTree.fromstring("<a>&#138;</a>").text,
+           [f"U+{cp:04X}" for cp in BN_LEFT if cp for ref in (f"&#{cp};", f"&#x{cp:X};")
+            if svg(f"Morgan{ref}Placeholder") != [f"rule 19: {DRAWN_KIND}U+{cp:04X}"]],
+           [s for s in (".svg", ".xml", ".xsl", ".xslt", ".rss", ".atom", ".SVG")
+            if svg("x&#138;y", s) != [f"rule 19: {DRAWN_KIND}U+008A"]],
+           [t for t in ("x&#0;y", "x&amp;#138;y", "x&#133;y", "x%C2%8Ay") if svg(t)],
+           [cp for cp in range(0x80, 0xA0) if drawn_page(f"<p>x&#{cp};y</p>")])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("drawn-control-xml-reference", got == ("\x8a", [], [], [], [0x81, 0x8D, 0x8F, 0x90, 0x9D]),
+    f"got (XML's reading, members missed, suffixes missed, wrongly refused, refused in HTML) {got!r}")
 # verdict-lookalike-linear: no two quantified atoms side by side in a
 # look-alike pattern, read from the pattern's text, so no run can be split
 # in two ways and the cost stays linear.
@@ -14113,8 +14245,10 @@ PY
     # tests/fixtures/render/bidi-cases.tsv on a copy of
     # render/pass-report-pins, one row per member of BIDI_CONTROLS and of
     # ZERO_WIDTH_CONTROLS (Replikanti/interviewscam#93) and per place a page
-    # or JSON file can carry one; then the coverage of the table against both
-    # sets and its negative proof (a member row left out: U+007F and the first
+    # or JSON file can carry one, and the drawn-control-* rows, one per class
+    # of DRAWN_CONTROLS (Replikanti/interviewscam#108; every member runs in
+    # confusables/drawn-control-*); then the coverage of the table against the
+    # two sets and its negative proof (a member row left out: U+007F and the first
     # and the last bidi control).
     search_cases_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
       "$FIXTURES/render/bidi-cases.tsv" "$FIXTURES/render/pass-report-pins" \
@@ -14151,7 +14285,8 @@ PY
     # records/pass-fixture-site (search_cases_runner with the records
     # command), one row per member of BIDI_CONTROLS, which covers all four
     # ranges of the property, and of ZERO_WIDTH_CONTROLS
-    # (Replikanti/interviewscam#93), and per place a record carries text; then the
+    # (Replikanti/interviewscam#93), and per place a record carries text, and
+    # the drawn-control-* rows, as for render-bidi; then the
     # coverage and its negative proof, as for render-bidi.
     search_cases_runner "$SELFTEST_ROOT/tools/sitecheck.py" \
       "$FIXTURES/records/bidi-cases.tsv" "$FIXTURES/records/pass-fixture-site" \

@@ -44,7 +44,8 @@ internal error, so a crash never reads as a finding or as a pass.
       in an artifact element and only source and lookup links out, JSON-LD
       of the allowed types only and no ClaimReview, no hidden persona name in
       any file, the index lists on /reports/, /campaigns/ and Home, and no
-      bidi control and no zero-width control in any page or JSON file
+      bidi control, no zero-width control and no other control or
+      noncharacter that the visual order drops in any page or JSON file
       (rule 19).
   tokens [--root DIR]
       data/tokens.toml is well formed and every listed colour pair meets its
@@ -221,13 +222,33 @@ SHORTHAND_CONTROLS = (0x1BCA0, 0x1BCA1, 0x1BCA2, 0x1BCA3)
 # and 147, in both font stacks of the site, inside a word and next to a space
 # (Replikanti/interviewscam#89, ADR-0004 Numbers). Tab, line feed and carriage
 # return draw as a space, which split reads; every other one draws a visible
-# sign. A literal, because it is a measurement of the browser, not a Unicode
+# sign (DRAWN_CONTROLS). A literal, because it is a measurement of the browser, not a Unicode
 # property. Only the look-alike reading of the verdict phrases
 # (verdict_look_fold) reads one as nothing: in fold_words a name written with
 # U+007F between its words would be glued and lost. A name with one inside a
 # word is found by no reading, so records rule R16 and render rule 19 refuse
 # the character itself (Replikanti/interviewscam#93, ADR-0004).
 ZERO_WIDTH_CONTROLS = (0x7F,)
+# The controls and noncharacters that rule X9 drops from the visual order and
+# no fold drops: Bidi_Class BN in the vendored table, not in INVISIBLE and not
+# U+007F, 54 controls and 66 noncharacters. Headless Chrome 143 and 147 draw
+# every one but U+0000 as a sign 9 to 25 px wide at a 40 px font, in both font
+# stacks of the site (Replikanti/interviewscam#108, ADR-0004 Numbers), so a
+# reader sees two words where V1 to V3 read one, and a name next to one is
+# missed. Refused in record text and built pages (R16, render rule 19), not
+# read: as a separator it would end the verdict phrases that are found with one
+# inside a word today, and no text needs one. A percent-encoded one is not
+# refused, because a page shows its percent signs and digits, and the URL of an
+# attacker can hold one (%00); nor is a numeric reference in a front-matter
+# string, which a page shows as its digits too (bidi_problems). The other ten
+# C0 and C1 controls (U+0009 to U+000D, U+001C to U+001F, U+0085) are of class
+# B, S or WS, which X9 keeps. A literal, held to the table by
+# confusables/drawn-control-set. Not derived from DROPPED_CHARREFS, which
+# overlaps but is what html.unescape drops.
+DRAWN_CONTROLS = frozenset(
+    [*range(0x00, 0x09), *range(0x0E, 0x1C), *range(0x80, 0x85), *range(0x86, 0xA0),
+     *range(0xFDD0, 0xFDF0)]
+    + [plane << 16 | low for plane in range(17) for low in (0xFFFE, 0xFFFF)])
 TO_DOT = str.maketrans(dict.fromkeys(DOT_CHARS, "."))
 # The bidi controls, Unicode's Bidi_Control property (PropList.txt): the
 # Arabic letter mark, the two marks, the five embeddings and overrides and
@@ -251,6 +272,12 @@ def zero_width_names(text):
     """The zero-width controls (ZERO_WIDTH_CONTROLS) text holds, each as
     "U+XXXX"; a control character has no Unicode name."""
     return [f"U+{cp:04X}" for cp in ZERO_WIDTH_CONTROLS if chr(cp) in text]
+
+
+def drawn_control_names(text):
+    """The controls and noncharacters of DRAWN_CONTROLS text holds, in code
+    point order, each as "U+XXXX"; none of them has a Unicode name."""
+    return [f"U+{cp:04X}" for cp in sorted({ord(ch) for ch in set(text)} & DRAWN_CONTROLS)]
 
 
 def norm(text):
@@ -1177,46 +1204,67 @@ def word_variants(text, reading=0, name=False):
                                        .casefold().split())) for v in variants}
 
 
-def bidi_forms(text):
-    """text as written, entity-decoded and percent-decoded (both, up to
-    three rounds), the forms a page can carry a stored string in (R16). A
-    numeric reference to a ZERO_WIDTH_CONTROLS member is decoded here,
-    because html.unescape drops it (DROPPED_CHARREFS) while Hugo prints the
-    character (Replikanti/interviewscam#93)."""
+def reference_forms(text):
+    """text as written and entity-decoded. A numeric reference to a member of
+    ZERO_WIDTH_CONTROLS or DRAWN_CONTROLS is decoded here, because
+    html.unescape drops it (DROPPED_CHARREFS) or reads it through
+    windows-1252 (&#128; as the euro sign), while Hugo prints the character
+    (Replikanti/interviewscam#93, Replikanti/interviewscam#108). &#0; is no
+    match of NUMERIC_REFERENCE; it is U+FFFD to html.unescape and to Hugo."""
     def decoded(match):
         hex_digits, digits = match.groups()
         code = int(hex_digits, 16) if hex_digits is not None else int(digits)
-        return chr(code) if code in ZERO_WIDTH_CONTROLS else match.group(0)
+        return chr(code) if code in ZERO_WIDTH_CONTROLS or code in DRAWN_CONTROLS \
+            else match.group(0)
 
-    return {form for variant in (text, html.unescape(NUMERIC_REFERENCE.sub(decoded, text)))
-            for form in percent_decodings(variant)}
+    return text, html.unescape(NUMERIC_REFERENCE.sub(decoded, text))
+
+
+def bidi_forms(text):
+    """The reference_forms of text and their percent-decodings (up to three
+    rounds), the forms a page can carry a stored string in (R16)."""
+    return {form for variant in reference_forms(text) for form in percent_decodings(variant)}
 
 
 def bidi_problems(record):
-    """R16: no bidi control (BIDI_CONTROLS) and no zero-width control
-    (ZERO_WIDTH_CONTROLS, Replikanti/interviewscam#93) in any front-matter
-    string, artifacts and source URLs included, or in the body, as written,
-    entity-decoded or percent-decoded. One finding per text and kind,
-    because the reasons differ."""
+    """R16: no bidi control (BIDI_CONTROLS), no zero-width control
+    (ZERO_WIDTH_CONTROLS, Replikanti/interviewscam#93) and no control or
+    noncharacter that a browser draws and the visual order drops
+    (DRAWN_CONTROLS, Replikanti/interviewscam#108) in any front-matter
+    string, artifacts and source URLs included, or in the body. The first two
+    kinds are read as written, entity-decoded and percent-decoded in both
+    places. The third is read entity-decoded in the body only, which Hugo
+    renders as Markdown: the templates escape every front-matter string, so a
+    page shows a reference there as its digits, and an ordinary URL can hold
+    one (?t=12&#14). One finding per text and kind, because the reasons
+    differ. kinds: name, names in a text, its forms in front matter and in
+    the body, reason."""
+    def as_written(text):
+        return (text,)
+
     kinds = (
-        ("bidi", bidi_names,
+        ("bidi control", bidi_names, bidi_forms, bidi_forms,
          "; record text carries no bidi controls, because a browser draws the text "
          "around one in another order than it is stored: drop it, and where the "
          "trick matters (a reversed file name) describe it in evidence (R16)"),
-        ("zero-width", zero_width_names,
+        ("zero-width control", zero_width_names, bidi_forms, bidi_forms,
          "; record text carries no zero-width controls, because a browser draws nothing "
          "for one, so a reader sees a name or a phrase whole that the checks read as "
-         "split: drop it, and where the trick matters describe it in evidence (R16)"))
+         "split: drop it, and where the trick matters describe it in evidence (R16)"),
+        ("control or noncharacter", drawn_control_names, as_written, reference_forms,
+         "; record text carries none, because a browser draws a sign for one that the "
+         "checks leave out when they read the drawn order, so a name next to it can pass "
+         "as part of a longer word: drop it, and where the trick matters describe it in "
+         "evidence (R16)"))
     problems = []
-    texts = list(iter_strings(record.data, ""))
-    texts += [(f"body line {record.body_line + offset}", line)
+    texts = [(place, text, False) for place, text in iter_strings(record.data, "")]
+    texts += [(f"body line {record.body_line + offset}", line, True)
               for offset, line in enumerate(record.body.split("\n"))]
-    for place, text in texts:
-        forms = bidi_forms(text)
-        for kind, names_of, why in kinds:
-            names = sorted({n for form in forms for n in names_of(form)})
+    for place, text, in_body in texts:
+        for kind, names_of, front_forms, body_forms, why in kinds:
+            names = names_of("".join((body_forms if in_body else front_forms)(text)))
             if names:
-                problems.append(f"{place}: holds the {kind} control {', '.join(names)}{why}")
+                problems.append(f"{place}: holds the {kind} {', '.join(names)}{why}")
     return problems
 
 
@@ -9059,6 +9107,30 @@ def file_texts(rel, data, page):
     return scans
 
 
+def written_texts(rel, data, page):
+    """The texts of one built file in which rule 19 looks for DRAWN_CONTROLS
+    (Replikanti/interviewscam#108): its path, its raw text, which holds the
+    comments and attribute values, that text with its character references
+    decoded, and every string of its JSON-LD or JSON. The references are
+    decoded as the file's format reads them: &#128; is the euro sign in HTML
+    and U+0080 in XML (XML_SUFFIXES, SVG among them), which has no
+    windows-1252 table, so an XML file takes the decoded reference_forms. Not
+    percent-decoded, as file_texts is: a page shows %C2%80 as these six
+    characters, and the URL of an attacker can hold %00."""
+    text = data.decode("utf-8", "replace")
+    is_xml = Path(rel).suffix.lower() in XML_SUFFIXES
+    texts = [rel, text, reference_forms(text)[1] if is_xml else html.unescape(text)]
+    if page is not None:
+        for _, value, _ in jsonld_values(page):
+            texts += json_strings(value)
+    else:
+        try:
+            texts += json_strings(json.loads(text))
+        except (json.JSONDecodeError, RecursionError):
+            pass  # not JSON; a broken .json file is sitecheck site's finding
+    return texts
+
+
 # Rule 19 reads these files: every page (HTML and XML suffixes, SVG among
 # them) and every JSON file, /feed.json among them. A raster image read with
 # replacement characters could hold the three bytes of a bidi control, or the
@@ -9066,28 +9138,35 @@ def file_texts(rel, data, page):
 BIDI_SUFFIXES = HTML_SUFFIXES | XML_SUFFIXES | {".json"}
 
 
-def bidi_file_problems(texts):
+def bidi_file_problems(texts, written):
     """Rule 19 (Replikanti/interviewscam#28): no bidi control
     (BIDI_CONTROLS) and no zero-width control (ZERO_WIDTH_CONTROLS,
     Replikanti/interviewscam#93) in a built page or JSON file, in any text of its R3
     scan set as read (texts, from file_texts: its path, raw text and comments, entity- and
     percent-decoded text, attribute values, JSON-LD strings and every JSON
-    string), whatever template, label or data produced it. One finding per
-    kind. A numeric reference that html.unescape drops is the markup:
-    reading's finding (dropped_charref_hits)."""
+    string), and no control or noncharacter that a browser draws and the
+    visual order drops (DRAWN_CONTROLS, Replikanti/interviewscam#108) in any
+    text of written (from written_texts, not percent-decoded), whatever
+    template, label or data produced it. One finding per kind. A numeric
+    reference that html.unescape drops is the markup: reading's finding
+    (dropped_charref_hits)."""
     kinds = (
-        ("bidi", bidi_names,
+        ("bidi control", bidi_names, texts,
          "; a built page carries no bidi controls, because a browser draws the text "
          "around one in another order than the checks read it (ADR-0004, render rule 19)"),
-        ("zero-width", zero_width_names,
+        ("zero-width control", zero_width_names, texts,
          "; a built page carries no zero-width controls, because a browser draws nothing "
          "for one, so a reader sees a name or a phrase whole that the checks read as "
-         "split (ADR-0004, render rule 19)"))
+         "split (ADR-0004, render rule 19)"),
+        ("control or noncharacter", drawn_control_names, written,
+         "; a built page carries none, because a browser draws a sign for one that the "
+         "checks leave out when they read the drawn order, so a name next to it can pass "
+         "as part of a longer word (ADR-0004, render rule 19)"))
     problems = []
-    for kind, names_of, why in kinds:
-        names = sorted({n for text in texts for n in names_of(text)})
+    for kind, names_of, read, why in kinds:
+        names = names_of("".join(read))
         if names:
-            problems.append(f"rule 19: holds the {kind} control {', '.join(names)}{why}")
+            problems.append(f"rule 19: holds the {kind} {', '.join(names)}{why}")
     return problems
 
 
@@ -10978,7 +11057,7 @@ def cmd_render(args):
         scans = [fold_words(t) for t in texts]
         problems = []
         if suffix in BIDI_SUFFIXES:
-            problems += bidi_file_problems(texts)
+            problems += bidi_file_problems(texts, written_texts(rel, data, page))
         if suffix == ".css":
             problems += [f"rule 19: declares the CSS property {name}; a built stylesheet sets "
                          "no text direction (ADR-0004, render rule 19)"
