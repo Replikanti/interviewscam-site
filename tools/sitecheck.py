@@ -195,14 +195,26 @@ INVISIBLE = dict.fromkeys(c for lo, hi in DEFAULT_IGNORABLE for c in range(lo, h
 # letters (Lo) that a browser draws as a wide blank, 37 to 40 px at a
 # 40 px font in every family measured in headless Chrome, while every
 # other Default_Ignorable code point but U+180F and U+1BCA0 to U+1BCA3
-# (a .notdef box) adds at most 0.8 px (Replikanti/interviewscam#68,
-# ADR-0004 Numbers). A literal, because the set is a measurement of fonts,
-# not a Unicode property. INVISIBLE keeps them: the host fold, IGNORED, the
-# search oracle's ignorables and the name reading R0 still drop them; only
-# the readings past R0 read one as APART (FILLERS_AS_APART), a separator
-# as a space is, so a name glued by a filler to the next word is found, and
-# the verdict phrases read one as APART too (BLANKS_AS_APART).
+# (a .notdef box, SHORTHAND_CONTROLS) adds at most 0.8 px
+# (Replikanti/interviewscam#68, ADR-0004 Numbers). A literal, because the
+# set is a measurement of fonts, not a Unicode property. INVISIBLE keeps
+# them: the host fold, IGNORED, the search oracle's ignorables and the name
+# reading R0 still drop them; only the readings past R0 read one as APART
+# (FILLERS_AS_APART), a separator as a space is, so a name glued by a filler
+# to the next word is found, and the verdict phrases read one as APART too
+# (BLANKS_AS_APART).
 HANGUL_FILLERS = (0x115F, 0x1160, 0x3164, 0xFFA0)
+# The four shorthand format controls: Default_Ignorable (Cf) and Bidi_Class
+# BN, but the measured fonts have no glyph for them, so headless Chrome 143
+# draws a .notdef box, 20.0 to 40.6 px at a 40 px font in 10 families
+# (Replikanti/interviewscam#68, ADR-0004 Numbers). To a reader it separates
+# two words, so past R0 one reads as APART (DRAWN_AS_APART), and
+# visual_indices puts it back after rule X9 has removed it
+# (Replikanti/interviewscam#70). A literal, because the set is a measurement
+# of fonts, not a Unicode property: the other default ignorables of class BN
+# draw nothing. INVISIBLE keeps them, for R0 and the host fold, and so does
+# UNSEEN, so a name stored with one is searched with and without it.
+SHORTHAND_CONTROLS = (0x1BCA0, 0x1BCA1, 0x1BCA2, 0x1BCA3)
 # The controls a browser draws as nothing and no fold drops: of U+0001 to
 # U+001F and U+007F to U+009F only U+007F adds 0.00 px in headless Chrome 143
 # and 147, in both font stacks of the site, inside a word and next to a space
@@ -5713,14 +5725,18 @@ CJK_STROKE = "\u4e28"
 # Replikanti/interviewscam#68 it also stands for a mark the confusables
 # table reads as no name character (apart_marks, marks_as_name_text) and
 # for a Hangul filler, which a browser draws as a wide blank
-# (HANGUL_FILLERS, FILLERS_AS_APART).
+# (HANGUL_FILLERS, FILLERS_AS_APART), and from Replikanti/interviewscam#70
+# for a shorthand format control, which it draws as a box
+# (SHORTHAND_CONTROLS, DRAWN_AS_APART).
 APART = "\ue004"
 FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
+DRAWN_AS_APART = {**FILLERS_AS_APART, **dict.fromkeys(SHORTHAND_CONTROLS, APART)}
 # What the verdict phrases (verdict_phrases) read as APART: every code point
 # that the site's font stacks draw as a blank and that str.split does not
 # take as whitespace, the four Hangul fillers and U+2800, the braille blank
 # (Replikanti/interviewscam#71, ADR-0004 Numbers). The name readings need no
-# U+2800: it is no letter, so it ends a name there already.
+# U+2800: it is no letter, so it ends a name there already. A shorthand format
+# control is no member: a reader sees a box between the two words, not a blank.
 BLANKS_AS_APART = {**FILLERS_AS_APART, 0x2800: APART}
 # KANA_MARK stands for a kana sound mark that has two meanings where it is
 # (apart_marks, Replikanti/interviewscam#86): the mark of a voiced kana
@@ -5868,7 +5884,10 @@ DIGIT_RELEASE = str.maketrans({chr(0xE010 + d): str(d) for d in range(10)})
 # Replikanti/interviewscam#97): only an ASCII letter or digit next to the run
 # makes it letters, and the invisibles that draw nothing (UNSEEN) are looked
 # through, between the digits too. The Hangul fillers are not in UNSEEN,
-# because they draw a blank and separate. The lookbehind for UNSEEN lets a
+# because they draw a blank and separate. The four SHORTHAND_CONTROLS are,
+# although they draw a box: word_variants takes the UNSEEN out of a stored
+# name, so a name stored with one is also found in the text without it, and
+# digits next to one read as before. The lookbehind for UNSEEN lets a
 # match start only at the head of a run of invisibles, so the scan stays
 # linear, and the quantifiers are possessive, so a run is never cut back.
 UNSEEN = mark_class(sorted(set(INVISIBLE) - set(HANGUL_FILLERS)))
@@ -5998,7 +6017,9 @@ ALNUM_ONLY = AlnumTable()
 # refuse, so rules X1 to X8 never apply (every character starts at level 0
 # in one isolating run sequence with sos = eos = L). bidi_resolve implements
 # X9 (BN removed), W1 to W7, N0 (paired brackets, BidiBrackets.txt, compared
-# through canonical equivalents), N1, N2, I1, L1 and L2, and is held to every
+# through canonical equivalents), N1, N2, I1, L1 and L2 (bidi_reorder; after
+# it visual_indices places the four SHORTHAND_CONTROLS, BN that a browser
+# draws, as UAX #9 section 5.2 allows), and is held to every
 # line of Unicode's conformance test with paragraph direction LTR and no
 # explicit formatting character (BidiCharacterTest-ltr.txt, 45,807 lines,
 # self-test confusables/bidi-conformance). The classes come from the vendored
@@ -6201,6 +6222,25 @@ def bidi_tables():
     return _BIDI
 
 
+def bidi_reorder(levels):
+    """Rule L2 of UAX #9: the indices of levels from left to right, every
+    run at a level or higher reversed, from the highest level down to 1."""
+    n = len(levels)
+    order = list(range(n))
+    for level in range(max(levels, default=0), 0, -1):
+        k = 0
+        while k < n:
+            if levels[order[k]] < level:
+                k += 1
+                continue
+            j = k
+            while j < n and levels[order[j]] >= level:
+                j += 1
+            order[k:j] = order[k:j][::-1]
+            k = j
+    return order
+
+
 def bidi_resolve(cps, classes, brackets):
     """(levels, order) of one left-to-right paragraph and line without
     explicit formatting characters (UAX #9): the level of every input index
@@ -6305,22 +6345,38 @@ def bidi_resolve(cps, classes, brackets):
                 levels[k] = 0
         else:
             trailing = False
-    order = list(range(n))  # L2
-    for level in range(max(levels, default=0), 0, -1):
-        k = 0
-        while k < n:
-            if levels[order[k]] < level:
-                k += 1
-                continue
-            j = k
-            while j < n and levels[order[j]] >= level:
-                j += 1
-            order[k:j] = order[k:j][::-1]
-            k = j
     out = [None] * len(cps)
     for k, i in enumerate(idx):
         out[i] = levels[k]
-    return out, [idx[k] for k in order]
+    return out, [idx[k] for k in bidi_reorder(levels)]
+
+
+def order_with_boxes(cps, levels):
+    """The indices of one paragraph from left to right with its
+    SHORTHAND_CONTROLS, which rule X9 removed (levels as bidi_resolve gives
+    them). Each stands at the level of the retained character before it (0
+    at the start of the paragraph), as UAX #9 section 5.2 places a retained
+    BN, and, where the one after it (0 at the end) has another level, a
+    second time at that level, where headless Chrome 143 draws the box. One
+    place alone misses names at the edge of a right-to-left run
+    (Replikanti/interviewscam#70, ADR-0004), and APART, which a box reads
+    as, does no harm where it stands twice."""
+    after, level = [0] * len(cps), 0
+    for k in range(len(cps) - 1, -1, -1):
+        after[k] = level
+        if levels[k] is not None:
+            level = levels[k]
+    kept, placed, before = [], [], 0
+    for k, level in enumerate(levels):
+        if level is not None:
+            before = level
+            kept.append(k)
+            placed.append(level)
+        elif cps[k] in SHORTHAND_CONTROLS:
+            for own in dict.fromkeys((before, after[k])):
+                kept.append(k)
+                placed.append(own)
+    return [kept[i] for i in bidi_reorder(placed)]
 
 
 @functools.lru_cache(maxsize=8192)
@@ -6328,7 +6384,9 @@ def visual_order(text):
     """text in the order a browser draws it (bidi_resolve), one paragraph
     per paragraph separator (Bidi_Class B, kept in place); a paragraph with
     no R, AL or AN character keeps its stored order, because every level
-    is then 0."""
+    is then 0. A shorthand format control at the edge of a right-to-left run
+    stands on both sides of it (order_with_boxes), so the result can be
+    longer than text."""
     if text.isascii():
         return text
     if bidi_tables()[2].search(text) is None:
@@ -6338,8 +6396,9 @@ def visual_order(text):
 
 def visual_indices(text):
     """The indices of text in the order visual_order draws its characters,
-    each paragraph separator in place (a BN character, which X9 removes,
-    has none)."""
+    each paragraph separator in place. A BN character, which X9 removes,
+    has none, but for the four SHORTHAND_CONTROLS, which have one or two
+    (order_with_boxes): the list is no permutation."""
     classes, brackets, _ = bidi_tables()
     out, para = [], []
     b_class = BIDI_CLASSES.index("B")
@@ -6347,7 +6406,10 @@ def visual_indices(text):
         if classes[ord(ch)] != b_class:
             para.append(i)
             continue
-        _, order = bidi_resolve([ord(text[j]) for j in para], classes, brackets)
+        cps = [ord(text[j]) for j in para]
+        levels, order = bidi_resolve(cps, classes, brackets)
+        if any(cp in cps for cp in SHORTHAND_CONTROLS):
+            order = order_with_boxes(cps, levels)
         out.extend(para[k] for k in order)
         out.append(i)
         para = []
@@ -6361,7 +6423,8 @@ def visual_spans(text):
     change the order around them, and are set again around every run of
     characters of one span in the drawn order. So a name drawn wholly
     inside one own-artifact box stays exempt, and a reordering that
-    carries it across a box's edge leaves it in the scan."""
+    carries it across a box's edge leaves it in the scan. A character that
+    visual_indices gives twice belongs to its span in both places."""
     if SPAN_OPEN not in text and SPAN_CLOSE not in text:
         return visual_order(text)
     chars, owner, stack, count = [], [], [], 0
@@ -6411,10 +6474,11 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     a name's end run would not take after its base reads as APART, and a
     kana sound mark after a kana letter or its look-alike that it does not
     compose with as KANA_MARK (apart_marks), after visual_order, so the
-    separator changes no bidi class, and so does a Hangul filler (FILLERS_AS_APART;
-    Replikanti/interviewscam#68), before apart_marks, so a mark after a
-    filler takes the APART as its base and reads as APART too: the mark
-    draws on the filler's blank, not on the letter before it (fix round 1,
+    separator changes no bidi class, and so does a Hangul filler
+    (Replikanti/interviewscam#68) or a shorthand format control
+    (Replikanti/interviewscam#70; DRAWN_AS_APART), before apart_marks, so a
+    mark after one takes the APART as its base and reads as APART too: the
+    mark draws on the blank or the box, not on the letter before it (fix round 1,
     QA finding B3: "क" + U+115F + U+0947 + "मल्" hid "कमल्")."""
     table, capital = confusable_tables()
     if stroke:
@@ -6423,7 +6487,7 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     if visual:
         text = visual_order(text)
     if apart:
-        text = apart_marks(text.translate(FILLERS_AS_APART))
+        text = apart_marks(text.translate(DRAWN_AS_APART))
     normalize = unicodedata.normalize
     s = normalize("NFD", normalize("NFD", text).translate(INVISIBLE).translate(first))
     if marks:

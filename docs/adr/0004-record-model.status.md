@@ -62,6 +62,8 @@ A file of [ADR-0004](0004-record-model.md), which lists all of them.
 
 *Amended 2026-12-31 (Replikanti/interviewscam#65, `Closes Replikanti/interviewscam#65`; decisions D1 to D6 taken by the planner under the operator's rule of 2026-11-20 for this project):* the 318 marks of a script itself that Fedora, macOS or Windows draws apart from their letter leave the end run of a name, so render rules 4, 9 and 12 and records rule R17 find a name before one, and a name stored with such a mark is found without it past R0 (part 5 amendment "script-own marks drawn apart"), with one Numbers row.
 
+*Amended 2027-01-01 (Replikanti/interviewscam#70, `Closes Replikanti/interviewscam#70`; decisions D1 to D6 taken by the planner under the operator's rule of 2026-11-20 for this project):* past R0 a shorthand format control U+1BCA0 to U+1BCA3, which a browser draws as a box, reads as `APART`, and V1 to V3 keep it in the visual order, so a name that it glues to the next word is found (part 5 amendment "a shorthand format control is a separator"), with one Numbers row.
+
 ## Context
 
 Milestone 3 turns the M1 placeholder schemas into the real record model and builds the report, campaign and index pages, the JSON feed, structured data and the Copy button. Several of its choices change a §4 decision (D6, D8), so they are decided here before any code.

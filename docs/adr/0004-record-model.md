@@ -41,6 +41,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - Amended in Replikanti/interviewscam#91: the time of the name search
   - Amended in Replikanti/interviewscam#105: a cover stops at a sign next to a blank
   - Amended in Replikanti/interviewscam#65 (plan decisions D1 to D6): script-own marks drawn apart
+  - Amended in Replikanti/interviewscam#70 (plan decisions D1 to D6): a shorthand format control is a separator
 - [Parts 6 to 9](0004-record-model.parts-06-09.md)
   - 6. Campaign links and attribution only through cited sources
   - 7. The feed is a custom JSON document; disableKinds stays as it is
@@ -133,6 +134,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - row: INHERITED_NAME_MARKS
   - row: SCRIPT_MARKS_APART
   - row: HANGUL_FILLERS
+  - row: SHORTHAND_CONTROLS
   - row: BLANKS_AS_APART
   - row: marks_as_name_text
   - row: KANA_MARK U+E005, one per run (Replikanti/interviewscam#86)
