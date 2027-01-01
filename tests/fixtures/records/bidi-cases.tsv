@@ -54,7 +54,31 @@ zero-width-index	content/campaigns/_index.md	The campaign families	The\u007f cam
 zero-width-raw-front-matter	content/reports/example-front-company.md	summary = "A recruiting company	summary = "A re\u{007F}cruiting company	COUNT=1 front matter is not valid TOML
 zero-width-and-bidi	content/reports/example-front-company.md	The take-home task in	The\u{007F} take-home\u{202E} task in	COUNT=2 body line 64: holds the zero-width control U+007F
 pass-neighbour-007E	content/reports/example-front-company.md	The take-home task in	The take-home~ task in	PASS
-pass-neighbour-0080	content/reports/example-front-company.md	The take-home task in	The take-home\u{0080} task in	PASS
 pass-text-escaped-entity	content/reports/example-front-company.md	The take-home task in	The take-home&amp;#127; task in	PASS
 pass-text-longer-entity	content/reports/example-front-company.md	The take-home task in	The take-home&#x7F0; task in	PASS
 pass-source-url-percent-fourth-level	content/reports/example-front-company.md	https://vendor.example/research/fake-meeting-apps	https://vendor.example/research/fake%2525257F-meeting-apps	PASS
+# The controls and noncharacters that a browser draws and rule X9 of the bidi
+# algorithm drops (DRAWN_CONTROLS, Replikanti/interviewscam#108), with a
+# finding of their own: one row per class next to a name that no reading and
+# not R5 finds there, then a name and a phrase split by one, the places, the
+# references R16 decodes itself, and all three kinds in one line. Every member
+# runs in confusables/drawn-control-refused. Raw characters as \u{XXXX}, in
+# front matter as TOML's own escape \uXXXX. A percent-encoded one passes: a
+# page shows its percent signs, and an attacker's URL can hold %00.
+drawn-control-0001	content/reports/example-front-company.md	The take-home task in	Riley Placeh\u{05D5}\u{05E1}der\u{0001}Consulting. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+0001
+drawn-control-0080	content/reports/example-front-company.md	The take-home task in	Riley Placeh\u{05D5}\u{05E1}der\u{0080}Consulting. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+0080
+drawn-control-FDD0	content/reports/example-front-company.md	The take-home task in	Riley Placeh\u{05D5}\u{05E1}der\u{FDD0}Consulting. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+FDD0
+drawn-control-10FFFF	content/reports/example-front-company.md	The take-home task in	Riley Placeh\u{05D5}\u{05E1}der\u{10FFFF}Consulting. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+10FFFF
+drawn-control-between-words	content/reports/example-front-company.md	The take-home task in	Riley\u{0080}Placeholder sent it. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+0080
+drawn-control-phrase	content/reports/example-front-company.md	The take-home task in	This is a\u{0080}scam. The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+0080
+drawn-control-summary-raw	content/reports/example-front-company.md	summary = "A recruiting company	summary = "A re\u{0080}cruiting company	COUNT=1 params.summary: holds the control or noncharacter U+0080
+drawn-control-artifact	content/reports/example-front-company.md	"FrontCoMeet[.]dmg"	"FrontCo\u0001Meet[.]dmg"	COUNT=1 params.artifacts.file_names[1]: holds the control or noncharacter U+0001
+drawn-control-artifact-nul	content/reports/example-front-company.md	"FrontCoMeet[.]dmg"	"FrontCoMeet[.]pdf\u0000[.]dmg"	COUNT=1 params.artifacts.file_names[1]: holds the control or noncharacter U+0000
+drawn-control-source-url	content/reports/example-front-company.md	https://vendor.example/research/fake-meeting-apps	https://vendor.example/research/fake\u0080-meeting-apps	COUNT=1 params.sources[0].url: holds the control or noncharacter U+0080
+drawn-control-index	content/campaigns/_index.md	The campaign families	The\u0080 campaign families	COUNT=1 description: holds the control or noncharacter U+0080
+drawn-control-reference-decimal	content/reports/example-front-company.md	The take-home task in	x&#128;y The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+0080
+drawn-control-reference-hex	content/reports/example-front-company.md	The take-home task in	x&#x1B;y The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+001B
+drawn-control-reference-nonchar	content/reports/example-front-company.md	The take-home task in	x&#xFDD0;y The take-home task in	COUNT=1 body line 64: holds the control or noncharacter U+FDD0
+drawn-control-all-kinds	content/reports/example-front-company.md	The take-home task in	a\u{007F}b\u{0080}c\u{202E}d The take-home task in	COUNT=3 body line 64: holds the control or noncharacter U+0080
+pass-drawn-control-percent	content/reports/example-front-company.md	https://vendor.example/research/fake-meeting-apps	https://vendor.example/research/fake%C2%80-meeting%00-apps	PASS
+pass-neighbour-0085	content/reports/example-front-company.md	The take-home task in	x\u{0085}y The take-home task in	PASS

@@ -12,7 +12,7 @@
 # lookup- (with one lookup-host-<host> per member of LOOKUP_SERVICE_HOSTS),
 # pass- and reader- (what the rules 3, 6 and 10 read). render-href/coverage
 # takes both member sets from the code. COUNT=2 and COUNT=3 rows count the
-# finding of another rule on the same markup (rules 6, 10 and 20, and the two
+# finding of another rule on the same markup (rules 6, 10, 19 and 20, and the two
 # rule 7 findings of a lookup URL in no closed form). Columns:
 # name, file, find, replace, expect (PASS, COUNT=<n> <text> or <text>),
 # then optional find and replace pairs. Every find string occurs exactly
@@ -46,7 +46,7 @@ form-relative-file	public/about/index.html	<p>A fixture page without records.</p
 form-query-only	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="?q=1">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
 form-leading-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href=" /about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
 form-leading-tab	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="\t/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
-form-leading-c0	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="\u{0001}/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
+form-leading-c0	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="\u{0001}/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 is in no closed link form
 form-http-own	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="http://interviewscam.com/about/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
 form-http-other	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="http://vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
 form-scheme-case	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="HTTPS://vendor.example/">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 is in no closed link form
@@ -63,7 +63,7 @@ char-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See
 char-trailing-space	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/ ">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
 char-tab	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\tb">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
 char-newline	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\nb">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
-char-c0	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\u{0001}">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
+char-c0	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\u{0001}">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 in its address
 char-del	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\u{007F}b">x</a>.</p><p>A fixture page without records.</p>	COUNT=2 in its address
 char-backslash	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example/a\b">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
 char-backslash-host	public/about/index.html	<p>A fixture page without records.</p>	<p>See <a href="https://vendor.example\x">x</a>.</p><p>A fixture page without records.</p>	COUNT=1 in its address
