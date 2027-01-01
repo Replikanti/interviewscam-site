@@ -6583,16 +6583,17 @@ def reads_twice(text, capital_i):
                                    or (capital_i and any(map(case_apart, set(text)))))
 
 
-def settled(folded):
+def settled(folded, blanks=True):
     """The last step of skeleton_fold, which describes it: a run of APART and
-    KANA_MARK keeps one KANA_MARK, a run between blanks is a blank, NFC,
-    whitespace collapsed. late_forms takes it again, because a mark it reads
-    as nothing or as APART can make such a run."""
+    KANA_MARK keeps one KANA_MARK, a run between blanks is a blank (with
+    blanks), NFC, whitespace collapsed. late_forms takes it again, because a
+    mark it reads as nothing or as APART can make such a run."""
     def one_kana_mark(m):
         run = m.group()
         return KANA_MARK + APART * (len(run) - 1) if KANA_MARK in run else run
     folded = re.sub(f"[{APART}{KANA_MARK}]{{2,}}", one_kana_mark, folded)
-    folded = re.sub(rf"(?<=\s)[{APART}{KANA_MARK}]+(?=\s)", "", folded)
+    if blanks:
+        folded = re.sub(rf"(?<=\s)[{APART}{KANA_MARK}]+(?=\s)", "", folded)
     return " ".join(unicodedata.normalize("NFC", folded).split())
 
 
@@ -6691,14 +6692,16 @@ def late_forms(folded, name):
     which is what the table means ("A" + U+032E + ". Page" is "A. Page"), and
     after SECOND_READING as APART. An unknown sign was a separator too, so the
     second form keeps each name that was found before it, "Avery Exampleton"
-    in itself + U+032E + "x". A name is read without them alone. A fold that
-    holds none is returned as it is."""
+    in itself + U+032E + "x". There it stays between blanks too, as the sign did:
+    a name can need it there ("Riley ˇ" + U+032E, whose letter reads as nothing).
+    A name or a word of one is read without them alone, or as APART where
+    nothing else is left of it. A fold that holds none is returned as it is."""
     known = without_late_marks(folded)
     if known == folded:
         return folded
     if name:
-        return settled(known)
-    return settled(known) + SECOND_READING + settled(folded.translate(late_marks_as(APART)))
+        return settled(known) or APART
+    return settled(known) + SECOND_READING + settled(folded.translate(late_marks_as(APART)), blanks=False)
 
 
 def name_fold(text, reading, drawn=False, cache=True, name=False):
@@ -6870,8 +6873,11 @@ def label_pattern(reading):
     KANA_MARK is such a separator too, but never the space before the
     label, so a label glued to the mark stays bare, except after a voiced
     kana, whose own space in the fold stands before the mark and reads as
-    the label's (Replikanti/interviewscam#86)."""
-    return re.compile((f"{GAP}(?!{KANA_MARK})" if reading else "")
+    the label's (Replikanti/interviewscam#86). A run of separators between two
+    blanks hides no label either: skeleton_fold drops it, and the second of
+    late_forms, which keeps it, must not differ there
+    (Replikanti/interviewscam#69)."""
+    return re.compile((f"(?:{GAP}(?!{KANA_MARK})| [{APART}{KANA_MARK}]+(?= ))" if reading else "")
                       + stroke_pattern(" " + name_fold(PERSONA_LABEL, reading, drawn=True),
                                        reading))
 
@@ -7686,11 +7692,28 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
         gaps.append(gap)
     # A letter without capitals is a word next to an initial ("J 김"), unless the
     # reading makes ASCII of it: "J ס" is "j o" past R0.
-    wordy = any(sum(c.isalpha() for c in tok) >= 2
-                or (lone[i] and tok.upper() == tok.lower() and not text.isascii())
-                for i, (tok, text) in enumerate(zip(tokens, texts)))
-    plain = [lone[i] and not (wanted[i] or wanted[i + 1]) and tokens[i] not in dotted
-             and (cover or lone_word(text, reading, wordy)) for i, text in enumerate(texts)]
+    def words_alone(texts):
+        """Per token, whether it is a lone letter found without a period."""
+        wordy = any(sum(c.isalpha() for c in tok) >= 2
+                    or (lone[i] and tok.upper() == tok.lower() and not text.isascii())
+                    for i, (tok, text) in enumerate(zip(tokens, texts)))
+        return [lone[i] and not (wanted[i] or wanted[i + 1]) and tokens[i] not in dotted
+                and (cover or lone_word(text, reading, wordy)) for i, text in enumerate(texts)]
+    # One of late_marks makes a lone letter a word that ordinary copy does not
+    # hold: "A" + U+032E is no "a". read drops the mark, so the letter is judged
+    # with it, and where only the mark makes it a word (by_mark), the text needs
+    # a mark there too, the APART of late_forms, or the period of an initial:
+    # "Riley A" + U+032E is found, "sent Riley a list" is not it. "으" is "o "
+    # past R0, so there a blank may stand before the mark.
+    kept = list(texts)
+    if reading and not cover:
+        capital_i, stroke, _ = NAME_READING_FORMS[reading]
+        kept = [skeleton_fold(drop_own_apart_marks(cased[i] if cased else tok), capital_i, False, stroke)
+                if lone[i] else text
+                for i, (tok, text) in enumerate(zip(tokens, texts))]
+    plain = words_alone(kept)
+    by_mark = [word and kept[i] != texts[i] and not alone
+               for i, (word, alone) in enumerate(zip(plain, words_alone(texts)))]
     # A lone letter that takes no period and that the reading makes a stroke or a
     # sign ("く" is U+276C, "ノ" is "/") would also match in the run of separators
     # after it, and a text of them would be searched again from each. So its own
@@ -7699,13 +7722,14 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     own = [None] * len(texts)
     for i, text in enumerate(texts):
         bar = f"il{STROKES}" if strokes else ""
-        if plain[i] and not any(c.isalnum() for c in text if c not in bar):
+        if plain[i] and text != APART and not any(c.isalnum() for c in text if c not in bar):
             own[i] = STROKES if text[0] in bar else re.escape(text[0])
 
     # Before each sign that the name has after its last word. An apostrophe there
     # is in R0 any that a name can have, as the fold leaves it (U+00B4 is a space
-    # and U+0301, U+FF07 is U+0027), and past R0 they are one.
-    space = f"{GAP}(?: {GAP})?" if reading else " ?"
+    # and U+0301, U+FF07 is U+0027), and past R0 they are one. Two blanks with a
+    # mark between them are the second of late_forms ("ガ" + U+032E + " )").
+    space = f"{GAP}(?: {GAP})?(?: {GAP})?" if reading else " ?"
     quote = APOSTROPHE if reading else "[{}]".format("".join(sorted(
         {unicodedata.normalize("NFKC", chr(cp))[-1] for cp in apostrophes()})))
 
@@ -7730,6 +7754,8 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
                     near.append(f"{AFTER_ELEMENT}(?!{words[i]}{gaps[i]}{APOSTROPHE})")
                 parts.append(rf"(?!(?:{'|'.join(near)})(?!{words[i]}{gaps[i]}\.))")
             parts.append(words[i] + (rf"{gaps[i]}\." if period else ""))
+            if by_mark[i]:
+                parts.append(rf"(?={'(?: )?' if ' ' in kept[i] else ''}[{APART}{KANA_MARK}]|{gaps[i]}\.)")
             last = i == len(tokens) - 1
             if cover and not last:
                 # The marks that may stand there: those of the name that have

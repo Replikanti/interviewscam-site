@@ -187,7 +187,9 @@ a text with one is read once more as if it drew nothing, `box_forms`, `BOX_AS_UN
 Replikanti/interviewscam#69 a mark newer than the running Python's Unicode data, `late_marks` (the
 table reads U+032E as one), reads past R0 as nothing and, in a second form of the text, as `APART`,
 `late_forms`, while a name drops it, `confusables/name-late-mark-initial`, `name-late-mark-keeps`,
-`name-late-mark-set`; a Python or table upgrade that fails the last one decides again),
+`name-late-mark-set`; a Python or table upgrade that fails the last one decides again; a lone letter
+of a name with such a mark stays a word without a period, and the text needs a mark there too,
+`by_mark`, `name-late-mark-lone-letter`, `render-persona/*lone-letter-breve-below*`),
 
 so it never ends between a letter and its mark (`ใจดี` read as `ใจด` looked for the label at U+0E35:
 `render/pass-persona-alias-ends-in-mark`, `pass-persona-alias-two-tokens-ends-in-mark`,

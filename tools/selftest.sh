@@ -6567,12 +6567,12 @@ row("name-late-mark-vowel-sign", not bad, f"wrong: {bad!r}")
 # KANA_MARK and APART that a dropped mark leaves (settled), and the stroke
 # reading read the marks both ways too; the folds themselves, of a text and of a
 # name, where either form alone would still find the name.
-bad = wrong((("Hana 10", "\u1e2aana 10\u02bcs", [1, 2, 3], 1),))
+bad = wrong((("Hana 10", "\u1e2aana 10\u02bcs", [1, 2, 3], 1), ("Hana 10", "x" + m + "Hana 10\u02bc" + m + "x", [1, 2, 3], 1)))
 row("name-late-mark-digits", not bad, f"wrong: {bad!r}")
 try:
     apart, kana = sc.APART, sc.KANA_MARK
     bad = wrong((("\u30ac\u30af", "\u30ac" + m + " \u30af x", [3], 1),))
-    for text, want in (("\u30ac" + m + " \u30af x", "\u529b \u30af x 0 \u529b \u30af x"), ("a" + m + "b", f"ab 0 a{apart}b"),
+    for text, want in (("\u30ac" + m + " \u30af x", f"\u529b \u30af x 0 \u529b {apart} \u30af x"), ("a" + m + "b", f"ab 0 a{apart}b"),
                        ("\u30ab\u309a" + m + "\u309a \u30af", f"\u529b{kana}{apart} \u30af 0 \u529b{kana}{apart}{apart} \u30af")):
         bad += [(ascii(text), r, ascii(got)) for r in (1, 2, 3)
                 if (got := [sc.name_fold(text, r), sc.name_fold(text, r, name=True)]) != [want, want.split(" 0 ")[0]]]
@@ -6581,6 +6581,58 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-late-mark-kana", not bad, f"wrong: {bad!r}")
 bad = wrong((("Ilko", "l" + m + "lko", [3], 3),))
 row("name-late-mark-stroke", not bad, f"wrong: {bad!r}")
+# A lone letter of the name that carries such a mark is no "a" or "I" of
+# ordinary copy, so it is found without a period, as the unknown sign was
+# (fix round 1, QA): per mark, first, in the middle and last, in a look-alike
+# spelling (Cyrillic i, e and a) and with a filler for the space; the same for
+# letters that read as a stroke, a digit, a sign, a letter and a blank ("으") or
+# as nothing ("ˇ"), and for "J" next to a letter that reads as "o". Each is
+# found with its own mark, with another newer one and with a mark drawn apart,
+# and not without any: "sent Riley a list" is not "Riley A" + U+032E.
+try:
+    look, bad, count = str.maketrans({"i": "\u0456", "e": "\u0435", "g": "\u0261"}), [], 0
+    for letter in [*("A" + chr(cp) for cp in LATE_SOURCES), *(c + m for c in "aiIl\u0406\u0417\u05d5\u05df\u0627\u30ce\uc73c\u119c\u02c7\u1173"),
+                   "\ufb35"]:
+        # "J A" has no word and needs its periods, "J" next to a letter without
+        # capitals is one.
+        for shape in ("Riley {}", "{} Riley", "Riley {} Page", *["J {}"] * (letter.upper() == letter.lower())):
+            n = shape.format(letter)
+            texts = [f"x {n.translate(look)} x", n.translate(look).replace(" ", "\u3164")]
+            if shape != "J {}":
+                texts += [n.translate(look).replace(letter, letter + other) for other in ("\U00011b62", "\u20d2", m)]
+            for text in texts:
+                got, r5 = both(n, text.replace("J", "\u0408"))
+                count += 1
+                if 3 not in got or r5 is None:
+                    bad.append((ascii(n), ascii(text), got, r5))
+    bad += wrong((("Riley A" + m, "sent Riley a list", [], 1), ("A" + m + " Riley", "a Riley", [], 1),
+                  ("Riley I" + m, "Riley | x", [], 3), ("Riley A" + m, "Riley A. x", [1, 2, 3], 1)))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    count, bad = 0, [repr(exc)]
+row("name-late-mark-lone-letter", count > 400 and not bad, f"{count} texts, wrong: {bad[:4]!r}")
+# The label right after such a name counts, also where the reading puts a blank
+# before the mark ("ガ" + U+032E) and where signs follow the last word; the name
+# with its label covers the alias in it, and alone neither is labelled.
+try:
+    got = [(ascii(n), hits(n, n + L), labelled(n, n + L)) for n in (
+        "Riley A" + m, "J \uc73c" + m, "\u8fbb \u30ac" + m, "\u30df\u30ab\u30ac" + m + " (HR)", "\u30df\u30ab\u30ac" + m + " )",
+        "Riley \u02c7" + m, "J \uc73c" + m + ", Ph. D.")
+        if labelled(n, n + L) != hits(n, n + L) or 3 not in hits(n, n + L)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-late-mark-lone-labelled", got == [], f"not labelled in every reading that finds it: {got!r}")
+# An APART that the name needs stays in the second form between two blanks
+# ("ガ" + U+031A), and a name that reads as nothing but such a mark, which R18
+# refuses without a letter, reads as APART in the name and in the text.
+bad = wrong((("\u30ac\u031a J", "\u30ac\u031a\u1ada J x", STORED, 1), (m + "\u0331", "x " + m + m + "\u0331 x", STORED, 0),
+             (m + "\u0331", "x " + m + "\u02bc\u0331 x", [1, 2, 3], 1), ("\u1173" + m, "x \u1173" + m + m + " x", [0, 3], 0)))
+row("name-late-mark-nothing-else", not bad, f"wrong: {bad!r}")
+# Two readings that fail closed (ADR-0004 part 5 file i, weak points (e) and
+# (f)): the APART of the second form lets "lo" read as the digits of a name, as
+# U+20D2 does, and ends a sentence after a full stop that the longer name holds.
+bad = wrong((("Agent 10", "Ask Agent lo" + m + "ng today", [1, 2], 1), ("Agent 10", "Ask Agent lo\u20d2ng today", [1, 2], 1),
+             ("Agent 10", "Ask Agent lo\u0331ng today", [], None)))
+row("name-late-mark-digit-letters", not bad, f"wrong: {bad!r}")
 # No period, another initial, a longer word, and no name at all.
 bad = wrong((("A. Page", "A" + m + " Page", [], None), ("A. Page", "B" + m + ". Page", [], None),
              (mal, "\u092e\u0947\u0932\u092f", [], None), (A, "x" + A + m, [], None), (A, m, [], None), ("A. Page", m, [], None), (A, "", [], None)))
@@ -7035,6 +7087,17 @@ try:
             out = (flagged(n, a, "", t), flagged(n, a, f"Ask {t} x", t), flagged(n, a, f"Ask {a} x", t))
             if out != ([], ["name", "aliases[0]"], ["aliases[0]"]):
                 got.append((n, t, out))
+    # A full stop inside the name and a mark on it: U+032E and U+20D2 end the
+    # sentence there, so the alias is bare (Replikanti/interviewscam#69, ADR-0004
+    # part 5 file i, weak point (f)); U+0331 draws nothing apart. The label of a
+    # name with a lone letter and such a mark covers its alias.
+    for shown, want in ((f"Quinn.{c}Jos\u00e910", w) for c, w in (("\u032e", ["aliases[0]"]), ("\u20d2", ["aliases[0]"]), ("\u0331", []))):
+        if (out := flagged("Quinn.Jos\u00e910", "Quinn", "", shown)) != want:
+            got.append((ascii(shown), out))
+    for n, a in (("Riley A\u032e", "Riley"), ("J \uc73c\u032e Riley", "Riley")):
+        out = flagged(n, a), flagged(n, a, f"Ask {n} x"), flagged(n, a, f"Ask {a} x")
+        if out != ([], ["name", "aliases[0]"], ["aliases[0]"]):
+            got.append((ascii(n), out))
     # Inside a longer word the name is none, so its label covers nothing (with
     # a Cyrillic o, so R0, which has no further pattern, does not report first;
     # the period of the title keeps it off the name, which R0 would report
