@@ -68,6 +68,8 @@ A file of [ADR-0004](0004-record-model.md), which lists all of them.
 
 *Amended 2027-01-01 (Replikanti/interviewscam#108, `Closes Replikanti/interviewscam#108`; decisions D1 to D6 taken by the planner under the operator's rule of 2026-11-20 for this project):* records rule R16 and render rule 19 also refuse the 120 controls and noncharacters that the visual order drops and a browser draws, so a persona name or a verdict phrase next to one is reported (amendment "the other controls and the noncharacters refused" of the record rules, file b), with one Numbers row.
 
+*Amended 2027-01-01 (Replikanti/interviewscam#107, `Closes Replikanti/interviewscam#107`; decisions D1 to D7 taken by the planner under the operator's rule of 2026-11-20 for this project):* 88 letters do not take certain signs of their own script, 915 pairs that the text shaper draws on a dotted circle; a name that ends in such a letter now ends before the sign, so render rules 4, 9 and 12 and records rule R17 find it, and past R0 the text is read once more for it, so no name found before is lost (part 5 amendment "a letter and a sign on a dotted circle"), with one Numbers row.
+
 ## Context
 
 Milestone 3 turns the M1 placeholder schemas into the real record model and builds the report, campaign and index pages, the JSON feed, structured data and the Copy button. Several of its choices change a §4 decision (D6, D8), so they are decided here before any code.

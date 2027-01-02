@@ -4941,6 +4941,104 @@ SCRIPT_MARKS_APART = frozenset(cp for lo, hi in (
     (0x1E01B, 0x1E021), (0x1E023, 0x1E024), (0x1E026, 0x1E02A), (0x1E08F, 0x1E08F),
     (0x1E5EE, 0x1E5EF)
 ) for cp in range(lo, hi + 1))
+# The letters that do not take every sign of their own script, and the signs
+# that the text shaper itself draws on a dotted circle behind them
+# (Replikanti/interviewscam#107 D2): letters, then signs, as ranges; 915 pairs
+# of 88 letters. 43 of them are vowel letters that another vowel sign would turn
+# into the picture of a third letter (U+0905 with U+093E looks like U+0906), and
+# one, U+114AA, is a consonant; the others are an avagraha, an Om, a repetition
+# sign, a repha and the like.
+# The source is pairs.py in a comment on the pull request of
+# Replikanti/interviewscam#107: each letter with each sign of its script, shaped
+# by HarfBuzz with and without its flag against inserted circles, so a circle
+# that only a font draws is not here. Chrome draws every one on Fedora 44 and on
+# Windows Server 2025, and on macOS 15 every one whose letter that system has
+# (ADR-0004 Numbers, LETTER_SIGNS_APART). A literal, because it is the table of a
+# shaper, not a property of Unicode; confusables/name-letter-signs-apart-set
+# holds a second copy.
+LETTER_SIGNS_APART = {chr(letter): frozenset(cp for lo, hi in signs for cp in range(lo, hi + 1))
+                      for letters, signs in (
+    (((0x0905, 0x0905),), ((0x093E, 0x093E), (0x0945, 0x0946), (0x0949, 0x094C))),
+    (((0x0906, 0x0906),), ((0x0945, 0x0948),)),
+    (((0x0909, 0x0909),), ((0x0941, 0x0941),)),
+    (((0x090F, 0x090F),), ((0x0945, 0x0947),)),
+    (((0x093D, 0x093D), (0xA8F2, 0xA8F7)), ((0x093E, 0x094D), (0x0962, 0x0963))),
+    (((0x0950, 0x0950), (0x0971, 0x0971), (0xA8FB, 0xA8FB), (0xA8FD, 0xA8FD)),
+     ((0x0901, 0x0903), (0x093C, 0x093C), (0x093E, 0x094D), (0x0951, 0x0952), (0x0962, 0x0963))),
+    (((0x0985, 0x0985),), ((0x09BE, 0x09BE),)),
+    (((0x098B, 0x098B),), ((0x09C3, 0x09C3),)),
+    (((0x098C, 0x098C),), ((0x09E2, 0x09E2),)),
+    (((0x09BD, 0x09BD),),
+     ((0x09BE, 0x09C4), (0x09C7, 0x09C8), (0x09CB, 0x09CD), (0x09D7, 0x09D7), (0x09E2, 0x09E3))),
+    (((0x0A05, 0x0A05),), ((0x0A3E, 0x0A3E), (0x0A48, 0x0A48), (0x0A4C, 0x0A4C))),
+    (((0x0A72, 0x0A72),), ((0x0A3F, 0x0A40), (0x0A47, 0x0A47))),
+    (((0x0A73, 0x0A73),), ((0x0A41, 0x0A42), (0x0A4B, 0x0A4B))),
+    (((0x0A74, 0x0A74),),
+     ((0x0A01, 0x0A03), (0x0A3C, 0x0A3C), (0x0A3E, 0x0A42), (0x0A47, 0x0A48), (0x0A4B, 0x0A4D),
+      (0x0A51, 0x0A51), (0x0A70, 0x0A71), (0x0A75, 0x0A75))),
+    (((0x0A85, 0x0A85),), ((0x0ABE, 0x0ABE), (0x0AC5, 0x0AC5), (0x0AC7, 0x0AC9), (0x0ACB, 0x0ACC))),
+    (((0x0ABD, 0x0ABD),), ((0x0ABE, 0x0AC5), (0x0AC7, 0x0AC9), (0x0ACB, 0x0ACD), (0x0AE2, 0x0AE3))),
+    (((0x0AD0, 0x0AD0),),
+     ((0x0A81, 0x0A83), (0x0ABC, 0x0ABC), (0x0ABE, 0x0AC5), (0x0AC7, 0x0AC9), (0x0ACB, 0x0ACD),
+      (0x0AE2, 0x0AE3))),
+    (((0x0B05, 0x0B05),), ((0x0B3E, 0x0B3E),)),
+    (((0x0B0F, 0x0B0F), (0x0B13, 0x0B13)), ((0x0B57, 0x0B57),)),
+    (((0x0B3D, 0x0B3D),),
+     ((0x0B3E, 0x0B44), (0x0B47, 0x0B48), (0x0B4B, 0x0B4D), (0x0B56, 0x0B57), (0x0B62, 0x0B63))),
+    (((0x0B83, 0x0B83), (0x0BD0, 0x0BD0)),
+     ((0x0BBE, 0x0BC2), (0x0BC6, 0x0BC8), (0x0BCA, 0x0BCD), (0x0BD7, 0x0BD7))),
+    (((0x0B85, 0x0B85),), ((0x0BC2, 0x0BC2),)),
+    (((0x0C12, 0x0C12),), ((0x0C4C, 0x0C4C), (0x0C55, 0x0C55))),
+    (((0x0C3D, 0x0C3D),),
+     ((0x0C3E, 0x0C44), (0x0C46, 0x0C48), (0x0C4A, 0x0C4D), (0x0C55, 0x0C56), (0x0C62, 0x0C63))),
+    (((0x0C89, 0x0C89), (0x0C8B, 0x0C8B)), ((0x0CBE, 0x0CBE),)),
+    (((0x0C92, 0x0C92),), ((0x0CCC, 0x0CCC),)),
+    (((0x0CBD, 0x0CBD),),
+     ((0x0CBE, 0x0CC4), (0x0CC6, 0x0CC8), (0x0CCA, 0x0CCD), (0x0CD5, 0x0CD6), (0x0CE2, 0x0CE3))),
+    (((0x0CF1, 0x0CF2),),
+     ((0x0C81, 0x0C83), (0x0CBC, 0x0CBC), (0x0CBE, 0x0CC4), (0x0CC6, 0x0CC8), (0x0CCA, 0x0CCD),
+      (0x0CD5, 0x0CD6), (0x0CE2, 0x0CE3))),
+    (((0x0D07, 0x0D07), (0x0D09, 0x0D09)), ((0x0D57, 0x0D57),)),
+    (((0x0D0E, 0x0D0E),), ((0x0D46, 0x0D46),)),
+    (((0x0D12, 0x0D12),), ((0x0D3E, 0x0D3E), (0x0D57, 0x0D57))),
+    (((0x0D3D, 0x0D3D),),
+     ((0x0D3E, 0x0D44), (0x0D46, 0x0D48), (0x0D4A, 0x0D4D), (0x0D57, 0x0D57), (0x0D62, 0x0D63))),
+    (((0x0D4E, 0x0D4E),),
+     ((0x0D02, 0x0D03), (0x0D3E, 0x0D44), (0x0D46, 0x0D48), (0x0D4A, 0x0D4D), (0x0D57, 0x0D57),
+      (0x0D62, 0x0D63))),
+    (((0x0D85, 0x0D85),), ((0x0DCF, 0x0DD1),)),
+    (((0x0D8B, 0x0D8B), (0x0D8F, 0x0D8F), (0x0D94, 0x0D94)), ((0x0DDF, 0x0DDF),)),
+    (((0x0D8D, 0x0D8D),), ((0x0DD8, 0x0DD8),)),
+    (((0x0D91, 0x0D91),), ((0x0DCA, 0x0DCA), (0x0DD9, 0x0DDA), (0x0DDC, 0x0DDE))),
+    (((0x17D7, 0x17D7), (0x17DC, 0x17DC)), ((0x17B6, 0x17D2), (0x17DD, 0x17DD))),
+    (((0xA9E6, 0xA9E6), (0xAA70, 0xAA70)),
+     ((0x102B, 0x103E), (0x1056, 0x1059), (0x105E, 0x1060), (0x1062, 0x1064), (0x1067, 0x106D),
+      (0x1071, 0x1074), (0x1082, 0x108D), (0x108F, 0x108F), (0x109A, 0x109D), (0xA9E5, 0xA9E5),
+      (0xAA7B, 0xAA7D))),
+    (((0x11003, 0x11004),), ((0x11000, 0x11002), (0x11038, 0x11046), (0x11070, 0x11070), (0x11073, 0x11074))),
+    (((0x11005, 0x11005),), ((0x11038, 0x11038),)),
+    (((0x1100B, 0x1100B),), ((0x1103E, 0x1103E),)),
+    (((0x1100F, 0x1100F),), ((0x11042, 0x11042),)),
+    (((0x111C2, 0x111C3),), ((0x11180, 0x11182), (0x111B3, 0x111C0), (0x111C9, 0x111CC))),
+    (((0x11200, 0x11200),), ((0x1122C, 0x1122C), (0x11231, 0x11231), (0x11233, 0x11233))),
+    (((0x11206, 0x11206),), ((0x1122C, 0x1122C),)),
+    (((0x11240, 0x11240),), ((0x1122E, 0x1122E),)),
+    (((0x112B0, 0x112B0),), ((0x112E0, 0x112E0), (0x112E5, 0x112E8))),
+    (((0x11460, 0x11461),), ((0x11435, 0x11446), (0x1145E, 0x1145E))),
+    (((0x11481, 0x11481),), ((0x114B0, 0x114B0),)),
+    (((0x1148B, 0x1148B), (0x1148D, 0x1148D)), ((0x114BA, 0x114BA),)),
+    (((0x114AA, 0x114AA),), ((0x114B5, 0x114B6),)),
+    (((0x11600, 0x11601),), ((0x11639, 0x1163A),)),
+    (((0x11680, 0x11680),), ((0x116AD, 0x116AD), (0x116B4, 0x116B5))),
+    (((0x11686, 0x11686),), ((0x116B2, 0x116B2),)),
+    (((0x1193F, 0x1193F),),
+     ((0x11930, 0x11935), (0x11937, 0x11938), (0x1193D, 0x1193E), (0x11940, 0x11940), (0x11942, 0x11943))),
+    (((0x11A3A, 0x11A3A),), ((0x11A01, 0x11A0A), (0x11A33, 0x11A39), (0x11A3B, 0x11A3E), (0x11A47, 0x11A47))),
+    (((0x11A84, 0x11A89),), ((0x11A99, 0x11A99),)),
+    (((0x11D46, 0x11D46),),
+     ((0x11D31, 0x11D36), (0x11D3A, 0x11D3A), (0x11D3C, 0x11D3D), (0x11D3F, 0x11D45), (0x11D47, 0x11D47))),
+    (((0x11F02, 0x11F02),), ((0x11F00, 0x11F01), (0x11F03, 0x11F03), (0x11F34, 0x11F3A), (0x11F3E, 0x11F42))),
+) for first, last in letters for letter in range(first, last + 1)}
 
 
 @functools.cache
@@ -5046,7 +5144,10 @@ def end_marks(script):
     draws apart from the name, so the name ends before it, as on the base
     of Replikanti/interviewscam#49 (fix round 1, review finding 1), and so
     does an Inherited mark outside INHERITED_NAME_MARKS, which some fonts
-    draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2)."""
+    draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2). A mark of
+    this class that one letter does not take (LETTER_SIGNS_APART) is left out by
+    the callers, name_pattern and apart_marks, because only they know the letter
+    (Replikanti/interviewscam#107)."""
     return mark_class(sorted(script_marks(script) - SCRIPT_MARKS_APART))
 
 
@@ -5129,7 +5230,23 @@ def apart_runs():
     return re.compile(f"([^{marks[1:]})({marks}+)")
 
 
-def apart_marks(text):
+def loose_sign(base, run):
+    """The index in run, the marks and invisibles after base, of a sign that
+    base does not take (LETTER_SIGNS_APART), or -1. Only the first character
+    that is no invisible counts: behind another sign the shaper has a circle for
+    other reasons, whatever the letter (Replikanti/interviewscam#107 D5, D6)."""
+    first = next((i for i, c in enumerate(run) if ord(c) not in INVISIBLE), -1)
+    return first if first >= 0 and ord(run[first]) in LETTER_SIGNS_APART.get(base, ()) else -1
+
+
+def holds_loose_sign(text):
+    """Whether a letter of text has a loose_sign behind it, so name_fold reads
+    the text once more with it apart."""
+    return not LETTER_SIGNS_APART.keys().isdisjoint(text) and any(
+        loose_sign(*m.groups()) >= 0 for m in apart_runs().finditer(text))
+
+
+def apart_marks(text, loose=False):
     """text with every combining mark that the end run would not take after
     its base (end_marks of the base's script_word) read as APART, a
     separator, except a mark the confusables table reads as a name
@@ -5156,7 +5273,12 @@ def apart_marks(text):
     fold to drop, because a separator there would keep the jamo from
     composing (Replikanti/interviewscam#65). In the readings a Hangul
     filler is APART already (_skeleton), so it is the base of the marks after
-    it (Replikanti/interviewscam#68 fix round 1)."""
+    it (Replikanti/interviewscam#68 fix round 1). With loose, a sign of the
+    script that this one letter does not take (loose_sign) stands between two
+    APARTs: a reader sees it on a dotted circle behind the letter, so a name
+    ends on both sides of it. The sign itself stays, and a pattern takes the
+    APARTs inside a name (GAP), so a name that holds the sign still matches
+    (Replikanti/interviewscam#107)."""
     keep = marks_as_name_text()
 
     def move(m):
@@ -5174,7 +5296,11 @@ def apart_marks(text):
             if takes(c) or ord(c) in keep or (vowel and ord(c) in script_marks(script)):
                 return c
             return APART
-        return base + "".join(map(read, m.group(2)))
+        run = [read(c) for c in m.group(2)]
+        at = loose_sign(base, m.group(2)) if loose else -1
+        if at >= 0:
+            run[at] = APART + run[at] + APART
+        return base + "".join(run)
     return apart_runs().sub(move, text)
 
 
@@ -5814,7 +5940,8 @@ CJK_STROKE = "\u4e28"
 # for a Hangul filler, which a browser draws as a wide blank
 # (HANGUL_FILLERS, FILLERS_AS_APART), and from Replikanti/interviewscam#70
 # for a shorthand format control, which it draws as a box
-# (SHORTHAND_CONTROLS, DRAWN_AS_APART).
+# (SHORTHAND_CONTROLS, DRAWN_AS_APART). From Replikanti/interviewscam#107 one
+# stands on each side of a sign that its letter does not take (loose_sign).
 APART = "\ue004"
 FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
 DRAWN_AS_APART = {**FILLERS_AS_APART, **dict.fromkeys(SHORTHAND_CONTROLS, APART)}
@@ -5986,8 +6113,8 @@ DIGIT_RELEASE = str.maketrans({chr(0xE010 + d): str(d) for d in range(10)})
 UNSEEN = mark_class(sorted(set(INVISIBLE) - set(HANGUL_FILLERS)))
 SEEN_DIGIT_RUN = re.compile(rf"(?<![0-9A-Za-z])(?<!{UNSEEN}){UNSEEN}*+[0-9](?:{UNSEEN}*+[0-9])++"
                             rf"{UNSEEN}*+(?![0-9A-Za-z])")
-# What stands between the two readings of a text, and between those of its
-# two box_forms: the table reads "0" as "o", so no name written in letters
+# What stands between the readings of a text (name_fold), and between those of
+# its two box_forms: the table reads "0" as "o", so no name written in letters
 # and digits folds to a lone "0", and none runs from one reading into the
 # next.
 SECOND_READING = " 0 "
@@ -6551,7 +6678,7 @@ def visual_spans(text):
     return "".join(out)
 
 
-def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
+def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False, loose=False):
     """The skeleton loop of R1 (R2 with capital_i): NFD, invisibles dropped,
     the table (with capital_i the R2 table, so a capital whose prototype is
     "l" reads as its lower case), NFD; then {case fold, NFKC, NFD,
@@ -6575,7 +6702,8 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     (Replikanti/interviewscam#70; DRAWN_AS_APART), before apart_marks, so a
     mark after one takes the APART as its base and reads as APART too: the
     mark draws on the blank or the box, not on the letter before it (fix round 1,
-    QA finding B3: "क" + U+115F + U+0947 + "मल्" hid "कमल्")."""
+    QA finding B3: "क" + U+115F + U+0947 + "मल्" hid "कमल्"). loose is the one
+    of apart_marks."""
     table, capital = confusable_tables()
     if stroke:
         table = stroke_table()
@@ -6583,7 +6711,7 @@ def _skeleton(text, capital_i, marks, visual=False, stroke=False, apart=False):
     if visual:
         text = visual_order(text)
     if apart:
-        text = apart_marks(text.translate(DRAWN_AS_APART))
+        text = apart_marks(text.translate(DRAWN_AS_APART), loose)
     normalize = unicodedata.normalize
     s = normalize("NFD", normalize("NFD", text).translate(INVISIBLE).translate(first))
     if marks:
@@ -6646,7 +6774,7 @@ def settled(folded, blanks=True):
 
 
 @functools.lru_cache(maxsize=8192)
-def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False):
+def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False, loose=False):
     """Reading R1 of a name (R2 with capital_i, the stroke reading R3 with
     stroke, V1 to V3 with visual): the skeleton loop with the combining
     marks handled as for the state sentences (fix round 1 of PR 2, review
@@ -6667,13 +6795,14 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False)
     matches the persona names with it (Replikanti/interviewscam#28 PR 2).
     With seen, the second reading of a text (Replikanti/interviewscam#97):
     the digits a reader sees apart are held (SEEN_DIGIT_RUN), and with
-    capital_i the text is case-folded first, as the name is (small_letters)."""
+    capital_i the text is case-folded first, as the name is (small_letters).
+    With loose, a sign that its letter does not take stands apart (apart_marks)."""
     text = hold_digits(text.translate(STROKE_FORGERY), seen)
     if seen and capital_i:
         text = small_letters(text)
     if stroke:
         text = caps_l(text)
-    folded = _skeleton(text, capital_i, True, visual, stroke, apart=True).translate(LM_AS_SPACE)
+    folded = _skeleton(text, capital_i, True, visual, stroke, True, loose).translate(LM_AS_SPACE)
     return settled(folded.translate(DIGIT_RELEASE))
 
 
@@ -6766,12 +6895,16 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
     reading would only match a text that has one too. Past R0 such a name also
     drops its own marks of SCRIPT_MARKS_APART (drop_own_apart_marks): a text
     may have the mark (GAP takes it) or leave it out, and a name that kept it as
-    APART would be missed in the second (Replikanti/interviewscam#65 D4). Past R0
-    a text that is no name and has a shorthand format control gives the fold of
-    each of its box_forms, the earlier reading first, SECOND_READING between;
-    with drawn the caller does that, because it draws each form itself. Past R0
-    each fold with one of late_marks is read both ways (late_forms), a name
-    without them."""
+    APART would be missed in the second (Replikanti/interviewscam#65 D4). A text
+    that is no name and holds a sign that its letter does not take
+    (holds_loose_sign) gives these folds once more, with the sign apart, so a
+    name that ends before the sign is found, and no name that the first folds
+    find is lost (Replikanti/interviewscam#107). Past R0 a text that is no name
+    and has a shorthand format control gives the fold of each of its box_forms,
+    the earlier reading first, SECOND_READING between; with drawn the caller
+    does that, because it draws each form itself. Past R0 each of these folds
+    with one of late_marks is read both ways (late_forms), a name without
+    them."""
     if reading == 0:
         return defer_apart_marks(fold_words(text))
     unseen = ""
@@ -6788,8 +6921,11 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
             return unseen
     fold = skeleton_fold if cache else skeleton_fold.__wrapped__
     folded = late_forms(fold(text, capital_i, visual and not drawn, stroke), name)
-    if not name and reads_twice(shown, capital_i):
-        folded += SECOND_READING + late_forms(fold(shown, capital_i, False, stroke, True), False)
+    if not name:
+        twice, loose = reads_twice(shown, capital_i), holds_loose_sign(shown)
+        for seen, apart in ((True, False), (False, True), (True, True)):
+            if twice >= seen and loose >= apart:
+                folded += SECOND_READING + late_forms(fold(shown, capital_i, False, stroke, seen, apart), False)
     return unseen + SECOND_READING + folded if unseen and folded != unseen else folded
 
 
@@ -7647,8 +7783,15 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     # round 1, review finding 1, and Replikanti/interviewscam#56). A mark
     # NFKC sorted in among the name's own final marks stands after them
     # again in both folds (defer_apart_marks), so the run ends before it.
+    # In R0 the run is empty before a sign that the name's last character does
+    # not take (LETTER_SIGNS_APART): an empty run, not a failed match, so the
+    # bound after it still decides. Past R0 the text is read once more with a
+    # separator there (name_fold, Replikanti/interviewscam#107).
     last = tokens[-1].translate(MARKS_DROPPED)[-1:] if tokens else ""
-    after = f"{end_marks(script_word(last) if last else '')}*+{after}"
+    run = f"{end_marks(script_word(last) if last else '')}*+"
+    if not reading and tokens and (signs := LETTER_SIGNS_APART.get(tokens[-1][-1])):
+        run = f"(?:(?!{mark_class(sorted(signs))}){run})?+"
+    after = run + after
     if not tokens:
         whole = name_fold(source, reading, drawn=True, name=True)
         if not whole and reading:

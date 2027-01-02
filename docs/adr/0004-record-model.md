@@ -44,6 +44,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
 - [Part 5, file i](0004-record-model.part-05i.md)
   - Amended in Replikanti/interviewscam#70 (plan decisions D1 to D6): a shorthand format control is a separator
   - Amended in Replikanti/interviewscam#69 (plan decisions D1 to D5): a mark newer than the runtime's Unicode database
+  - Amended in Replikanti/interviewscam#107 (plan decisions D1 to D7): a letter and a sign on a dotted circle
 - [Parts 6 to 9](0004-record-model.parts-06-09.md)
   - 6. Campaign links and attribution only through cited sources
   - 7. The feed is a custom JSON document; disableKinds stays as it is
@@ -136,6 +137,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - row: MARK_SCAN_RANGES U+0000 to U+1FFFF and U+E0000 to U+E0FFF (Replikanti/interviewscam#49 D2)
   - row: INHERITED_NAME_MARKS
   - row: SCRIPT_MARKS_APART
+  - row: LETTER_SIGNS_APART
   - row: HANGUL_FILLERS
   - row: SHORTHAND_CONTROLS
   - row: BLANKS_AS_APART
