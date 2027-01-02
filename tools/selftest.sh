@@ -6123,6 +6123,7 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     kept, bad = [], [repr(exc)]
 row("name-letter-signs-kept", not bad and kept, f"{len(kept)} pairs, {len(bad)} wrong: {bad[:8]}")
+LETTER_SIGNS_KEPT = kept
 # The runs: the first visible sign after the letter decides. A one-letter name;
 # the sign at the end of the text, before a space and a hyphen; a second sign
 # behind it; a sign that stays in front of it (the name has gone on with that
@@ -7687,7 +7688,8 @@ row("name-apostrophe-cost", isinstance(got, list) and all(h == [] and s < 5 for 
 # any other. name-lone-word: the readings of name_pattern and the one of R5 per
 # name and text: the lone letter first, last, in the middle, every word one, the
 # whole name; other scripts, where the table reads a letter as a stroke or as no
-# letter only R0 is left; other separators, capitals and quotes; one look-alike
+# letter only R0 is left (not for U+4E00, name-lone-bar); other separators,
+# capitals and quotes; one look-alike
 # in the text; a letter with a period or an apostrophe next to one with neither;
 # and the four spellings the alias "Sean O Neil" finds. -members: each member of
 # LONE_IN_COPY keeps the period rule, and so does a letter that the table reads
@@ -7703,7 +7705,8 @@ lone_word = [(n, n, STORED, 0) for n in ("김 민수", "辻 Riley", "Riley 辻",
                                          "Malcolm X", "Aung U", "司 马 光", "王 伟", "辻", "ア Riley", "א Example",
                                          "ক্ রায়", "Riley う", "J 김", "김 J", "J 辻", "X 王", "J 이", "ガ J")]
 lone_word += [("א כהן", "א כהן", ALL, 0), ("Б Иванов", "Б Иванов", [0, 3], 0)]
-lone_word += [(n, n, [0], 0) for n in ("L Example", "Á Page", "一 Riley", "ノ Riley", "ا Example")]
+lone_word += [(n, n, [0], 0) for n in ("L Example", "Á Page", "ノ Riley", "ا Example")]
+lone_word += [("一 Riley", "一 Riley", STORED, 0)]
 lone_word += [("김 민수", "김-민수", STORED, None), ("J Example", "j-example", STORED, None),
               ("J Example", "J.Example", STORED, None), ("J Example", "'J Example'", STORED, 0),
               ("J Example", "J EXAMPLE", STORED, 0), ("Riley J", "Riley J.x", STORED, 0),
@@ -7915,6 +7918,170 @@ finally:
     signal.alarm(0)
 row("name-lone-word-cost", isinstance(got, list) and all(h == [] and s < 5 for h, s in got),
     f"got (found, seconds) {got!r}")
+# A lone letter that the table reads as U+30FC (LONE_BAR, BAR_LETTERS,
+# Replikanti/interviewscam#106). That one is a modifier letter, a space past
+# R0, so "山田 一" was found in "山田 ー" by no reading, while R5 took a bare
+# "山田" for it. Past R0 a text with such a letter is read once more with BAR for
+# it, and a name with BAR alone. name-lone-bar: the readings of name_pattern and
+# the one of R5 per name and text: each of the twelve, first, in the middle and
+# last, with an apostrophe or a number in the name, with a look-alike that only
+# R2, R3 or the drawn order reads (in the last of those the browser draws U+2F00,
+# which has no direction of its own, behind the name), digits that only the
+# second reading holds, other separators, a mark behind the letter, two such
+# letters apart, a Hangul filler on both sides, a stroke typed before it, a
+# letter that touches the name or a held digit before the one that stands alone,
+# the letter of the name inside a word whose mark is a character of its own (NFD)
+# in the name, a mark of its own before the lone letter, which moves the place
+# of BAR, a mark newer than Python's tables behind the letter of the text or
+# of the name (Replikanti/interviewscam#69), a control or a noncharacter next to
+# the letter, and the end of the text. -not-found: the rest of the name alone,
+# a letter that touches another letter, also one of the twelve that is no letter
+# to re (U+2F00), or a digit, also one with a mark of its own between them (NFD),
+# composed or not, or a mark newer than Python's tables, or with an invisible that draws nothing
+# between them; the signs that the table reads as U+30FC too, other
+# dashes, BAR itself typed in the text, and a name of this letter alone, which
+# only R0 finds. -keeps: what today's reading finds, a name written in parts and
+# one split by the letter, such a name in R0, and names whose letter has a mark
+# that reads as such a newer one, also that letter alone, which the stroke reading
+# finds by the mark.
+try:
+    BARS_LO, BARS_R0 = "\u1173\u1bc7\u3161\ua7f7\uff70\uffda", "\u2f00\u3192\u3280\u4e00\U0001f229"
+    past = [1, 2, 3]
+    lone_bar = [("山田 一", "山田 ー x", past, 1)]
+    lone_bar += [("山田 一", f"山田 {c} x", past, 1) for c in BARS_LO]
+    lone_bar += [("山田 一", f"山田 {c} x", STORED, 0) for c in BARS_R0]
+    lone_bar += [("一 Riley", "ー R\u0456ley", past, 1), ("Ai 一 Smith", "Ai ー Smith", past, 1),
+                 ("O'Neil 一", "O'Neil ー", past, 1), ("Riley \u2f00", "Riley ー", past, 1),
+                 ("Riley 一", "RILEY ー", [2, 3], 2), ("Riley 一", "R\u0399LEY ー", [2, 3], 2), ("一 Ivan", "ー lvan", [3], 3),
+                 ("Carol 一", "Car\u05d5\u05e1 ー", [4, 5, 6], 4), ("כהן 一", "כהן ー", ALL[1:], 1),
+                 ("כהן 一", "לוי \u2f00 כהן", [4, 5, 6], 4), ("Riley 10 一", "Riley 10\u02cc ー", past, 1),
+                 ("山田 一", "山田・ー", past, None), ("山田 一", "山田_ー", past, None),
+                 ("山田 一", "山田 ー\u20d2x", past, 1), ("山田 一", "山田 ー", past, 1),
+                 ("一 一 Riley", "ー ー Riley", past, 1), ("山田 一", "山田\U0001bca0ー\U0001bca0x", past, 1),
+                 ("山田 一", f"山田{F}ー{F}x", past, 1), ("山田 一", "山田 \ue002ー", past, None),
+                 ("山田 一", "山田ー ー", past, 1), ("10 一", "10ー ー", past, 1),
+                 ("山田 一", "山田 ー\u0301 x", past, 1), ("山田 一", "山田 ー\u032e x", past, 1),
+                 ("山田 一", "山田 ー\u1acf x", past, 1), ("Riley 一\u032e", "Riley ー\u032e x", past, 1),
+                 ("Riley 一\u032e", "R\u0456ley ー x", [1, 2], 1), ("山田 一", "山田 \x80ー x", past, None),
+                 ("山田 一", "山田 ー\ufdd0 x", past, 1)]
+    lone_bar += [(n, t, [3], 3) for n, t in (
+        ("Ivan リータ\u3099ー", "lvan リーダー x"), ("Ivan リーダー", "lvan リータ\u3099ー x"),
+        ("Zoe\u0301一 Ivan", "Zo\u00e9一 lvan x"), ("Ivan q\u0301一", "lvan qー x"), ("Ivan qー", "lvan q\u0301ー x"))]
+    lone_bar += [("一 Riley", "e\u0301 ー R\u0456ley", past, 1)]
+    got = [(n, t, found(n, t)) for n, t, *want in lone_bar if found(n, t) != tuple(want)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    lone_bar, got = [], repr(exc)
+row("name-lone-bar", got == [], f"{len(lone_bar)} cases, wrong (name, text, (readings, R5)): {got!r}")
+try:
+    lone_bar = [("山田 一", t) for t in (
+        "山田", "山田 x", "山田一 x", "山田ー x", "山田 一郎", "山田 ーー x", "山田 ー10", "ー 山田", "山田 \ue006",
+        "山田 \u2f00\u2f00 x", "山田 \u2f00ー x", "山田 ー\u2f00 x", "山田 ー\u00ad\u200bx", "ー", "")]
+    lone_bar += [("山田 一", f"山田 {c} x") for c in "\u2014\u2015\u2500\u2501\u31d0\uff0d\U0001104b\u2013-"]
+    lone_bar += [("一 山田", f"{w} 山田 x") for w in (
+        "リーダー", "リータ\u3099ー", "サーハ\u3099ー", "タ\u3099\u2f00", "q\u0301ー", "ー\u0301x", "q\u1acfー", "ー\u1acfx", "サーバ\u200bー",
+        "サーバ\ufe0fー", "サーバ\u034fー")]
+    lone_bar += [("一", "ー x"), ("一 一", "ー ー x"), ("A. 一", "a ー x"), ("Riley \u2f00", "R\u0456ley x")]
+    got = [(n, ascii(t), found(n, t)) for n, t in lone_bar if found(n, t) != ([], None)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    lone_bar, got = [], repr(exc)
+row("name-lone-bar-not-found", got == [], f"{len(lone_bar)} cases, found {got!r}")
+try:
+    lone_bar = [("健一郎", "健 一 郎", past, 1), ("Riley Example", "R\u0456ley ー Example", past, 1),
+                ("Page 一郎", "P\u0430ge 郎", past, 1), ("ユーキ", "ユ\u2014キ", past, 1), ("ガク", "ガ ー ク", [3], 1),
+                ("一", "一 x", [0], 0), ("Riley 一\u032e", "R\u0456ley \u032e x", [3], None),
+                ("一\u032e", "ー\u032e x", [3], 1), ("一\u0348", "x \u032e x", [3], 1)]
+    got = [(n, t, found(n, t)) for n, t, *want in lone_bar if found(n, t) != tuple(want)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    lone_bar, got = [], repr(exc)
+row("name-lone-bar-keeps", got == [], f"{len(lone_bar)} cases, wrong (name, text, (readings, R5)): {got!r}")
+# The label after such a name counts, and so does the one after a name that a
+# lone letter follows, where the letter was a blank before (label_pattern): also
+# with a separator before or after it, before an end sign of the name or the
+# period of a voiced kana, glued to the label and inside the label. Rule
+# 4 with the alias "山田" inside "山田 一", with ordinary copy around the labelled
+# name, and with the alias "佐藤" of a name with "ー" inside a word, between two
+# invisibles that draw nothing (NOT_DRAWN).
+try:
+    got = [(n, t, labelled(n, t + L)) for n, t, want in (
+               ("山田 一", "山田 ー", past), ("山田 一", "山田 一", STORED), ("Riley", "R\u0456ley ー", past),
+               ("Riley", "R\u0456ley ー ー", past), ("山田 一", "山田 ー ー", past),
+               ("Riley", f"R\u0456ley {F}ー", past), ("Riley", "R\u0456ley \U0001bca0ー", past),
+               ("Riley", f"R\u0456ley ー {F}ー", past), ("Riley", f"R\u0456ley ー{F}ー{F}", past),
+               ("リーダー", "リーダ\u3099ー", past), ("Sean Jr.", "S\u0435an Jr ー.", past),
+               ("Sean Jr.", f"S\u0435an Jr ー {F}ー.", past), ("Sean Neil (HR)", "S\u0435an Neil (HR ー)", past),
+               ("Page ガ", "P\u0430ge ガ ー.", past), ("ガ. Page", "ガ ー. P\u0430ge", past),
+               ("Riley", "R\u0456ley ー.", []))
+           if labelled(n, t + L) != want]
+    got += [(t, labelled("Riley", t)) for t in (
+                f"R\u0456ley ー{L[1:]}", f"R\u0456ley {F}ー{L[1:]}", "R\u0456ley" + L.replace(" used ", " ー used ー "),
+                "R\u0456ley" + L.replace(" used ", f" {F}ー used ")) if labelled("Riley", t) != past]
+    got += [(t, flagged("山田 一", a, t)) for a, t, want in (
+                ("山田", "", []), ("山田", "山田 一 x", ["name", "aliases[0]"]), ("山田", "山田 ー x", ["name", "aliases[0]"]),
+                ("山田", "山田 x", ["aliases[0]"]),
+                ("山田", "山田 \u3164ー\u200b x", ["name", "aliases[0]"]),
+                ("Morgan", f"山田 一{L}。山田 — 採用担当。山田 一郎。山田さん。スーパー。10:00 ー 18:00。一 はじめに", []))
+            if flagged("山田 一", a, t) != want]
+    got += [(n, ascii(t), flagged(n, "佐藤", t + L)) for n in ("佐藤 ユーキ", "佐藤 ユ\u200bー\u200bキ") for t in (
+                "佐藤 ユーキ", *(f"佐藤 ユ{c}ー{c}キ" for c in "\u200b\u00ad\u2060\u200d\ufe0f")) if flagged(n, "佐藤", t + L)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-bar-label", got == [], f"wrong (name, text, readings with the label) or (text, findings): {got!r}")
+# A sign that its letter does not take (LETTER_SIGNS_APART,
+# Replikanti/interviewscam#107) next to a lone letter: the sign stands on a
+# dotted circle, so a "ー" right behind it touches no word, and a name that ends
+# before the sign or begins behind it is found with its "ー". Every pair in both
+# places (17 pairs in the second alone: the table reads their sign as a letter or
+# a digit, one of SIGNS_KEPT, which stands between the two words), and every
+# other sign of the script after the same letters, which keeps the "ー" in the
+# word. Then an invisible that is a mark in front of the sign, a second sign, an
+# invisible or a shorthand control behind the first, a sign on "ー" itself or on
+# "◌", the seen fold, the drawn order and a label behind the "ー". Not apart: a sign behind one that its letter
+# takes, a letter that takes the sign, and "ー" between the letter and the sign.
+# A name stored with the sign and "一" behind it keeps what it finds.
+try:
+    bad = []
+    for a, m in LETTER_PAIRS:
+        n, (c, _) = SIGN_NAMES[sc.script_word(a)] + a, SIGN_NAMES[sc.script_word(a)]
+        word = m in SIGNS_KEPT and m not in "\u0903\u0a83\uaa7d\U00011002\U00011182"
+        if (hits(n + " 一", n + m + "ー x"), hits("一 Riley", c + a + m + "ー Riley"),
+                hits("一 " + n, "ー " + n + m + c)) != ([] if word else past, past, past):
+            bad.append(ascii(a + m))
+    bad += [ascii(a + m) for a, m in LETTER_SIGNS_KEPT
+            if hits("一 Riley", SIGN_NAMES[sc.script_word(a)] + a + m + "ー Riley")]
+    bad += [(n, ascii(t), got) for n, t, *want in (
+        ("राउ 一", "राउ\u0941ー x", past, 1), ("राउ 一", "राउ\u0941 ー x", past, 1), ("राउ 一", "राउ\u0941一 x", STORED, 1),
+        ("राउ 一", "राउ\u0941\u0902ー x", past, 1), ("राउ 一", "राउ\u0941\u200dー x", past, 1),
+        ("राउ 一", "राउ\u034f\u0941ー about it", past, 1), ("一 Riley", "राउ\ufe0f\u0941ー Riley", past, 1),
+        ("राउ 一", "राउ\u0941\U0001bca0ー x", past, 1), ("Riley 一", "Riley ー\u0941क", past, 1),
+        ("Riley 一", "Riley ー\u25cc\u0941क", past, 1), ("一 राउ", "राउ\u0941ー राउ\u0941क", past, 1),
+        ("राउ 一 Лука", "राउ\u0941ー ЛУКА\u3164x", [2], 2), ("一 Carol", "राउ\u0941ー Car\u05d5\u05e1", [4, 5, 6], 4),
+        ("राउ 一", "राउ\u0902\u0941ー x", [], None), ("राउ 一", "राउー\u0941 x", [], None),
+        ("一 Riley", "कु\u0902ー Riley", [], None), ("राउ\u0941一 Riley", "राउ\u0941 R\u0456ley x", past, 1))
+            if (got := found(n, t)) != tuple(want)]
+    bad += [(ascii(t), got) for t in ("राउ\u0941ー", "राउ\u0941 ー") if (got := labelled("राउ 一", t + L)) != past]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("name-lone-bar-letter-signs", not bad,
+    f"{len(LETTER_PAIRS)} pairs, {len(LETTER_SIGNS_KEPT)} kept, {len(bad)} wrong: {bad[:8]}")
+# BAR_LETTERS again from the table and NFKC: U+30FC, each letter that the table
+# reads as it, and each code point that NFKC turns into one of them. And no other
+# letter of the table folds to nothing but five of other prototypes. A modifier
+# letter is a space by rule, and what NFKC makes a space and marks is no letter.
+try:
+    sources = sc.confusable_tables()[0]
+
+    def letter(c):
+        return unicodedata.category(c)[0] == "L"
+    bars = {chr(cp) for cp, target in sources.items() if target == "ー" and letter(chr(cp))} | {"ー"}
+    bars |= {c for c in map(chr, range(0x110000)) if unicodedata.normalize("NFKC", c) in bars}
+    nothing = {c for c in map(chr, sources) if letter(c) and unicodedata.category(c) != "Lm" and c not in bars
+               and letter(unicodedata.normalize("NFKC", c)[0]) and not sc.skeleton_fold(c)}
+    got = (sorted(map(ord, bars)) == list(sc.BAR_LETTERS), len(bars), [f"{ord(c):04X}" for c in sorted(nothing)],
+           [cp for cp, target in sources.items() if sc.BAR in chr(cp) + target])
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got = repr(exc)
+row("name-lone-bar-set", got == (True, 12, ["0D4E", "1196", "1428", "18DF", "206A4"], []),
+    f"got (the same set, its size, other letters that fold to nothing, BAR in the table) {got!r}")
 # Initials with marks, and what a name has before its first and after its last
 # word (Replikanti/interviewscam#91). name-voiced-kana-initial: the fold of a
 # voiced kana ends in a space, which the fold of the word alone drops and the
@@ -8424,7 +8591,8 @@ row("name-linear-language", got == [] and [n for n, _ in counts] == [364 * len(s
 # about 100,000 characters: the ones of the issue, two for a KANA_MARK of the
 # name's own (one mark on separators, 14 on strokes), two for names of signs
 # alone with marks of their own (an APART, and a KANA_MARK with the signs
-# apart), two for a sentence end in a cover (stored marks between words of
+# apart), two for a lone letter that the table reads as a blank
+# (Replikanti/interviewscam#106), two for a sentence end in a cover (stored marks between words of
 # strokes, and words that read as marks), a name of 40 words of strokes, and
 # three that hold the name, once at the end, 5,555 times, and as one match of
 # 99,012 characters. The slowest took 1.4 s, so 5 s leaves room for a slow
@@ -8441,6 +8609,7 @@ try:
             ("Avery 11 Smith", "Avery" + f"{F}1" * 50_000 + " x", 0),
             ("Avery 11 11 11 Smith", "Avery" + f"{F}1" * 50_000 + " x", 0),
             ("11 " * 9 + "Smith", (f"{F}1" * 60 + " x") * 820, 0), ("I'I Smith", "I'" * 50_000, 0),
+            ("一 Smith", "ー " * 50_000, 0), ("一 " * 9 + "Smith", ("ー " * 60 + "x ") * 800, 0),
             ("I. Anson", "I." * 50_000, 0), ("くく Smith", "くく " * 33_000, 0),
             (f"{OWN_KANA}Smith", F * 99_999 + "Q", 0), ("Avery " + f"I{OWN_KANA}" * 14, "Avery " + "|" * 99_990 + "x", 0),
             ("(" + f"{APART_MARK}(" * 6, ("(" + APART_MARK * 60) * 1_600 + "x", 228),
@@ -8471,7 +8640,7 @@ twice = []
 try:
     got = {n: [r for r in R if isinstance(sc.name_pattern(n, r), sc.LinearPattern)] for n in (
         "Riley Example", "Sean O'Neil", "ガ. Page", "Avery Il", "Page くく", "Agent 42", "(((", f"Bo{APART_MARK}do Page", f"({APART_MARK}(", "/\u309a /", f"{OWN_KANA}Smith",
-        "Avery 10", "Il Page", "1 Page", "くく Page")}
+        "Avery 10", "Il Page", "1 Page", "くく Page", "一 Page", "Page 一")}
     twice = [(n, r) for n in ("Il Page", "Avery 10", "くく Page") for r in R
              if len({p.pattern for p in sc.label_covers(n, r)}) != len(sc.label_covers(n, r))]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
@@ -8480,7 +8649,8 @@ row("name-linear-only-where-needed", got == {
     "Riley Example": [], "Sean O'Neil": [], "ガ. Page": [], "Avery Il": [], "Page くく": [], "Agent 42": [], "(((": [],
     f"Bo{APART_MARK}do Page": [3, 6], f"({APART_MARK}(": [1, 2, 3, 4, 5, 6],
     "/\u309a /": [1, 2, 3, 4, 5, 6], f"{OWN_KANA}Smith": [3, 6], "Avery 10": [1, 2, 3, 4, 5, 6], "Il Page": [3, 6],
-    "1 Page": [3, 6], "くく Page": [1, 2, 3, 4, 5, 6]} and twice == [],
+    "1 Page": [3, 6], "くく Page": [1, 2, 3, 4, 5, 6],
+    "一 Page": [1, 2, 3, 4, 5, 6], "Page 一": []} and twice == [],
     f"got (name, readings with the matcher) {got!r}, the same pattern twice {twice!r}")
 # name-linear-unknown-syntax: what the matcher cannot read stops the check when
 # the pattern is made, before any text is searched. Only a match of no
@@ -9272,7 +9442,9 @@ texts = ["Riley Placehוסder", "RΙLEY |nfo", "plain text", "Mоrgan א",
          "\U00010ca5ay", "Ali|א \ue002", "Avery\u4e28Exampleton \u2f01 \ue003 RlLEY 2026-11-01",
          "Avery 10\u02bc", "Bi\u200b11\u200by", "ЛУКА\u316442", "Placehוסder 10\u02bcs ЛУКА",
          "Placehוסder\U0001bca0Consulting", "H\u032eana\u032ex 10\u02bcs", "Placehוסder\u032ex", "राउ\u0941क",
-         "Rile\u0443 10\u3164 राउ\u0941\U0001bca0क", "H\u032eana 10\u02bcs \u0972\u0947क राउ\u0941\U0001bca0क"]
+         "Rile\u0443 10\u3164 राउ\u0941\U0001bca0क", "H\u032eana 10\u02bcs \u0972\u0947क राउ\u0941\U0001bca0क",
+         "RlLEY ー 10ー כהן \u2f00 Zoë2010 BAlー", "Riley ー\u032e \u2f00 Zoë",
+         "राउ\u0941ー क Zoë2010 כהן", "RlLEY राउ\u0941ー"]
 # A text with a shorthand format control goes in as its two forms (box_forms,
 # as NameTexts and rule 9 give them), which name_fold joins.
 forms = [form for t in texts for form in sc.box_forms(t)]

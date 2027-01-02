@@ -130,6 +130,7 @@ task touches before you edit anything.
 | `docs/agents/render-markup.md` | `render`: page reading, link forms, 17, 20 | touch a report page, a link or any new element or attribute |
 | `docs/agents/render-records.md` | `render` 1 to 3, 5 to 8, 14 | touch titles, state, D7 label, artifacts, JSON-LD, Copy buttons |
 | `docs/agents/render-names.md` | `render` 4, 9, 19, look-alikes | touch how a name is matched, labelled or hidden, or `tools/unicode/` |
+| `docs/agents/name-selftest.md` | the suites `confusables`, `render-legacyref` | touch a row of these suites or a loader of `tools/unicode/` |
 | `docs/agents/render-search-feed.md` | `render` 10 to 13, 15, 16, `reflow` (8), `search.js` | touch Home, `/a-z/`, the feed or the search |
 | `docs/agents/intake.md` | the Worker, its deploy tool, `render` 18, `reflow` (10) | touch `worker/`, `tools/intake.py`, the forms or `INTAKE_*` |
 | `docs/agents/guard.md` | `guard`: PT1 to PT4, WH1 to WH4, source pins, `hugo.toml` | touch a workflow, `tools/`, `hugo.toml` or a binary file |
