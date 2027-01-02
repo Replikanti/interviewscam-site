@@ -6124,12 +6124,13 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
     kept, bad = [], [repr(exc)]
 row("name-letter-signs-kept", not bad and kept, f"{len(kept)} pairs, {len(bad)} wrong: {bad[:8]}")
 LETTER_SIGNS_KEPT = kept
-# The runs: the first visible sign after the letter decides. A one-letter name;
-# the sign at the end of the text, before a space and a hyphen; a second sign
-# behind it; a sign that stays in front of it (the name has gone on with that
-# one); an invisible in front of it; a mark that is drawn apart anyway in front
-# of it or in its place. Only one of two canonically equal spellings is on a
-# circle: U+0D46 U+0D3E, not U+0D4A, and R0 composes the first into the second.
+# The runs: the character right before the sign decides, the letter or, from
+# Replikanti/interviewscam#109, another sign. A one-letter name; the sign at the
+# end of the text, before a space and a hyphen; a second sign behind it; a sign
+# that stays in front of it and takes it (U+093F, or an accent) or not (U+0902
+# does not take U+093E); an invisible in front of it; a mark that is drawn apart
+# anyway in front of it or in its place. Only one of two canonically equal
+# spellings is on a circle: U+0D46 U+0D3E, not U+0D4A, and R0 composes the first into the second.
 # The sign before the name, the sign alone, and a name right behind the sign. Two
 # names that need the sign apart and another reading at once: capitals that only
 # the second reading of a text has, and the drawn order.
@@ -6138,7 +6139,8 @@ try:
              ("अ", "अ\u093eक", STORED), ("ॐ", "ॐ\u093eक", STORED),
              *(("राउ", "राउ\u0941" + end, STORED) for end in ("", " क", "-क")),
              ("कमअ", "कमअ\u093e\u0902क", STORED), ("राउ", "राउ\u0941\u0941क", STORED),
-             *(("कमअ", f"कमअ{m}\u093eक", []) for m in "\u0902\u093f\u0300"),
+             *(("कमअ", f"कमअ{m}\u093eक", []) for m in "\u093f\u0300"),
+             ("कमअ", "कमअ\u0902\u093eक", STORED),
              *(("कमअ", f"कमअ{m}\u093eक", STORED) for m in "\u200d\u200b\ufe0f"),
              *(("कमअ", f"कमअ{m}{sign}क", STORED) for m in "\u20d2\u0900\u09be" for sign in ("\u093e", "")),
              ("കമഎ", "കമഎ\u0d46\u0d3eക", [1, 2, 3]), ("കമഎ", "കമഎ\u0d4aക", []),
@@ -6151,14 +6153,14 @@ except Exception as exc:  # noqa: BLE001 - the row reports any crash
 row("name-letter-sign-runs", not bad, f"wrong: {bad!r}")
 # D4: a name may be stored with such a sign of its own. Past R0 "आशा" and its
 # mistyping अ + U+093E find each other, and a text without the sign is found, by
-# R5 too. A name that ends in another sign, with U+093E behind it in the text,
-# stays one word with what follows: the row of a letter counts only right after
-# the letter.
+# R5 too. A name that ends in another sign, with U+093E behind it in the text, is
+# found because that sign does not take U+093E either
+# (Replikanti/interviewscam#109), and the row of the letter plays no part.
 try:
     mistyped, ends = "अ\u093eशा", "कमअ\u093e"
     cases = [("आशा", mistyped, [1, 2, 3], 1), (mistyped, "आशा", [1, 2, 3], 1),
              (mistyped, "अशा", [1, 2, 3], 1), (ends, ends + "क", [1, 2, 3], 1),
-             (ends, "कमअ", [1, 2, 3], 1), ("कमअ\u0902", "कमअ\u0902\u093eक", [], 0)]
+             (ends, "कमअ", [1, 2, 3], 1), ("कमअ\u0902", "कमअ\u0902\u093eक", STORED, 0)]
     bad = []
     for n, t, want, r5 in cases:
         got = (hits(n, t), sc.r5_reading(sc.r5_patterns(n), t))
@@ -6275,30 +6277,204 @@ for label, cases in (
 # between SECOND_READINGs. Random texts of a script of the table, with its signs,
 # invisibles, foreign marks, digits behind a filler, a shorthand control and
 # letters that R3 or the drawn order reads otherwise.
-try:
-    draw, texts, bad = random.Random(107), [], []
-    for _ in range(3000):
-        a = draw.choice([*LETTER_SIGNS])
-        own = [a, *SIGN_NAMES[sc.script_word(a)]] * 2 + [*map(chr, LETTER_SIGNS[a])][:40]
-        texts.append("".join(draw.choice(draw.choice((own, own, [a + chr(draw.choice(LETTER_SIGNS[a]))], [
-            *"lI.' \u0300\u0301\u0900\u200d\u200b\ufe0f\u3164\u05d5\u05e1Л\U0001bca0", "10"])))
-            for _ in range(draw.randint(2, 8))))
+def folds_apart(texts):
+    """How many folds of texts have more with SIGNS_APART than without, and the
+    (reading, text) where the fold without is not wholly in the other."""
     with_table = [[(sc.name_fold(t, r), sc.name_fold(t, r, name=True)) for r in R] for t in texts]
-    table, sc.LETTER_SIGNS_APART = sc.LETTER_SIGNS_APART, {}
+    table, sc.SIGNS_APART = sc.SIGNS_APART, {}
     try:
         without = [[(sc.name_fold(t, r), sc.name_fold(t, r, name=True)) for r in R] for t in texts]
     finally:
-        sc.LETTER_SIGNS_APART = table
-    more = 0
+        sc.SIGNS_APART = table
+    more, bad = 0, []
     for t, new, old in zip(texts, with_table, without):
         for r, ((text, name), (before, name_before)) in enumerate(zip(new, old)):
             more += text != before
             if name != name_before or (set(before.split(sc.SECOND_READING)) - set(text.split(sc.SECOND_READING))
                                        if r else text != before):
                 bad.append((r, ascii(t)))
+    return more, bad
+
+
+OTHER_SIGNS = [*"lI.' \u0300\u0301\u0900\u200d\u200b\ufe0f\u3164\u05d5\u05e1Л\U0001bca0", "10"]
+try:
+    draw, texts = random.Random(107), []
+    for _ in range(3000):
+        a = draw.choice([*LETTER_SIGNS])
+        own = [a, *SIGN_NAMES[sc.script_word(a)]] * 2 + [*map(chr, LETTER_SIGNS[a])][:40]
+        texts.append("".join(draw.choice(draw.choice((own, own, [a + chr(draw.choice(LETTER_SIGNS[a]))], OTHER_SIGNS)))
+                             for _ in range(draw.randint(2, 8))))
+    more, bad = folds_apart(texts)
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     more, bad = 0, [repr(exc)]
 row("name-letter-sign-keeps-folds", not bad and more > 1000, f"{more} folds with more, {len(bad)} wrong: {bad[:5]}")
+# Replikanti/interviewscam#109: the signs that the shaper draws on a dotted circle
+# behind another sign (SIGN_SIGNS_APART), whatever the letter. The table is long,
+# so the SHA-256 over its pairs stands here instead of a second copy. Both sides
+# of a row ascend, no two ranges touch and no first sign stands in two rows, or
+# the parser would keep only the last of them; every member is a mark of one
+# script, and none that ends a name already or is looked through.
+SIGN_NEXT = getattr(sc, "SIGN_SIGNS_APART", {})
+SIGN_PAIRS = [(a, chr(cp)) for a, signs in SIGN_NEXT.items() for cp in sorted(signs)]
+
+
+def plain_sign(cp):
+    return (cp not in sc.SCRIPT_MARKS_APART and cp not in sc.INVISIBLE
+            and not any(lo <= cp <= hi for lo, hi in sc.INHERITED_MARK_BLOCKS))
+
+
+try:
+    rows = [[letter_sign_ranges(side) for side in line.split(":")]
+            for line in sc.SIGN_SIGNS_APART_ROWS.strip().split("\n")]
+    firsts = [cp for side, _ in rows for lo, hi in side for cp in range(lo, hi + 1)]
+    bad = [f"ranges touch at U+{b[0]:04X}" for sides in rows for side in sides
+           for a, b in itertools.pairwise(side) if b[0] <= a[1] + 1]
+    bad += [f"U+{cp:04X} twice" for cp in sorted(set(firsts)) if firsts.count(cp) > 1]
+    bad += [f"row U+{b[0][0][0]:04X} before U+{a[0][0][0]:04X}" for a, b in itertools.pairwise(rows)
+            if b[0][0][0] <= a[0][0][0]]
+    bad += [f"no plain sign of the script {ascii(a + b)}" for a, b in SIGN_PAIRS
+            if not (plain_sign(ord(a)) and plain_sign(ord(b))) or sc.script_word(a) != sc.script_word(b)
+            or {unicodedata.category(a)[0], unicodedata.category(b)[0]} != {"M"}]
+    got = (len(SIGN_PAIRS), len(SIGN_NEXT), len(rows), len({sc.script_word(a) for a in SIGN_NEXT}),
+           hashlib.sha256("".join(f"{ord(a):04X} {ord(b):04X}\n" for a, b in sorted(SIGN_PAIRS)).encode()).hexdigest())
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    got, bad = repr(exc), []
+row("name-sign-pairs-set", not bad and got == (
+    7826, 796, 272, 58, "14fb0e3a6ec01d09b8d47d2bee8a92604f1f0d655230c0abf0b76b928ba9e2f5"),
+    f"got (pairs, first signs, rows, scripts, digest) {got!r}; {len(bad)}: {bad[:8]}")
+# Every pair, with its first sign as the end of a name of two letters and a
+# letter behind the second sign: R0 to R3 find the name as they find it before a
+# space. R0 misses it where NFKC puts the second sign first (PAIRS_SWAPPED); there
+# R1 to R3 find it. Before the label R0 reads the label at the sign, so rule 4
+# fails closed, but for U+0F39, which NFKC moves into the name. The two letters
+# are plain: in no table, and none that composes with a sign, because U+1B35 is
+# no sign behind such a letter (U+1B05 U+1B35 is U+1B06).
+PAIRS_SWAPPED = """
+    0F39 0F71 0F73-0F75 0F81: 0F84
+    0F77 0F79: 0F39 0F71 0F73 0F75 0F81
+    1039: 1037
+    108D: 1039
+    17DD: 17D2
+    1939: 193B
+    193A: 1939 193B
+    10A0D 10A38 10A3A: 10A3F
+    10A0F: 10A0D 10A3F
+    10A38: 10A0D
+    11100-11102: 11133"""
+PLAIN_LETTERS = {sc.script_word(a): [] for a in SIGN_NEXT}
+composing = {unicodedata.normalize("NFD", chr(cp))[0] for cp in range(0x20000)
+             if unicodedata.decomposition(chr(cp))}
+for cp in range(0x20000):
+    c = chr(cp)
+    if (unicodedata.category(c) == "Lo" and c not in composing and c not in sc.LETTER_SIGNS_APART
+            and unicodedata.normalize("NFKC", c) == c and sc.script_word(c) in PLAIN_LETTERS):
+        PLAIN_LETTERS[sc.script_word(c)].append(c)
+try:
+    def stored_hits(name, text):
+        return [r for r in STORED if sc.name_pattern(name, r).search(sc.name_fold(text, r))]
+    swapped = {(chr(a), chr(b)) for line in PAIRS_SWAPPED.split("\n")[1:]
+               for left, right in (line.split(":"),) for lo, hi in letter_sign_ranges(left)
+               for a in range(lo, hi + 1) for first, last in letter_sign_ranges(right) for b in range(first, last + 1)}
+    bad, in_r0, plain_hits = [], [], {}
+    for a, b in SIGN_PAIRS:
+        one, two = PLAIN_LETTERS[sc.script_word(a)][:7][-2:]
+        n = one + two + a
+        if n not in plain_hits:
+            plain_hits[n] = stored_hits(n, f"{n} {one}")
+        want = [r for r in plain_hits[n] if r or (a, b) not in swapped]
+        if 0 not in plain_hits[n] or stored_hits(n, n + b + one) != want:
+            bad.append((ascii(a + b), stored_hits(n, n + b + one), want))
+        if sc.label_pattern(0).match(t := sc.name_fold(n + b + L, 0), next(
+                (m.end() for m in sc.name_pattern(n, 0).finditer(t)), 0)):
+            in_r0.append(a + b)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad, in_r0 = [repr(exc)], []
+row("name-sign-pairs-run", not bad and len(SIGN_PAIRS) == 7826 and len(swapped) == 31
+    and in_r0 == ["\u0f77\u0f39", "\u0f79\u0f39"],
+    f"{len(SIGN_PAIRS)} pairs, {len(bad)} wrong: {bad[:8]}; labelled in R0 {ascii(in_r0)[:200]}")
+# Every other ordered pair of signs of these scripts: the shaper draws one word,
+# so R0 does not find the name in it and no fold has the sign apart. Only the
+# deprecated U+0F77 and U+0F79, which NFKC splits into signs, end a name in R0
+# behind four signs. And everyday words.
+try:
+    signs, kept, bad = {s: [] for s in PLAIN_LETTERS}, [], []
+    for cp in filter(plain_sign, sc.mark_code_points()):
+        signs.get(sc.script_word(chr(cp)), []).append(chr(cp))
+    for s, own in signs.items():
+        one, two = PLAIN_LETTERS[s][:7][-2:]
+        for a, b in itertools.product(own, repeat=2):
+            if ord(b) not in SIGN_NEXT.get(a, ()):
+                kept.append(a + b)
+                n, t = one + two + a, one + two + a + b + one
+                cut = a in "\u0f74\u0f75\u0f77\u0f79" and b in "\u0f77\u0f79"
+                if bool(sc.name_pattern(n, 0).search(sc.name_fold(t, 0))) != cut or sc.holds_loose_sign(t):
+                    bad.append(ascii(a + b))
+    bad += [(ascii(n), ascii(t)) for n, t in (
+        ("हरि", "हरिंक"), ("कमल\u094d", "कमल\u094dक"), ("कमल", "कमल\u094dक"), ("အောင်", "အောင်\u102cက"),
+        ("हरि", "हरि\u093eक")) if hits(n, t)]
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    kept, bad = [], [repr(exc)]
+row("name-sign-pairs-kept", not bad and len(kept) >= 21402, f"{len(kept)} pairs, {len(bad)} wrong: {bad[:8]}")
+# The runs: every sign behind the letter is judged by the character right before
+# it. A name of one letter and a virama, and an initial; the sign at the end of
+# the text and before a space; the name without its virama in the same text, and
+# a name without a sign before a pair; more signs behind, the second of two loose
+# ones; an invisible between the two signs (looked through), an accent there (no
+# row), a mark that is drawn apart anyway there or in place of the second; a sign
+# in two parts, or one that NFKC composes; a second look-alike in the same name;
+# a name right behind the sign, and the sign before the name; a lone letter in the
+# name that the table reads as a blank (Replikanti/interviewscam#106); no name at all. The
+# last one is a known limit: the shaper refuses the third sign because of the
+# first, and the last two are no pair of the table.
+try:
+    K, M, V = "कमल\u094d", "कमल", "\u093e"
+    cases = [(K, K + V + "क", STORED), ("क\u094d", f"क\u094d{V}ख", STORED), ("A. " + K, f"A. {K}{V}क", STORED),
+             (K, K + V, STORED), (K, f"{K}{V} क", STORED), (M, K + V + "क", STORED), (K, f"{K}{V}\u0902क", STORED),
+             ("हरि", f"हरि\u0902{V}क", STORED), ("हरि\u0902", f"हरि\u0902{V}क", STORED),
+             (K, f"{K}{V}\u0902{V}क", STORED), ("हरि", f"हरि{V}\u0902{V}क", STORED),
+             *((K, f"{K}{m}{V}क", STORED) for m in "\u200d\u200c\ufe0f"), (K, f"{K}\u0301{V}क", []),
+             *((K, f"{K}{m}{sign}क", STORED) for m in "\u20d2\u0900\u09be" for sign in (V, "")),
+             *(("குமார்", f"குமார்{sign}க", [0, 3]) for sign in ("\u0bca", "\u0bc6\u0bbe", " ")),
+             ("കമ\u0d4d", "കമ\u0d4d\u0d46\u0d3eക", STORED),
+             ("රුවන්", "රුවන්\u0dcfක", hits("රුවන්", "රුවන් ක")), ("កុកា", "កុកា\u17b8ក", hits("កុកា", "កុកា ក")),
+             ("ကိုကို", "ကိုကို\u102dက", hits("ကိုကို", "ကိုကို က")),
+             ("Riley " + K, f"R\u0456ley {K}{V}क", [1, 2, 3]), ("शान", f"ल\u094d{V}शान", STORED),
+             (K, V + K, STORED), ("一 " + K, f"ー {K}{V}क", [1, 2, 3]), (K, V, []), (K, "", []), ("ចាំ", "ចាំ\u17b6ក", [])]
+    bad = [(ascii(n), ascii(t), hits(n, t)) for n, t, want in cases if hits(n, t) != want]
+    r5 = sc.r5_reading(sc.r5_patterns("Riley " + K), f"R\u0456ley {K}{V}क")
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad, r5 = [repr(exc)], None
+row("name-sign-pair-runs", not bad and r5 == 1, f"wrong: {bad!r}, R5 {r5}")
+# A name stored with such a pair of its own: past R0 it is found in its own text
+# before a letter and in the text without the sign, and R5 finds both; a name that
+# ends in a sign the table reads as a letter (U+0D02 as "o"), which R3 finds only
+# with each loose sign apart, not only the first; and a name of two words with the
+# sign of the text inside it.
+try:
+    cases = [(K + V, K + V + "क", [1, 2, 3], 1), (K + V, K, [1, 2, 3], 1), (K + V, K + V + V + "क", [1, 2, 3], 0),
+             ("കമ\u0d4d\u0d3e\u0d02", "കമ\u0d4d\u0d3e\u0d02\u0d3eക", STORED, 0),
+             (K + " शर्मा", f"{K}{V} शर्मा", STORED, None), (K + " शर्मा", f"{K}{V}शर्मा", STORED, None)]
+    bad = []
+    for n, t, want, r5 in cases:
+        got = (hits(n, t), sc.r5_reading(sc.r5_patterns(n), t))
+        if got[0] != want or (r5 is not None and got[1] != r5):
+            bad.append((ascii(n), ascii(t), got))
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    bad = [repr(exc)]
+row("name-sign-pair-own", not bad, f"wrong: {bad!r}")
+# And nothing is lost past R0 by this table: folds_apart over random texts of its
+# scripts.
+try:
+    draw, texts = random.Random(109), []
+    for _ in range(3000):
+        a = draw.choice([*SIGN_NEXT])
+        own = [a, *PLAIN_LETTERS[sc.script_word(a)][:7][-2:]] * 2 + [*map(chr, sorted(SIGN_NEXT[a]))][:20]
+        texts.append("".join(draw.choice(draw.choice((own, own, [a + chr(draw.choice(sorted(SIGN_NEXT[a])))], OTHER_SIGNS)))
+                             for _ in range(draw.randint(2, 8))))
+    more, bad = folds_apart(texts)
+except Exception as exc:  # noqa: BLE001 - the row reports any crash
+    more, bad = 0, [repr(exc)]
+row("name-sign-pair-keeps-folds", not bad and more > 1000, f"{more} folds with more, {len(bad)} wrong: {bad[:5]}")
 # D3: NFKC sorts a run of marks by combining class, so a low-class mark
 # typed after a name that ends in a mark (U+20D2 has class 1, U+093C 7,
 # U+0338 1) lands inside the name's own marks, which have a higher class
@@ -8035,8 +8211,11 @@ row("name-lone-bar-label", got == [], f"wrong (name, text, readings with the lab
 # other sign of the script after the same letters, which keeps the "ー" in the
 # word. Then an invisible that is a mark in front of the sign, a second sign, an
 # invisible or a shorthand control behind the first, a sign on "ー" itself or on
-# "◌", the seen fold, the drawn order and a label behind the "ー". Not apart: a sign behind one that its letter
-# takes, a letter that takes the sign, and "ー" between the letter and the sign.
+# "◌", the seen fold, the drawn order and a label behind the "ー". The same behind a
+# sign that does not take the next one (SIGN_SIGNS_APART,
+# Replikanti/interviewscam#109), for one pair of each first sign. Not apart: a sign
+# behind one that takes it, a letter that takes the sign, and "ー" between the letter
+# and the sign.
 # A name stored with the sign and "一" behind it keeps what it finds.
 try:
     bad = []
@@ -8048,6 +8227,10 @@ try:
             bad.append(ascii(a + m))
     bad += [ascii(a + m) for a, m in LETTER_SIGNS_KEPT
             if hits("一 Riley", SIGN_NAMES[sc.script_word(a)] + a + m + "ー Riley")]
+    for a in SIGN_NEXT:
+        b, one = chr(min(SIGN_NEXT[a])), PLAIN_LETTERS[sc.script_word(a)][:7][-1]
+        if hits("一 Riley", f"{one}{a}{b}ー Riley") != past or hits("一 Riley", f"{one}{a}ー Riley"):
+            bad.append(ascii(a + b))
     bad += [(n, ascii(t), got) for n, t, *want in (
         ("राउ 一", "राउ\u0941ー x", past, 1), ("राउ 一", "राउ\u0941 ー x", past, 1), ("राउ 一", "राउ\u0941一 x", STORED, 1),
         ("राउ 一", "राउ\u0941\u0902ー x", past, 1), ("राउ 一", "राउ\u0941\u200dー x", past, 1),
@@ -8055,7 +8238,8 @@ try:
         ("राउ 一", "राउ\u0941\U0001bca0ー x", past, 1), ("Riley 一", "Riley ー\u0941क", past, 1),
         ("Riley 一", "Riley ー\u25cc\u0941क", past, 1), ("一 राउ", "राउ\u0941ー राउ\u0941क", past, 1),
         ("राउ 一 Лука", "राउ\u0941ー ЛУКА\u3164x", [2], 2), ("一 Carol", "राउ\u0941ー Car\u05d5\u05e1", [4, 5, 6], 4),
-        ("राउ 一", "राउ\u0902\u0941ー x", [], None), ("राउ 一", "राउー\u0941 x", [], None),
+        ("राउ 一", "राउ\u0902\u0941ー x", past, 1), ("कमल\u094d 一", "कमल\u094d\u093eー x", past, 1),
+        ("राउ 一", "राउ\u093f\u0941ー x", [], None), ("राउ 一", "राउー\u0941 x", [], None),
         ("一 Riley", "कु\u0902ー Riley", [], None), ("राउ\u0941一 Riley", "राउ\u0941 R\u0456ley x", past, 1))
             if (got := found(n, t)) != tuple(want)]
     bad += [(ascii(t), got) for t in ("राउ\u0941ー", "राउ\u0941 ー") if (got := labelled("राउ 一", t + L)) != past]

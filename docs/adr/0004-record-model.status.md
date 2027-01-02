@@ -72,6 +72,8 @@ A file of [ADR-0004](0004-record-model.md), which lists all of them.
 
 *Amended 2027-01-01 (Replikanti/interviewscam#106, `Closes Replikanti/interviewscam#106`; decisions D1 to D8 taken by the planner under the operator's rule of 2026-11-20 for this project):* a lone letter that the table reads as U+30FC, such as U+4E00, is kept as a sign of its own in an added reading past R0, so rules 4, 9 and 12 and R17 find a name with such a word in another spelling of it, and R5 no longer takes the rest of the name alone for it (part 5 amendment "a lone letter that the table reads as a blank"), with one Numbers row.
 
+*Amended 2027-01-02 (Replikanti/interviewscam#109, `Closes Replikanti/interviewscam#109`; decisions D1 to D8 taken by the planner under the operator's rule of 2026-11-20 for this project):* a sign that the text shaper draws on a dotted circle behind another sign, 7,826 pairs of 58 scripts, ends a name too, and every sign behind the name's last letter is judged, not only the first (part 5 amendment "a sign on a dotted circle behind another sign"), with one Numbers row.
+
 ## Context
 
 Milestone 3 turns the M1 placeholder schemas into the real record model and builds the report, campaign and index pages, the JSON feed, structured data and the Copy button. Several of its choices change a §4 decision (D6, D8), so they are decided here before any code.
