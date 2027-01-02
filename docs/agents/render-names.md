@@ -163,10 +163,10 @@ Hangul tone mark before a vowel jamo is dropped, both as before (`script_marks`)
 `name-hangul-tone-mark`; a mark joins or leaves the set only by a
 screenshot (ADR-0004 part 5, "script-own marks drawn apart");
 
-from Replikanti/interviewscam#107 so does a sign that the name's last letter does not take
-(`LETTER_SIGNS_APART`, `loose_sign`: 915 pairs that the shaper draws on a dotted circle, `अ` + U+093E),
-`confusables/name-letter-signs-*`, `name-letter-sign-*`; past R0 `name_fold` adds a second fold with that sign apart, never
-instead of the first (`name-letter-sign-keeps-folds`); a pair joins by the shaper, not by a font;
+so does a sign that the letter (`LETTER_SIGNS_APART`, `अ` + U+093E, Replikanti/interviewscam#107) or
+sign (`SIGN_SIGNS_APART`, Replikanti/interviewscam#109) before it does not take: the shaper, not a font,
+draws it on a dotted circle (`loose_signs`, `end_run`; `confusables/name-letter-sign*`, `name-sign-pair*`);
+past R0 `name_fold` adds a fold with such signs apart, never instead (`*-keeps-folds`);
 
 past R0 such a mark reads as the separator `APART`, `apart_marks`, which `stroke_pattern` lets stand
 inside a token and `label_pattern` before the label, so a member that NFKC composes into the last
@@ -245,7 +245,7 @@ V2 case-folded (`small_letters`, all but the iota subscript U+0345), `name_fold`
 Replikanti/interviewscam#97, rows `confusables/name-second-reading*`), R5 folds the name as
 `name_pattern` does (`r5_patterns`, `confusables/name-pairs`), and past R0 a letter that the table
 reads as `ー` (`BAR_LETTERS`, `一` too) is `BAR` where it stands alone (`lone_bars`, `BAR_RUN` next to a
-label, a sign that its letter does not take is no part of the word): a name holds it so only, a text
+label, one of `loose_signs` is no part of the word): a name holds it so only, a text
 is read so a second time, its signs (`—`) are no members, a name of it alone stays R0
 (Replikanti/interviewscam#106, rows `confusables/name-lone-bar*`,
 `*blank-letter*`);

@@ -45,6 +45,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - Amended in Replikanti/interviewscam#70 (plan decisions D1 to D6): a shorthand format control is a separator
   - Amended in Replikanti/interviewscam#69 (plan decisions D1 to D5): a mark newer than the runtime's Unicode database
   - Amended in Replikanti/interviewscam#107 (plan decisions D1 to D7): a letter and a sign on a dotted circle
+  - Amended in Replikanti/interviewscam#109 (plan decisions D1 to D8): a sign on a dotted circle behind another sign
 - [Part 5, file j](0004-record-model.part-05j.md)
   - Amended in Replikanti/interviewscam#106 (plan decisions D1 to D6): a lone letter that the table reads as a blank
 - [Parts 6 to 9](0004-record-model.parts-06-09.md)
@@ -140,6 +141,7 @@ This document is split into files that an agent loads whole ([ADR-0012](0012-doc
   - row: INHERITED_NAME_MARKS
   - row: SCRIPT_MARKS_APART
   - row: LETTER_SIGNS_APART
+  - row: SIGN_SIGNS_APART
   - row: HANGUL_FILLERS
   - row: SHORTHAND_CONTROLS
   - row: BLANKS_AS_APART

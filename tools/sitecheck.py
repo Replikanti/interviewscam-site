@@ -5039,6 +5039,313 @@ LETTER_SIGNS_APART = {chr(letter): frozenset(cp for lo, hi in signs for cp in ra
      ((0x11D31, 0x11D36), (0x11D3A, 0x11D3A), (0x11D3C, 0x11D3D), (0x11D3F, 0x11D45), (0x11D47, 0x11D47))),
     (((0x11F02, 0x11F02),), ((0x11F00, 0x11F01), (0x11F03, 0x11F03), (0x11F34, 0x11F3A), (0x11F3E, 0x11F42))),
 ) for first, last in letters for letter in range(first, last + 1)}
+# The signs behind another sign, one more class of the same kind: the shaper
+# draws a second sign on a dotted circle because of the sign before it, whatever
+# the letter (Replikanti/interviewscam#109 D1, D2), so "कमल्" + U+093E + "क" shows
+# the name, a circle and a word. Each line is "signs: the signs that stand on a
+# circle right behind any of them", code points and ranges in hex; 7,802 pairs of
+# 795 first signs in 58 scripts.
+# The source is signs.py in a comment on the pull request of
+# Replikanti/interviewscam#109, with the method of pairs.py above: HarfBuzz
+# 14.1.0, a pair joins if it has the circle behind most letters that carry its
+# first sign, at the end of the text and with a letter behind it too: U+1039 and
+# U+17D2 stack the next letter, so at the end they always lack one, but "កុកា" +
+# U+17D2 + "កក" is one word. So 23 pairs with U+17D2 are not here. Nor is U+103A
+# U+1039, which is joined behind three letters only, but in everyday words (the
+# kinzi of "မင်" + U+1039 + "ဂလာ"). No member of SCRIPT_MARKS_APART, INVISIBLE or
+# INHERITED_MARK_BLOCKS is in it: a name ends before those already, or the rule
+# skips them. A literal for the reason above; confusables/name-sign-pairs-set
+# holds its digest.
+SIGN_SIGNS_APART_ROWS = """
+0901-0903: 093C 093E-094D 0962-0963
+094D: 093E-094D 0962-0963
+0951-0952: 0901-0903 093E-094C 0962-0963
+0981-0983: 09BC 09BE-09C4 09C7-09C8 09CB-09CD 09D7 09E2-09E3
+09CD: 09BE-09C4 09C7-09C8 09CB-09CD 09D7 09E2-09E3
+0A01-0A03 0A70-0A71: 0A3C 0A3E-0A3F 0A41-0A42 0A47-0A48 0A4B-0A4D 0A51 0A75
+0A3E-0A42 0A47-0A48 0A4B-0A4C 0A51: 0A75
+0A4D: 0A3E-0A42 0A47-0A48 0A4B-0A4D 0A51 0A75
+0A75: 0A3C 0A75
+0A81-0A83: 0ABC 0ABE-0AC5 0AC7-0AC9 0ACB-0ACD 0AE2-0AE3
+0AC5: 0ABE
+0ACD: 0ABE-0AC5 0AC7-0AC9 0ACB-0ACD 0AE2-0AE3
+0B01-0B03: 0B3C 0B3E-0B44 0B47-0B48 0B4B-0B4D 0B56-0B57 0B62-0B63
+0B4D: 0B3E-0B44 0B47-0B48 0B4B-0B4D 0B56-0B57 0B62-0B63
+0BCD: 0BBE-0BC2 0BC6-0BC8 0BCA-0BCD 0BD7
+0C00-0C03: 0C3E-0C44 0C46-0C48 0C4A-0C4D 0C55-0C56 0C62-0C63
+0C3F 0C46 0C4A: 0C55
+0C4D: 0C3E-0C44 0C46-0C48 0C4A-0C4D 0C62-0C63
+0C81-0C83: 0CBC 0CBE-0CC4 0CC6-0CC8 0CCA-0CCD 0CD5-0CD6 0CE2-0CE3
+0CCD: 0CBE-0CC4 0CC6-0CC8 0CCA-0CCD 0CD5-0CD6 0CE2-0CE3
+0D02-0D03 0D4D: 0D3E-0D44 0D46-0D48 0D4A-0D4D 0D57 0D62-0D63
+0D82-0D83 0DCA 0DDA 0DDD: 0DCA 0DCF-0DD4 0DD6 0DD8-0DDF 0DF2-0DF3
+0DCF-0DD1 0DD8 0DDC 0DDE-0DDF 0DF2-0DF3: 0DD2-0DD4 0DD6 0DD9-0DDE
+0DD2-0DD3: 0DD9-0DDE
+0DD4 0DD6: 0DD2-0DD3 0DD9-0DDE
+0F39 0F71: 0F84
+0F72 0F76 0F78 0F7A-0F7D 0F80 0F82-0F83: 0F76-0F79 0F90-0F95 0F97 0F99-0FAB 0FAD 0FB1-0FB7 0FBB
+0F73 0F81: 0F76-0F79 0F84 0F90-0F95 0F97 0F99-0FAB 0FAD 0FB1-0FB7 0FBB
+0F74-0F75: 0F76 0F78 0F84 0F90-0F95 0F97 0F99-0FAB 0FAD 0FB1-0FB7 0FBB
+0F77 0F79: 0F39 0F71 0F73 0F75-0F76 0F78 0F81 0F90-0F95 0F97 0F99-0FAB 0FAD 0FB1-0FB7 0FBB
+0F7E: 0F39 0F71-0F7D 0F80-0F81 0F84 0F90-0F95 0F97 0F99-0FAB 0FAD 0FB1-0FB7 0FBB
+0F84: 0F39 0F71 0F73-0F79 0F81 0F90-0F95 0F97 0F99-0FAB 0FAD 0FB1-0FB7 0FBB
+102B-102C 1056-1057 1062 1067-1068 1083: 102F-1031 1039 103B-103D 1058-1059 105E-105F 1082 1084
+102D-102E 1033-1035 1071-1074 1085-1086 109D A9E5: 1031 1039-103E 105E-1060 1082 1084
+102F-1030 1058-1059: 102D-102E 1031 1033-1035 1039-103E 105E-1060 1071-1074 1082 1084-1086 109D A9E5
+1031 1084: 1039-103E 105E-1060 1082
+1032 1036: 102D-1031 1033-1035 1039-103E 1058-1059 105E-1060 1071-1074 1082 1084-1086 109D A9E5
+1037 AA7C-AA7D: 102D-1037 1039 103B-103E 1058-1059 105E-1060 1071-1074 1082 1084-1086 109D A9E5 AA7C-AA7D
+1038 1087-108C 108F 109A-109C: 102B-1037 1039-103E 1056-1059 105E-1060 1062 1067-1068 1071-1074 1082-1086 109D A9E5 AA7C-AA7D
+1039: 102B-103E 1056-1059 105E-1060 1062-1064 1067-106D 1071-1074 1082-108D 108F 109A-109D A9E5 AA7B-AA7D
+103B 105E-105F: 1039 103B 105E-105F
+103C: 1039-103C 105E-105F
+103D 1082: 1039 103B-103D 105E-105F 1082
+103E: 1039 103B-103E 105E-105F 1082
+1060: 1039 103B-103E 105E-1060 1082
+1063-1064 1069-106D AA7B: 102B-1031 1033-1035 1039 103B-103E 1056-1059 105E-1060 1062 1067-1068 1071-1074 1082-1086 109D A9E5
+108D: 102B-1036 1039 103B-103E 1056-1059 105E-1060 1062 1067-1068 1071-1074 1082-1086 109D A9E5 AA7C-AA7D
+1713-1714: 1712
+1715: 1712-1714
+1733: 1732
+1734: 1732-1733
+1753: 1752
+1773: 1772
+17B6 17BF-17C0 17C4-17C5: 17B6-17C5 17C9-17CA 17CC
+17B7-17BA 17BE: 17B7-17C5 17C9-17CA 17CC
+17BB-17BD: 17BB-17C5 17C9-17CA 17CC
+17C1-17C3: 17BE-17C5 17C9-17CA 17CC
+17C6 17CB 17CD-17D1: 17C9-17CA 17CC
+17C7-17C8 17DD: 17B6-17C6 17C9-17D2
+17D2: 17B6-17D2 17DD
+1920-1921 1925-1928: 1929-192B
+1922: 1920-1921 1925-192B
+1923-1924: 1920-1922 1925-192B
+1930-1931 1933-1938: 1920-192B 1932 1939-193A
+1932: 1920-192B 193A
+1939: 1920-192B 1932 193A-193B
+193A: 1920-192B 1939 193B
+193B: 1920-192B 1930-193A
+1A17-1A18 1A1B: 1A19
+1A1A: 1A17-1A19 1A1B
+1B00-1B02: 1B34-1B44
+1B03: 1B00-1B02 1B04 1B34-1B44
+1B04: 1B00-1B02 1B34-1B44
+1B35 1B3B 1B3D 1B40-1B41 1B43: 1B34 1B36-1B44
+1B36-1B37 1B3C 1B42: 1B34 1B3E-1B41 1B44
+1B38-1B3A: 1B34 1B36-1B37 1B3C-1B44
+1B3E-1B3F: 1B34 1B44
+1B44: 1B35-1B44
+1B80: 1BA1-1BAA 1BAC-1BAD
+1B81: 1B80 1B82 1BA1-1BAA 1BAC-1BAD
+1B82: 1B80 1BA1-1BAA 1BAC-1BAD
+1BA4 1BA8-1BA9: 1BA1-1BA3 1BA6 1BAC-1BAD
+1BA5: 1BA1-1BA4 1BA6 1BA8-1BA9 1BAC-1BAD
+1BA6: 1BA1-1BA3 1BAC-1BAD
+1BA7 1BAA: 1BA1-1BA6 1BA8-1BA9 1BAC-1BAD
+1BE7 1BEA-1BEC 1BEE: 1BE6 1BE8-1BE9 1BED 1BEF 1BF2-1BF3
+1BE8-1BE9 1BED 1BEF: 1BE6 1BF2-1BF3
+1BF0-1BF1: 1BE6-1BEF 1BF2-1BF3
+1BF2-1BF3: 1BE7-1BF3
+1C26 1C2A-1C2B: 1C24-1C25 1C27-1C29 1C2C 1C37
+1C27-1C29: 1C24-1C25 1C37
+1C2C: 1C24-1C25 1C27-1C29 1C37
+1C2D-1C33: 1C24-1C2C 1C34-1C35 1C37
+1C34-1C35: 1C24-1C2C 1C37
+1C36: 1C24-1C35 1C37
+A802 A826: A806
+A806 A80B: A802 A806 A823-A827 A82C
+A823-A824 A827: A802 A806 A825-A826 A82C
+A825 A82C: A802 A806 A826
+A880-A881: A8B4-A8C5
+A8B4: A8B4
+A8B5-A8C3: A8B4 A8C4
+A8C4-A8C5: A8B4-A8C4
+A92B-A92D: A926-A92A
+A947-A949 A94B-A94E: A94A
+A94F-A951: A947-A94E A953
+A952: A947-A951 A953
+A953: A947-A94E
+A980-A981: A9B3-A9C0
+A982: A980-A981 A983 A9B3-A9C0
+A983: A980-A981 A9B3-A9C0
+A9B4-A9B5: A9B3 A9B6-A9C0
+A9B6-A9B7 A9BC: A9B3 A9BA-A9BB A9BD-A9C0
+A9B8-A9B9: A9B3 A9B6-A9B7 A9BA-A9C0
+A9BA-A9BB: A9B3 A9BD-A9C0
+A9BD A9BF: A9B3 A9BD A9BF
+A9BE: A9B3 A9BD-A9BF
+A9C0: A9B4-A9C0
+AA29: AA2A-AA36
+AA2A-AA2C AA2E AA31: AA2F-AA30 AA33-AA36
+AA2D AA32: AA2A-AA2C AA2E-AA31 AA33-AA36
+AA2F-AA30 AA33: AA33-AA36
+AA34: AA34
+AA35: AA34-AA35
+AA36: AA34-AA36
+AA43 AA4C: AA29-AA36
+AA4D: AA29-AA36 AA43 AA4C
+AABF AAC1: AAB0 AAB2-AAB3 AAB7-AAB8 AABE
+ABE3-ABE4 ABE6-ABE7 ABE9-ABEA: ABE5 ABE8 ABED
+ABE8 ABED: ABE5
+ABEC: ABE3-ABEA ABED
+10A01-10A03 10A06: 10A05 10A38-10A3A 10A3F
+10A05: 10A38-10A3A 10A3F
+10A0C: 10A01-10A03 10A05-10A06 10A38-10A3A 10A3F
+10A0D: 10A01-10A03 10A05-10A06 10A0C 10A0F 10A38 10A3A 10A3F
+10A0E: 10A01-10A03 10A05-10A06 10A0C 10A0F 10A38-10A3A 10A3F
+10A0F: 10A01-10A03 10A05-10A06 10A0C-10A0D 10A38 10A3F
+10A38: 10A0D 10A3F
+10A3A: 10A3F
+10A3F: 10A01-10A03 10A05-10A06 10A0C-10A0F 10A38 10A3A 10A3F
+10D24-10D26: 10D27
+11000 11002: 11001 11038-11046 11070 11073-11074
+11001 11046: 11038-11046 11070 11073-11074
+11038-1103B 11042-11045 11070 11073-11074: 11046
+1103C-11041: 11038-1103B 11042-11046 11070 11073-11074
+11080-11081: 110B0-110BA
+11082: 11080-11081 110B0-110BA
+110B0 110B2 110B7-110B8: 110B1 110B3-110B6 110B9-110BA
+110B1: 110B9-110BA
+110B3-110B4: 110B1 110B5-110B6 110B9-110BA
+110B5-110B6: 110B1 110B9-110BA
+110B9: 110B0-110B9
+11100-11102: 11127-11133 11145-11146
+11127-11129 1112D-11130: 1112A-1112C 1112E-1112F 11131-11134
+1112A-1112B 11131-11132: 1112C 11133-11134
+1112C: 11133-11134
+11133: 11100-11102 11127-11134 11145-11146
+11145-11146: 11127-11134
+11180-11181: 111B3-111C0 111CA-111CC
+11182: 11180-11181 111B3-111C0 111CA-111CC
+111B3 111B5: 111B4 111B6-111C0 111CA-111CC
+111B4: 111C0 111CA
+111B6-111BB 111CC: 111B4 111BC-111C0 111CA-111CB
+111BC-111BF 111CB: 111B4 111C0 111CA
+111C0: 111B3-111C0 111CB-111CC
+111C9: 11180-11182 111B3-111C0 111CA-111CC
+1122C-1122E: 1122F-11233 11235-11237
+1122F: 11230-11233 11235-11237
+11230-11233: 11235-11237
+11234 1123E: 1122C-11233 11235-11237
+11235: 1122C-11233 11235 11237
+112DF: 112E0-112EA
+112E0 112E2: 112E1 112E3-112EA
+112E1: 112E9
+112E3-112E4: 112E1 112E5-112E9
+112E5-112E8: 112E1 112E9
+112EA: 112E1 112E5-112E8
+11300-11303: 1133C 1133E-11344 11347-11348 1134B-1134D 11357 11362-11363
+1133E-1133F 11341-11344 1134B-1134C 11357 11362-11363: 1133C 11340 11347-11348 1134B-1134D
+11340: 1133C 11347-11348 1134B-1134D
+11347-11348: 1133C 1134D
+1134D: 1133E-11344 11347-11348 1134B-1134D 11357 11362-11363
+11366-1136C 11370-11374: 1133E-11344 11347-11348 1134B-1134C 11357 11362-11363
+11435 11437 11440-11441: 11436 11438-1143F 11442 11446
+11436: 11442 11446
+11438-1143D: 11436 1143E-1143F 11442 11446
+1143E-1143F: 11436 11442 11446
+11442: 11435-11442
+11443-11444: 11435-11442 11446
+11445: 11435-11444 11446
+1145E: 11435-11441 11443-11445
+114B0 114B2 114BC-114BE: 114B1 114B3-114BC 114BE 114C2-114C3
+114B1 114B9: 114C2-114C3
+114B3-114B8: 114B1 114B9-114BC 114BE 114C2-114C3
+114BA-114BB: 114B1 114B9 114BB-114BC 114BE 114C2-114C3
+114BF-114C1: 114B0-114BE 114C2-114C3
+114C2: 114B0-114BE 114C2
+115AF 115B1 115BA-115BB: 115B0 115B8-115BB
+115BE: 115AF-115B1 115B8-115BB
+11630-11632 1163B-1163C: 11633-1163A 1163F-11640
+11633-11638: 11639-1163A 1163F-11640
+11639-1163A 11640: 1163F
+1163D 1163F: 11630-1163C 1163F-11640
+1163E: 11630-1163D 1163F-11640
+116AB: 116AD-116B7
+116AC: 116AB 116AD-116B7
+116AD 116B2-116B5: 116AE 116B6-116B7
+116AE: 116B6-116B7
+116AF: 116AD-116AE 116B0-116B7
+116B0-116B1: 116AD-116AE 116B2-116B7
+116B6: 116AD-116B6
+1171D 11726: 1171D-1171F
+1171E: 1171E
+1171F: 1171E-1171F
+11720-11721: 1171D-1171F 11722-1172B
+11722-11723 11727 11729-1172B: 1171D-1171F 11726
+11724-11725 11728: 1171D-1171F 11722-11723 11726-11727 11729-1172B
+1182C 1182E: 1182D 1182F-11836 11839-1183A
+1182D: 11839-1183A
+1182F-11832: 1182D 11833-11836 11839-1183A
+11833-11836: 1182D 11839-1183A
+11837: 1182C-11836 11839-1183A
+11838: 1182C-11837 11839-1183A
+11839: 1182C-11836 11839
+11930-11934 11938: 11935 11937-11938 1193E 11940 11942-11943
+11935 11937 11940 11942: 1193E 11940 11942-11943
+1193D: 11935 11937-11938 1193E 11940 11942
+1193E: 11930-11935 11937-11938 1193D-1193E 11940 11942
+119D1 119D3 119DC-119DD: 119D2 119D4-119D7 119DA-119DB 119E0 119E4
+119D2 119E4: 119E0
+119D4-119D7: 119D2 119DA-119DB 119E0 119E4
+119DA-119DB: 119D2 119E0 119E4
+119DE-119E0: 119D1-119D7 119DA-119DD 119E0 119E4
+11A01 11A04-11A09: 11A3B-11A3E 11A47
+11A02-11A03 11A0A 11A34: 11A01 11A04-11A09 11A3B-11A3E 11A47
+11A33: 11A01-11A0A 11A34-11A39 11A3B-11A3E 11A47
+11A35-11A38: 11A01-11A0A 11A34 11A3B-11A3E 11A47
+11A39: 11A01-11A0A 11A34-11A38 11A3B-11A3E 11A47
+11A47: 11A01-11A0A 11A33-11A39 11A3B-11A3E 11A47
+11A51-11A5B 11A8A-11A97 11A99: 11A99
+11C2F: 11C30-11C36 11C38-11C3B 11C3F
+11C30-11C31 11C38-11C3B: 11C3F
+11C32-11C36: 11C30-11C31 11C38-11C3B 11C3F
+11C3C-11C3D 11C3F: 11C2F-11C36 11C38-11C3B 11C3F
+11C3E: 11C2F-11C36 11C38-11C3D 11C3F
+11CB0 11CB2: 11C92-11CA7 11CA9-11CAF 11CB1 11CB3
+11CB1: 11C92-11CA7 11CA9-11CAF
+11CB3: 11C92-11CA7 11CA9-11CAF 11CB1
+11CB4: 11C92-11CA7 11CA9-11CB3
+11CB5-11CB6: 11C92-11CA7 11CA9-11CB4
+11D31-11D35 11D3A 11D3C-11D3D 11D3F 11D43 11D47: 11D42 11D45 11D47
+11D36: 11D31-11D35 11D3A 11D3C-11D3D 11D3F 11D42-11D43 11D45 11D47
+11D40-11D41: 11D31-11D36 11D3A 11D3C-11D3D 11D3F 11D42-11D45 11D47
+11D44: 11D31-11D35 11D3A 11D3C-11D3D 11D3F 11D43 11D45 11D47
+11D45: 11D31-11D36 11D3A 11D3C-11D3D 11D3F-11D41 11D43-11D45 11D47
+11D8A-11D8E 11D93-11D94: 11D90-11D91 11D97
+11D90-11D91: 11D97
+11D95: 11D8A-11D8E 11D90-11D91 11D93-11D94 11D97
+11D96: 11D8A-11D8E 11D90-11D91 11D93-11D95 11D97
+11D97: 11D8A-11D8E 11D90-11D91 11D93-11D97
+11EF3: 11EF5
+11EF4: 11EF3 11EF5
+11EF6: 11EF3-11EF5
+11F00-11F01: 11F34-11F3A 11F3E-11F42
+11F03: 11F00-11F01 11F34-11F3A 11F3E-11F42
+11F34-11F35 11F41: 11F36-11F3A 11F3E-11F40 11F42
+11F36-11F37 11F40: 11F3E-11F3F 11F42
+11F38-11F3A: 11F36-11F37 11F3E-11F40 11F42
+11F3E-11F3F: 11F42
+11F42: 11F00-11F01 11F03 11F34-11F3A 11F3E-11F42
+16F51-16F87: 16F4F
+"""
+
+
+def sign_rows(text):
+    """The rows "signs: next signs" of text in the form of LETTER_SIGNS_APART:
+    each sign of the left side with the code points of the right side."""
+    def code_points(side):
+        for item in side.split():
+            lo, _, hi = item.partition("-")
+            yield from range(int(lo, 16), int(hi or lo, 16) + 1)
+    return {chr(before): frozenset(code_points(signs)) for row in text.strip().splitlines()
+            for firsts, signs in (row.split(":"),) for before in code_points(firsts)}
+
+
+SIGN_SIGNS_APART = sign_rows(SIGN_SIGNS_APART_ROWS)
+# What stands right before a sign, a letter or another sign, with the signs that
+# the shaper draws apart behind it. The name rules read only this table.
+SIGNS_APART = LETTER_SIGNS_APART | SIGN_SIGNS_APART
 
 
 @functools.cache
@@ -5145,10 +5452,30 @@ def end_marks(script):
     of Replikanti/interviewscam#49 (fix round 1, review finding 1), and so
     does an Inherited mark outside INHERITED_NAME_MARKS, which some fonts
     draw apart (U+20D2, U+0338; Replikanti/interviewscam#56 D1, D2). A mark of
-    this class that one letter does not take (LETTER_SIGNS_APART) is left out by
-    the callers, name_pattern and apart_marks, because only they know the letter
-    (Replikanti/interviewscam#107)."""
+    this class that the letter or sign right before it does not take
+    (SIGNS_APART) is left out by end_run and apart_marks, which see what stands
+    there (Replikanti/interviewscam#107, Replikanti/interviewscam#109)."""
     return mark_class(sorted(script_marks(script) - SCRIPT_MARKS_APART))
+
+
+@functools.cache
+def end_run(script):
+    """The regex of a name's end run in R0 after a last letter of the given
+    script_word: end_marks one by one, up to the first that the character
+    right before it does not take (SIGNS_APART), a letter
+    (Replikanti/interviewscam#107) or a sign (Replikanti/interviewscam#109). A
+    run that stops, not a failed match, so the bound after it still decides.
+    fold_words has dropped the invisibles, so the lookbehind sees the character
+    that loose_signs takes."""
+    marks, rows = end_marks(script), {}
+    for before, signs in SIGNS_APART.items():
+        if script_word(before) == script:
+            rows.setdefault(signs, []).append(ord(before))
+    if not rows:
+        return f"{marks}*+"
+    apart = "|".join(f"(?<={mark_class(sorted(before))}){mark_class(sorted(signs))}"
+                     for signs, before in rows.items())
+    return f"(?:(?!{apart}){marks})*+"
 
 
 @functools.cache
@@ -5230,20 +5557,28 @@ def apart_runs():
     return re.compile(f"([^{marks[1:]})({marks}+)")
 
 
-def loose_sign(base, run):
-    """The index in run, the marks and invisibles after base, of a sign that
-    base does not take (LETTER_SIGNS_APART), or -1. Only the first character
-    that is no invisible counts: behind another sign the shaper has a circle for
-    other reasons, whatever the letter (Replikanti/interviewscam#107 D5, D6)."""
-    first = next((i for i, c in enumerate(run) if ord(c) not in INVISIBLE), -1)
-    return first if first >= 0 and ord(run[first]) in LETTER_SIGNS_APART.get(base, ()) else -1
+def loose_signs(base, run):
+    """The indexes in run, the marks and invisibles after base, of the signs
+    that the last visible character before them does not take (SIGNS_APART):
+    base itself (Replikanti/interviewscam#107) or a sign of the run
+    (Replikanti/interviewscam#109). An invisible is never one and is looked
+    through; any other mark, U+0301 say, stands between two signs and has no
+    row."""
+    loose, before = [], base
+    for i, c in enumerate(run):
+        if ord(c) in INVISIBLE:
+            continue
+        if ord(c) in SIGNS_APART.get(before, ()):
+            loose.append(i)
+        before = c
+    return loose
 
 
 def holds_loose_sign(text):
-    """Whether a letter of text has a loose_sign behind it, so name_fold reads
-    the text once more with it apart."""
-    return not LETTER_SIGNS_APART.keys().isdisjoint(text) and any(
-        loose_sign(*m.groups()) >= 0 for m in apart_runs().finditer(text))
+    """Whether text has one of loose_signs, so name_fold reads it once more with
+    them apart."""
+    return not SIGNS_APART.keys().isdisjoint(text) and any(
+        loose_signs(*m.groups()) for m in apart_runs().finditer(text))
 
 
 def apart_marks(text, loose=False):
@@ -5273,12 +5608,12 @@ def apart_marks(text, loose=False):
     fold to drop, because a separator there would keep the jamo from
     composing (Replikanti/interviewscam#65). In the readings a Hangul
     filler is APART already (_skeleton), so it is the base of the marks after
-    it (Replikanti/interviewscam#68 fix round 1). With loose, a sign of the
-    script that this one letter does not take (loose_sign) stands between two
-    APARTs: a reader sees it on a dotted circle behind the letter, so a name
-    ends on both sides of it. The sign itself stays, and a pattern takes the
-    APARTs inside a name (GAP), so a name that holds the sign still matches
-    (Replikanti/interviewscam#107)."""
+    it (Replikanti/interviewscam#68 fix round 1). With loose, each sign that
+    the letter or sign before it does not take (loose_signs) stands between two
+    APARTs: a reader sees it on a dotted circle, so a name ends on both sides of
+    it. The sign itself stays, and a pattern takes the APARTs inside a name
+    (GAP), so a name that holds the sign still matches
+    (Replikanti/interviewscam#107, Replikanti/interviewscam#109)."""
     keep = marks_as_name_text()
 
     def move(m):
@@ -5297,8 +5632,7 @@ def apart_marks(text, loose=False):
                 return c
             return APART
         run = [read(c) for c in m.group(2)]
-        at = loose_sign(base, m.group(2)) if loose else -1
-        if at >= 0:
+        for at in loose_signs(base, m.group(2)) if loose else ():
             run[at] = APART + run[at] + APART
         return base + "".join(run)
     return apart_runs().sub(move, text)
@@ -5941,7 +6275,9 @@ CJK_STROKE = "\u4e28"
 # (HANGUL_FILLERS, FILLERS_AS_APART), and from Replikanti/interviewscam#70
 # for a shorthand format control, which it draws as a box
 # (SHORTHAND_CONTROLS, DRAWN_AS_APART). From Replikanti/interviewscam#107 one
-# stands on each side of a sign that its letter does not take (loose_sign).
+# stands on each side of a sign that the letter does not take, and from
+# Replikanti/interviewscam#109 of one that the sign before it does not
+# (loose_signs).
 APART = "\ue004"
 FILLERS_AS_APART = dict.fromkeys(HANGUL_FILLERS, APART)
 DRAWN_AS_APART = {**FILLERS_AS_APART, **dict.fromkeys(SHORTHAND_CONTROLS, APART)}
@@ -6808,16 +7144,15 @@ def lone_bars(text, loose=False):
     text, because apart_marks reads those that are marks (U+FE0F) as APART. What
     else reads as APART or KANA_MARK there, a Hangul filler or a shorthand format
     control too, separates (Replikanti/interviewscam#106 fix round 1). With loose,
-    so does a sign that its letter does not take (loose_sign): the letter behind
-    it touches the dotted circle, not the word. That too is asked of text, as
-    apart_marks asks it, or U+FE0F before the sign would hide it."""
+    so does each of loose_signs: the letter behind it touches the dotted circle,
+    not the word. That too is asked of text, as apart_marks asks it, or U+FE0F
+    before the sign would hide it."""
     if not BAR_LETTER.search(text):
         return text
     drawn = text.translate(DRAWN_AS_APART)
     shown = apart_marks(drawn)
     if loose:
-        signs = ((m, loose_sign(*m.groups())) for m in apart_runs().finditer(drawn))
-        places = {m.start(2) + i for m, i in signs if i >= 0}
+        places = {m.start(2) + i for m in apart_runs().finditer(drawn) for i in loose_signs(*m.groups())}
         shown = "".join(APART if i in places else c for i, c in enumerate(shown))
     late = late_marks_as(None)
     at = [i for i, c in enumerate(shown)
@@ -6852,7 +7187,7 @@ def skeleton_fold(text, capital_i=False, visual=False, stroke=False, seen=False,
     With seen, the second reading of a text (Replikanti/interviewscam#97):
     the digits a reader sees apart are held (SEEN_DIGIT_RUN), and with
     capital_i the text is case-folded first, as the name is (small_letters).
-    With loose, a sign that its letter does not take stands apart (apart_marks).
+    With loose, each of loose_signs stands apart (apart_marks).
     With bars, a lone letter that the table reads as U+30FC is kept as BAR
     (lone_bars, Replikanti/interviewscam#106), in the drawn order, because
     U+2F00 has no direction of its own while BAR has one."""
@@ -6957,14 +7292,15 @@ def name_fold(text, reading, drawn=False, cache=True, name=False):
     drops its own marks of SCRIPT_MARKS_APART (drop_own_apart_marks): a text
     may have the mark (GAP takes it) or leave it out, and a name that kept it as
     APART would be missed in the second (Replikanti/interviewscam#65 D4). A text
-    that is no name and holds a sign that its letter does not take
-    (holds_loose_sign) gives these folds once more, with the sign apart, so a
-    name that ends before the sign is found, and no name that the first folds
-    find is lost (Replikanti/interviewscam#107). Past R0 a text that is no name
-    and has a shorthand format control gives the fold of each of its box_forms,
-    the earlier reading first, SECOND_READING between; with drawn the caller
-    does that, because it draws each form itself. Past R0 each of these folds
-    with one of late_marks is read both ways (late_forms), a name without
+    that is no name and holds a sign that the letter or sign before it does not
+    take (holds_loose_sign) gives these folds once more, with each such sign
+    apart, so a name that ends before one is found, and no name that the first
+    folds find is lost (Replikanti/interviewscam#107,
+    Replikanti/interviewscam#109). Past R0 a text that is no name and has a
+    shorthand format control gives the fold of each of its box_forms, the
+    earlier reading first, SECOND_READING between; with drawn the caller does
+    that, because it draws each form itself. Past R0 each of these folds with
+    one of late_marks is read both ways (late_forms), a name without
     them. A lone letter that the table reads as U+30FC is BAR in a name
     past R0, and a text with one (lone_bars) gives all its folds, also those
     with seen and those with a sign apart, a second time with BAR, after
@@ -7868,14 +8204,12 @@ def name_pattern(name, reading=0, seen=None, cover=False, alone=False):
     # round 1, review finding 1, and Replikanti/interviewscam#56). A mark
     # NFKC sorted in among the name's own final marks stands after them
     # again in both folds (defer_apart_marks), so the run ends before it.
-    # In R0 the run is empty before a sign that the name's last character does
-    # not take (LETTER_SIGNS_APART): an empty run, not a failed match, so the
-    # bound after it still decides. Past R0 the text is read once more with a
-    # separator there (name_fold, Replikanti/interviewscam#107).
+    # In R0 the run stops before a sign that the character before it does not
+    # take (end_run). Past R0 the text is read once more with a separator there
+    # (name_fold, Replikanti/interviewscam#107, Replikanti/interviewscam#109).
     last = tokens[-1].translate(MARKS_DROPPED)[-1:] if tokens else ""
-    run = f"{end_marks(script_word(last) if last else '')}*+"
-    if not reading and tokens and (signs := LETTER_SIGNS_APART.get(tokens[-1][-1])):
-        run = f"(?:(?!{mark_class(sorted(signs))}){run})?+"
+    script = script_word(last) if last else ""
+    run = f"{end_marks(script)}*+" if reading else end_run(script)
     after = run + after
     if not tokens:
         whole = name_fold(source, reading, drawn=True, name=True)
