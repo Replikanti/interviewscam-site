@@ -6340,7 +6340,7 @@ try:
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     got, bad = repr(exc), []
 row("name-sign-pairs-set", not bad and got == (
-    7826, 796, 272, 58, "14fb0e3a6ec01d09b8d47d2bee8a92604f1f0d655230c0abf0b76b928ba9e2f5"),
+    7802, 795, 271, 58, "4429bb3c44162ba0150bfeeeca3d487d36c026e45db3a7b49ce52bdbaf254860"),
     f"got (pairs, first signs, rows, scripts, digest) {got!r}; {len(bad)}: {bad[:8]}")
 # Every pair, with its first sign as the end of a name of two letters and a
 # letter behind the second sign: R0 to R3 find the name as they find it before a
@@ -6389,13 +6389,14 @@ try:
             in_r0.append(a + b)
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     bad, in_r0 = [repr(exc)], []
-row("name-sign-pairs-run", not bad and len(SIGN_PAIRS) == 7826 and len(swapped) == 31
+row("name-sign-pairs-run", not bad and len(SIGN_PAIRS) == 7802 and len(swapped) == 31
     and in_r0 == ["\u0f77\u0f39", "\u0f79\u0f39"],
     f"{len(SIGN_PAIRS)} pairs, {len(bad)} wrong: {bad[:8]}; labelled in R0 {ascii(in_r0)[:200]}")
 # Every other ordered pair of signs of these scripts: the shaper draws one word,
 # so R0 does not find the name in it and no fold has the sign apart. Only the
 # deprecated U+0F77 and U+0F79, which NFKC splits into signs, end a name in R0
-# behind four signs. And everyday words.
+# behind four signs. And everyday words, four of them with a sign that stacks the
+# next letter (U+1039, U+17D2), so the circle is there only at the end of a text.
 try:
     signs, kept, bad = {s: [] for s in PLAIN_LETTERS}, [], []
     for cp in filter(plain_sign, sc.mark_code_points()):
@@ -6411,10 +6412,11 @@ try:
                     bad.append(ascii(a + b))
     bad += [(ascii(n), ascii(t)) for n, t in (
         ("हरि", "हरिंक"), ("कमल\u094d", "कमल\u094dक"), ("कमल", "कमल\u094dक"), ("အောင်", "အောင်\u102cက"),
-        ("हरि", "हरि\u093eक")) if hits(n, t)]
+        ("हरि", "हरि\u093eक"), ("မင်", "မင်\u1039ဂလာ"), ("သင်", "သင်\u1039ကေတ"), ("កុកា", "កុកា\u17d2កក"),
+        ("បុ", "បុ\u17d2រស")) if hits(n, t)]
 except Exception as exc:  # noqa: BLE001 - the row reports any crash
     kept, bad = [], [repr(exc)]
-row("name-sign-pairs-kept", not bad and len(kept) >= 21402, f"{len(kept)} pairs, {len(bad)} wrong: {bad[:8]}")
+row("name-sign-pairs-kept", not bad and len(kept) >= 21426, f"{len(kept)} pairs, {len(bad)} wrong: {bad[:8]}")
 # The runs: every sign behind the letter is judged by the character right before
 # it. A name of one letter and a virama, and an initial; the sign at the end of
 # the text and before a space; the name without its virama in the same text, and

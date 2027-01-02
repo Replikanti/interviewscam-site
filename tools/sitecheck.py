@@ -5043,14 +5043,19 @@ LETTER_SIGNS_APART = {chr(letter): frozenset(cp for lo, hi in signs for cp in ra
 # draws a second sign on a dotted circle because of the sign before it, whatever
 # the letter (Replikanti/interviewscam#109 D1, D2), so "कमल्" + U+093E + "क" shows
 # the name, a circle and a word. Each line is "signs: the signs that stand on a
-# circle right behind any of them", code points and ranges in hex; 7,826 pairs of
-# 796 first signs in 58 scripts.
+# circle right behind any of them", code points and ranges in hex; 7,802 pairs of
+# 795 first signs in 58 scripts.
 # The source is signs.py in a comment on the pull request of
 # Replikanti/interviewscam#109, with the method of pairs.py above: HarfBuzz
 # 14.1.0, a pair joins if it has the circle behind most letters that carry its
-# first sign. No member of SCRIPT_MARKS_APART, INVISIBLE or INHERITED_MARK_BLOCKS
-# is in it: a name ends before those already, or the rule skips them. A literal for
-# the reason above; confusables/name-sign-pairs-set holds its digest.
+# first sign, at the end of the text and with a letter behind it too: U+1039 and
+# U+17D2 stack the next letter, so at the end they always lack one, but "កុកា" +
+# U+17D2 + "កក" is one word. So 23 pairs with U+17D2 are not here. Nor is U+103A
+# U+1039, which is joined behind three letters only, but in everyday words (the
+# kinzi of "မင်" + U+1039 + "ဂလာ"). No member of SCRIPT_MARKS_APART, INVISIBLE or
+# INHERITED_MARK_BLOCKS is in it: a name ends before those already, or the rule
+# skips them. A literal for the reason above; confusables/name-sign-pairs-set
+# holds its digest.
 SIGN_SIGNS_APART_ROWS = """
 0901-0903: 093C 093E-094D 0962-0963
 094D: 093E-094D 0962-0963
@@ -5092,7 +5097,6 @@ SIGN_SIGNS_APART_ROWS = """
 1037 AA7C-AA7D: 102D-1037 1039 103B-103E 1058-1059 105E-1060 1071-1074 1082 1084-1086 109D A9E5 AA7C-AA7D
 1038 1087-108C 108F 109A-109C: 102B-1037 1039-103E 1056-1059 105E-1060 1062 1067-1068 1071-1074 1082-1086 109D A9E5 AA7C-AA7D
 1039: 102B-103E 1056-1059 105E-1060 1062-1064 1067-106D 1071-1074 1082-108D 108F 109A-109D A9E5 AA7B-AA7D
-103A: 1039
 103B 105E-105F: 1039 103B 105E-105F
 103C: 1039-103C 105E-105F
 103D 1082: 1039 103B-103D 105E-105F 1082
@@ -5106,11 +5110,11 @@ SIGN_SIGNS_APART_ROWS = """
 1734: 1732-1733
 1753: 1752
 1773: 1772
-17B6 17BF-17C0 17C4-17C5: 17B6-17C5 17C9-17CA 17CC 17D2
-17B7-17BA 17BE: 17B7-17C5 17C9-17CA 17CC 17D2
-17BB-17BD: 17BB-17C5 17C9-17CA 17CC 17D2
-17C1-17C3: 17BE-17C5 17C9-17CA 17CC 17D2
-17C6 17CB 17CD-17D1: 17C9-17CA 17CC 17D2
+17B6 17BF-17C0 17C4-17C5: 17B6-17C5 17C9-17CA 17CC
+17B7-17BA 17BE: 17B7-17C5 17C9-17CA 17CC
+17BB-17BD: 17BB-17C5 17C9-17CA 17CC
+17C1-17C3: 17BE-17C5 17C9-17CA 17CC
+17C6 17CB 17CD-17D1: 17C9-17CA 17CC
 17C7-17C8 17DD: 17B6-17C6 17C9-17D2
 17D2: 17B6-17D2 17DD
 1920-1921 1925-1928: 1929-192B
