@@ -9,7 +9,8 @@ defined below, under "Rule 4: the seven readings". The readings of the D6 state 
 the same labels R0 to R3 and V1 to V3 but are another set: R3 of the sentence reads every `i` as
 `l`, R3 of a name does not. Never take one for the other. Both build on `_skeleton`, `visual_order`
 and the data under `tools/unicode/`, and so does the look-alike reading of the verdict phrases
-(`verdict_look_fold`, R14 in `docs/agents/record-rules.md`): a change there changes all three.
+(`verdict_look_fold`, R14 in `docs/agents/record-rules.md`): a change there changes all three. The
+self-test suites `confusables` and `render-legacyref` are in `docs/agents/name-selftest.md`.
 
 ## Rule 4 (D10): the label after a name
 
@@ -242,7 +243,12 @@ from its small letter (many Greek and Cyrillic ones, also Latin, Armenian and ot
 second time after ` 0 `, with digits kept unless an ASCII letter or digit touches them and in R2 and
 V2 case-folded (`small_letters`, all but the iota subscript U+0345), `name_fold`, `reads_twice`,
 Replikanti/interviewscam#97, rows `confusables/name-second-reading*`), R5 folds the name as
-`name_pattern` does (`r5_patterns`, `confusables/name-pairs`);
+`name_pattern` does (`r5_patterns`, `confusables/name-pairs`), and past R0 a letter that the table
+reads as `ー` (`BAR_LETTERS`, `一` too) is `BAR` where it stands alone (`lone_bars`, `BAR_RUN` next to a
+label, a sign that its letter does not take is no part of the word): a name holds it so only, a text
+is read so a second time, its signs (`—`) are no members, a name of it alone stays R0
+(Replikanti/interviewscam#106, rows `confusables/name-lone-bar*`,
+`*blank-letter*`);
 
 rule 4: the label of a longer name covers a shorter one inside it ("Riley" in a labelled "Riley
 Zoë2010"), and the longer one is then looked for with `name_pattern` and as the page writes it, in
@@ -252,7 +258,7 @@ and in capital letters (`label_covers`; it only covers and finds no name; rows
 does not run across a sentence end between two words: `.`, `!` or `?` followed by a blank
 (whitespace or a Hangul filler), after any non-word characters (`sentence_break`,
 Replikanti/interviewscam#104). Exempt per mark: those the stored name has at that place with a
-blank behind them in that reading (the name as written folded as a text is; past R0 `一` is a blank), each
+blank behind them in that reading (the name as written folded as a text is; past R0 `一` inside a word is a blank), each
 once and in order, a later one only behind the earlier (`Yahoo! Smith` for
 a stored `Yahoo?! Smith` is a finding); where it has none, one full stop after a one-letter word
 with capitals. A stop that the pattern itself takes and nothing exempts ends the sentence before a
@@ -354,49 +360,3 @@ place), `render-bidi/coverage` (a `member-<XXXX>` row per member of `BIDI_CONTRO
 `ZERO_WIDTH_CONTROLS`, from the code) and `render-bidi/coverage-fails-on-missing-row` (U+007F and the
 first and the last bidi control left out); `confusables/name-zero-width-control` holds that rule 4
 still finds `Li` + U+007F + `Ke` for `Li Ke`, and `confusables/drawn-control-*` runs all 120;
-
-## Self-test: `confusables` and `render-legacyref`
-
-The `confusables/<row>` lines (Replikanti/interviewscam#28, `confusables_runner`, through
-`importlib`) prove the vendored data and the readings:
-
-- the real file loads with its pins (18.0.0, 6,712 entries, the first and last source U+05AD and
-  U+2FD5);
-- every loader branch is a usage error on a copy with its own SHA-256, so the branch itself is
-  reached (`loader-*`: one byte changed, a missing, empty or non-UTF-8 file, the version line
-  changed or doubled, a source twice, a two-code-point source, two fields, an empty target, another
-  type, a code point outside Unicode, one entry less);
-- the real `render` exits 2 with one `sitecheck: ERROR:` line and no traceback on a changed byte and
-  a missing file (`exit-2-*`);
-- `capital-l-set` derives `CAPITAL_L` from the table and the runner's case fold, and
-  `capital-l-reads-lower` the R2 table;
-- `marks-before-casefold` folds a + U+0345 with an empty test table (the real one maps U+0345 to a
-  mark), so the mark drop before the first case fold is held;
-- `invisible-after-table` (Replikanti/interviewscam#47) folds `a` with a test table that maps it to
-  `b` + U+200B, so the invisible drop inside the loop is held (the real table has no such target);
-- `rounds-cap-inclusive` and `rounds-cap` pin `SKELETON_ROUNDS` with test tables (a chain of 4 steps
-  settles, one of 5 fails), `rounds-cycle` a cyclic table;
-- `idempotent` folds every source and target code point of the table twice under R1 and R2, marks
-  kept and dropped;
-- `no-span-marker-target` keeps rule 4's span markers out of the table;
-- `bidi-conformance` runs `bidi_resolve` on all 45,807 lines of the conformance subset (levels and
-  order), `bidi-rule-*` hold the rules the subset does not reach in a left-to-right paragraph with
-  levels derived by hand (W1, W5, L1 and the bracket pairs at depth 63, the stack limit of BD16, and
-  64, one past it),
-- `bidi-block-tags` and `bidi-preserve-tags` pin both sets member by member against lists written
-  out in the runner, `bidi-block-paragraphs` runs every member (and `<br>`, and inline elements,
-  which split nothing) through `bidi_text`, `bidi-whitespace` the CSS collapsing, `<pre>` and U+001C
-  to U+001F and U+0085,
-- `bidi-classes` spot-checks the class table and its `@missing` defaults, `bidi-loader-*` each
-  branch of the three bidi loaders, `visual-order` the paragraph and fast paths, `skeleton-fold` the
-  name reading PR 2 wires (a Cyrillic look-alike, a modifier letter, a right-to-left run with and
-  without `visual`);
-- and `guard-*` run `guard_confusables_pin` on built roots (a real copy, no `tools/`, changed or
-  short data, data missing or a symlink, the licence missing, changed or a symlink, the bidi classes
-  changed, the brackets missing, the conformance subset a symlink, `tools/unicode/` without
-  `sitecheck.py`) with exactly their findings.
-
-the `render-legacyref/<row>` lines (`tests/fixtures/render/legacyref-cases.tsv` through
-`search_cases_runner` on `render/pass-persona-label`) pin render's `markup:` reading of the legacy
-named references that rule (i) of `docs/agents/site-html.md` refuses (the persona name and alias of
-render rule 4, the count rows with `COUNT=`, two PASS rows);
